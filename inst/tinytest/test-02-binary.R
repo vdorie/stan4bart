@@ -38,7 +38,8 @@ if (at_home() && requireNamespace("lme4", quietly = TRUE)) {
   stan4bart_fit <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2),
                              df.train,
                              verbose = -1L,
-                             test = df.test)
+                             test = df.test,
+                             cores = 2)
 
   stan4bart_fitted <- fitted(stan4bart_fit, sample = "test")
   stan4bart_dev <- -2 * mean(log(ifelse(df.test$y == 1, stan4bart_fitted, 1 - stan4bart_fitted)))
@@ -55,7 +56,7 @@ if (at_home() && requireNamespace("lme4", quietly = TRUE)) {
 
 
   base_bart_fit <- bart(y ~ ., df.train, test = df.test, verbose = FALSE,
-                        n.samples = 1000, n.burn = 1000, seed = 0)
+                        n.samples = 1000, n.burn = 1000, seed = 0, n.threads = 2)
 
   base_bart_fitted <- fitted(base_bart_fit, sample = "test")
   base_bart_dev <- -2 * mean(log(ifelse(df.test$y == 1, base_bart_fitted, 1 - base_bart_fitted)))
