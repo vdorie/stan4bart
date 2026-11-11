@@ -35,7 +35,7 @@ stan4bart(formula,
           warmup = iter \%/\% 2L,
           skip = 1L,
           chains = 4L,
-          cores = getOption("mc.cores", 1L),
+          cores = getOption("mc.cores", dbarts::defaultNumThreads(chains)),
           refresh = max(iter \%/\% 10L, 1L),
           offset_type = c("default", "fixef", "ranef", "bart", "parametric"),
           seed = NA_integer_,
@@ -127,8 +127,7 @@ stan4bart(formula,
   \code{offset}.}
   \item{verbose}{a logical or integer. If \code{FALSE} or non-positive, runs
   quietly. Additional levels of information may be displayed for increasingly
-  positive numbers, however a large number of diagnostics are suppressed when
-  running multi-threaded. If negative, all diagnostic information is ignored.
+  positive numbers. If negative, all diagnostic information is ignored.
   A positive value also prints, before the chains start, lines about the
   initial fit. For a continuous response: one saying how the BART response
   range is being estimated, one where no BART predictor enters that estimate,
@@ -165,12 +164,16 @@ stan4bart(formula,
   Raising it is the available remedy for a poorly mixing random-effect
   standard deviation - see \sQuote{Details}.}
   \item{chains}{positive integer giving the number of Markov Chains to sample.}
-  \item{cores}{positive integer giving the number of units of parallelization.
-  Computation for each chain will be divide among the cores available. When 
-  greater than one, verbose output within chains will not be available.}
-  \item{refresh}{positive integer giving the frequency with which diagnostic
-  information should be printed as the sampler runs. Only applies with
-  \code{cores} (or \code{chains}) equal to 1.}
+  \item{cores}{positive integer giving the number of threads on which the
+  chains run; \code{min(cores, chains)} threads are used. The default is
+  \code{getOption("mc.cores")} when that is set, and otherwise the number of
+  cores on the machine, no more than \code{chains}, and no more than 2 when
+  \command{R CMD check} sets \env{_R_CHECK_LIMIT_CORES_}; see
+  \code{\link[dbarts]{defaultNumThreads}}. A stated value is never capped.
+  Draws do not depend on \code{cores}.}
+  \item{refresh}{positive integer giving the frequency, in iterations, with
+  which progress is printed as the sampler runs when \code{verbose} is above
+  1. One line counts every chain.}
   \item{offset_type}{character; an experimental/testing feature that controls
   how \code{offset} is to be interpreted. When one of \code{"fixef"},
   \code{"ranef"}, or \code{"bart"}, the offset is used to replace that part of
@@ -183,11 +186,10 @@ stan4bart(formula,
   \code{offset} and pass its value at the counterfactual rows as
   \code{offset_test}, which replaces the argument's and adds to any
   \code{offset()} term.}
-  \item{seed}{Optional integer specifying the desired pRNG \link[=set.seed]{seed}.
-  It should not be needed when running single-threaded - calling
-  \code{\link{set.seed}} will suffice. The primary use of \code{seed} is to
-  obtain reproducible results when multi-threaded. See Reproducibility section
-  below.}
+  \item{seed}{optional integer specifying the desired pRNG
+  \link[=set.seed]{seed}. Calling \code{\link{set.seed}} beforehand does the
+  same, except that a fit given \code{seed} leaves R's generator as it found
+  it. See the Reproducibility section below.}
   \item{keep_fits}{Logical that, when false, prevents the sampler from
   storing each draw. Intended to be used with \code{callback}.}
   \item{save_warmup}{Logical; when \code{FALSE} (the default) the warmup draws
@@ -574,22 +576,21 @@ stan4bart(formula,
     the scale is the quantity of interest, not by default.
   }
   \subsection{Reproducibility}{
-    Behavior differs when running multi- and single-threaded, as the pseudo random
-    number generators (pRNG) used by R are not thread safe. When single-threaded,
-    R's built-in generator is used; if set at the start, \code{\link{.Random.seed}}
-    will be used and its value updated as samples are drawn. When multi-threaded,
-    the default behavior is draw new random seeds for each thread using the clock
-    and use thread-specific pRNGs.
-    
-    This behavior can be modified by setting \code{seed}. For the single-threaded
-    case, that seed will be installed and the existing seed replaced at the end,
-    if applicable. For multi-threaded runs, the seeds for threads are drawn
-    sequentially using the supplied seed, and will not change the state of 
-    R's built-in generator.
-    
-    Consequently, the \code{seed} argument should not be needed when running
-    single-threaded - \code{\link{set.seed}} will suffice. When multi-threaded,
-    \code{seed} can be used to obtain reproducible results.
+    Every chain runs in one \pkg{dbarts} sampler, which runs the chains on
+    \code{min(cores, chains)} threads, and each chain draws from generators
+    of its own: its parametric part's and its BART part's. Their seeds are
+    drawn from R's generator when the fit starts, after
+    \code{\link{set.seed}(seed)} when \code{seed} is given, and each depends
+    only on what was drawn and the chain's number. So draws do not depend on
+    \code{cores}, and chain 1 of a fit is the one-chain fit at the same seed.
+    An unseeded fit advances R's generator; a seeded one puts it back
+    afterwards. A seed in \code{bart_args} gives each chain's BART part its
+    own seed, derived from that value and the chain's number, as it does in
+    \pkg{dbarts}.
+
+    A failure in a chain, such as a parametric draw that is not finite, stops
+    every chain and is reported as an error naming the chain. An interrupt
+    stops every chain within about one iteration.
   }
   \subsection{Callbacks}{
     Callbacks can be used to avoid expensive memory allocation, aggregating
@@ -603,6 +604,9 @@ stan4bart(formula,
       \item \code{stan_pars} - named vector of parametric-component samples,
       including fixed and random effects and variance parameters
     }
+    The callback is called on the main R thread, after each iteration, for
+    every chain in turn.
+
     It is expected that the callback will return a vector of the same length
     each time. If not, invalid memory writes will likely result. If the
     result of the callback has names, they will be added to the result.

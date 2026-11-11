@@ -271,6 +271,24 @@
 
 ## Breaking changes
 
+* Chains run on threads, all in one dbarts sampler, in place of a cluster of R
+  processes. `cores` is the number of threads, `min(cores, chains)` of them;
+  its default, `getOption("mc.cores", 1L)` in 0.0-13, is now
+  `getOption("mc.cores")` when that is set and otherwise the cores on the
+  machine, no more than `chains` and no more than 2 under `R CMD check`
+  (`dbarts::defaultNumThreads()`). Draws no longer depend on `cores`: each
+  chain's seeds depend only on what R's generator gives at the start and the
+  chain's number, so chain 1 is the one-chain fit at the same seed. A
+  one-chain fit keeps its draws; chains 2 and on of a seeded fit move. With
+  `verbose` above 1, one progress line counts every chain, and `verbose`
+  output is no longer silenced when `cores` is above 1. The package no longer
+  imports parallel.
+
+* A chain that fails, such as on a parametric draw that is not finite, stops
+  every chain with an error naming the chain, where 0.0-13 warned and reran
+  every chain serially. dbarts' warning that a monotone component's counts
+  were slow comes at most once a fit, not once a chain.
+
 * A continuous fit's BART component is calibrated to one response range, fixed
   before sampling and shared by every chain, where each chain used to settle
   its own during warmup. The new `bart_range` argument sets it: `"mixed"`, the
@@ -430,6 +448,14 @@
   holds it, and the test sample now extracts. The same stop met a fixed
   column the fit drops as collinear with another, in `test`, `treatment` and
   `predict()` new data; the dropped column is now the right one.
+
+* `bart_args = list(seed = )` gave every chain the same BART seed, so the
+  chains' BART parts drew one stream and were not independent. Each chain now
+  takes its own seed, derived from the value and the chain's number, as in
+  dbarts.
+
+* A fit given `seed` now leaves R's generator as it found it, as the help
+  said; it used to leave it advanced past the seeds the fit drew.
 
 * A coefficient prior many orders of magnitude wider than the posterior, such
   as `normal(0, 1e8, autoscale = FALSE)`, now fits as a flat prior does;

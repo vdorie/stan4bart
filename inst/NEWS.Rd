@@ -52,6 +52,15 @@
             gives the shorter results of 0.0-13. A missing weight or offset
             stops the fit only on a row it keeps; a dropped row takes its
             weight and offset with it.
+      \item Chains run on threads in one \pkg{dbarts} sampler rather than on
+            a cluster of processes. \code{cores} is the thread count, and
+            its default is \code{getOption("mc.cores")} when set, else the
+            machine's cores up to \code{chains}, and at most 2 under
+            \command{R CMD check}; it was \code{getOption("mc.cores", 1L)}.
+            Draws no longer depend on \code{cores}, and chain 1 is the
+            one-chain fit at the same seed.
+      \item A chain that fails stops the fit with an error naming the chain;
+            it used to warn and rerun every chain serially.
     }
   }
   \subsection{NEW FEATURES}{
@@ -140,6 +149,9 @@
             from the test sample as training drops it (a \code{treatment} fit
             still stops). Under \code{na.omit} it is cut by the dropped rows,
             where it used to be recycled onto the wrong rows.
+      \item \code{bart_args = list(seed = )} gave every chain the same BART
+            stream; each chain now draws its own.
+      \item A fit given \code{seed} leaves R's generator as it found it.
     }
   }
 }
