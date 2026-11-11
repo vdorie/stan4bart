@@ -21,7 +21,6 @@ S3method(print, summary.mvbartFit)
 importFrom(dbarts, extract)
 importClassesFrom(dbarts, dbartsSampler)
 importFrom(Matrix, t, sparseMatrix, drop0, diag, rankMatrix, fac2sparse, KhatriRao, bdiag)
-importFrom(parallel, makeCluster, clusterExport, clusterEvalQ, clusterMap, stopCluster)
 
 importFrom(stats, rnorm, dnorm, pnorm, dlogis, qexp, runif, qbeta, rbinom)
 importFrom(stats, binomial, gaussian)

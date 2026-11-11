@@ -14,7 +14,7 @@ stan4bart <-
            warmup = iter %/% 2L,
            skip = 1L,
            chains = 4L,
-           cores = getOption("mc.cores", 1L),
+           cores = getOption("mc.cores", dbarts::defaultNumThreads(chains)),
            refresh = max(iter %/% 10L, 1L),
            offset_type = c("default", "fixef", "ranef", "bart", "parametric"),
            seed = NA_integer_,
@@ -33,6 +33,8 @@ stan4bart <-
            init_r = 2)
 {
   call <- match.call(expand.dots = TRUE)
+  # the default is NA where the cores cannot be counted, which runs one thread
+  if (missing(cores) && length(cores) == 1L && is.na(cores)) cores <- 1L
   store <- match.arg(store)
   bart_range <- resolve_bart_range(bart_range)
   mc <- match.call(expand.dots = FALSE)

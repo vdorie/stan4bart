@@ -55,21 +55,19 @@ check_bart_args_named <- function(bart_args, arg = "bart_args") {
   invisible(NULL)
 }
 
-# putting this out here so we can export it when parallelizing
-stan4bart_fit_worker <- function(chain.num, seed, control.bart, data.bart, model.bart, data.stan, control.stan, control.common, group)
+# A fit's chains, every one in one dbarts sampler that runs them on its own
+# threads: the parametric step and the hand-off run on the chain's thread,
+# inside the sampler's run (init.cpp). Returns one list per chain.
+stan4bart_fit_chains <- function(control.bart, data.bart, model.bart, data.stan, control.stan, control.common)
 {
-  if (!is.na(seed))
-    set.seed(seed)
-  
+  # chain 1's parametric seed is drawn first and the sampler's chain seeds
+  # next, chain 1's first, as a one-chain fit draws them, so chain 1 is the
+  # one-chain fit; every other chain's parametric seed derives from chain 1's
+  # and the chain's number (chainSeed, init.cpp)
   control.stan$seed <- sample.int(.Machine$integer.max, 1L)
-  if (is.na(seed))
-    orig_seed <- .Random.seed
-  
-  if (control.common$verbose > 0L) {
-    cat("fitting chain ", chain.num, "\n", sep = "")
-    # a verbose control prints the bart initial summary during creation
-    control.bart@verbose <- TRUE
-  }
+
+  # a verbose control prints the bart initial summary during creation
+  if (control.common$verbose > 0L) control.bart@verbose <- TRUE
   # dbarts.h carries no creation entry: the sampler is built here, from the
   # triple dbartsSpec resolved, and the C++ reads the handle out of the
   # object's own external pointer. The object has to outlive the handle, which
@@ -83,56 +81,85 @@ stan4bart_fit_worker <- function(chain.num, seed, control.bart, data.bart, model
                    data.stan, control.stan, control.common)
   if (control.common$verbose > 0L)
     .Call(C_stan4bart_printInitialSummary, sampler)
-  results <- list()
+  n_chains <- control.bart@n.chains
+  results <- lapply(seq_len(n_chains), function(chain) list())
   if (control.common$warmup > 0L) {
-    warmup_run <- .Call(C_stan4bart_run, sampler, control.common$warmup, TRUE, "both")
-    if (isTRUE(control.common$save_warmup)) {
-      # opt-in: keep the full per-draw warmup, historical behavior
-      results$warmup <- warmup_run
-    } else if (!is.null(warmup_run$stan)) {
-      # default: a thinned trace of the monitored scalars (parametric rows +
-      # BART sigma) plus a warmup-end snapshot; the n x warmup bart_train block
-      # is discarded. k thins to ~50-100 surviving rows. Slot names avoid the
-      # "warmup" prefix so `$warmup` cannot partial-match them.
-      n_warmup <- dim(warmup_run$stan)[2L]
-      keep_cols <- seq.int(1L, n_warmup, by = ceiling(n_warmup / 100))
-      results$trace <- list(
-        stan  = warmup_run$stan[, keep_cols, drop = FALSE],
-        sigma = if (!is.null(warmup_run$bart$sigma)) warmup_run$bart$sigma[keep_cols] else NULL)
-      results$snapshot <- warmup_run$stan[, n_warmup]
+    warmup_runs <- .Call(C_stan4bart_run, sampler, control.common$warmup, TRUE)
+    for (chain in seq_len(n_chains)) {
+      warmup_run <- warmup_runs[[chain]]
+      if (isTRUE(control.common$save_warmup)) {
+        # opt-in: keep the full per-draw warmup, historical behavior
+        results[[chain]]$warmup <- warmup_run
+      } else if (!is.null(warmup_run$stan)) {
+        # default: a thinned trace of the monitored scalars (parametric rows +
+        # BART sigma) plus a warmup-end snapshot; the n x warmup bart_train
+        # block is discarded. k thins to ~50-100 surviving rows. Slot names
+        # avoid the "warmup" prefix so `$warmup` cannot partial-match them.
+        n_warmup <- dim(warmup_run$stan)[2L]
+        keep_cols <- seq.int(1L, n_warmup, by = ceiling(n_warmup / 100))
+        results[[chain]]$trace <- list(
+          stan  = warmup_run$stan[, keep_cols, drop = FALSE],
+          sigma = if (!is.null(warmup_run$bart$sigma)) warmup_run$bart$sigma[keep_cols] else NULL)
+        results[[chain]]$snapshot <- warmup_run$stan[, n_warmup]
+      }
     }
-    rm(warmup_run)
+    rm(warmup_runs, warmup_run)
   }
   .Call(C_stan4bart_disengageAdaptation, sampler)
-  # frozen tuning summaries, captured at the adaptation freeze
-  if (control.common$warmup > 0L)
-    results$adaptation <- .Call(C_stan4bart_getAdaptationInfo, sampler)
-  # Cumulative leapfrog eval count at the warmup/sampling boundary; differenced
-  # after the sampling run below it gives mean leapfrog per transition per phase
-  # (the runtime diagnostic, docs/plans/walnuts-warmup.md C0). Draw-neutral.
+  # Frozen tuning summaries, captured at the adaptation freeze, and the
+  # cumulative leapfrog eval counts at the warmup/sampling boundary;
+  # differenced after the sampling run below, the counts give mean leapfrog per
+  # transition per phase (the runtime diagnostic,
+  # docs/plans/walnuts-warmup.md C0). Draw-neutral.
+  adaptation <- if (control.common$warmup > 0L) .Call(C_stan4bart_getAdaptationInfo, sampler)
   evals_warmup <- .Call(C_stan4bart_getEvalCount, sampler)
-  results$sample <- .Call(C_stan4bart_run, sampler, control.common$iter - control.common$warmup,
-                          FALSE, "both")
-  if (control.common$warmup > 0L && !is.null(results$adaptation)) {
-    evals_total <- .Call(C_stan4bart_getEvalCount, sampler)
-    n_sample <- control.common$iter - control.common$warmup
-    # per parametric TRANSITION, not per sweep: sampling runs control.stan$skip
-    # transitions per sweep, so the sweep count alone would scale the diagnostic
-    # by skip. Warmup runs one per sweep at any skip, so its divisor is the
-    # sweep count.
-    results$adaptation$mean_leapfrog <-
-      if (n_sample > 0L) (evals_total - evals_warmup) / (n_sample * control.stan$skip) else NA_real_
-    results$adaptation$mean_leapfrog_warmup <- evals_warmup / control.common$warmup
+  sample_runs <- .Call(C_stan4bart_run, sampler, control.common$iter - control.common$warmup, FALSE)
+  evals_total <- .Call(C_stan4bart_getEvalCount, sampler)
+  n_sample <- control.common$iter - control.common$warmup
+  for (chain in seq_len(n_chains)) {
+    if (!is.null(adaptation)) {
+      results[[chain]]$adaptation <- adaptation[[chain]]
+      # per parametric TRANSITION, not per sweep: sampling runs
+      # control.stan$skip transitions per sweep, so the sweep count alone would
+      # scale the diagnostic by skip. Warmup runs one per sweep at any skip, so
+      # its divisor is the sweep count.
+      results[[chain]]$adaptation$mean_leapfrog <-
+        if (n_sample > 0L) (evals_total[chain] - evals_warmup[chain]) / (n_sample * control.stan$skip) else NA_real_
+      results[[chain]]$adaptation$mean_leapfrog_warmup <- evals_warmup[chain] / control.common$warmup
+    }
+    results[[chain]]$sample <- sample_runs[[chain]]
   }
-  
+
   # predictions from a restored sampler arrive on the original response
   # scale (the state carries the fit's transform), so only the state exports
   if (control.bart@keepTrees) {
     sampler.bart$storeState()
-    results$state.bart <- sampler.bart$state
+    states <- split_chain_states(sampler.bart$state)
+    for (chain in seq_len(n_chains)) results[[chain]]$state.bart <- states[[chain]]
   }
-  
+
   results
+}
+
+# One single-chain state per chain of a sampler's stored state, each carrying
+# the attributes the chains share, as a one-chain sampler of that chain would
+# store it.
+split_chain_states <- function(state)
+  lapply(seq_along(state), function(chain) {
+    chain_state <- state
+    chain_state[-chain] <- NULL
+    chain_state
+  })
+
+# The value of a count option that only tests set: 0 when it is unset, else
+# one positive whole number.
+test_option_count <- function(name)
+{
+  value <- getOption(name)
+  if (is.null(value)) return(0L)
+  if (!is.numeric(value) || length(value) != 1L || is.na(value) || value < 1 || value != round(value))
+    stop("option '", name, "' must be a positive whole number")
+  as.integer(value)
 }
 
 # The NUTS control vocabulary that the WALNUTS sampler accepts-but-ignores
@@ -549,9 +576,9 @@ stan4bart_fit <-
   if (!is.numeric(chains) || length(chains) != 1L || chains <= 0)
     stop("'chains' must be a positive integer")
   chains <- as.integer(chains)
-  if (!is.numeric(cores) || length(cores) != 1L || cores <= 0)
+  if (!is.numeric(cores) || length(cores) != 1L || is.na(cores) || cores < 1 || cores != round(cores))
     stop("'cores' must be a positive integer")
-  cores <- as.integer(cores)
+  n_threads <- as.integer(min(cores, chains))
   
   
   if (is.logical(verbose)) verbose <- as.integer(verbose)
@@ -619,8 +646,8 @@ stan4bart_fit <-
          paste0("'", unknown_bart_args, "'", collapse = ", "),
          rng_removed_hint(unknown_bart_args), call. = FALSE)
 
-  control_call <- quote(dbarts::dbartsControl(n.chains = 1L, n.samples = 1L, n.burn = 0L,
-                                              n.thin = skip.bart, n.threads = 1L,
+  control_call <- quote(dbarts::dbartsControl(n.chains = chains, n.samples = 1L, n.burn = 0L,
+                                              n.thin = skip.bart, n.threads = n_threads,
                                               updateState = FALSE))
   # n.trees goes to dbartsSpec, n.cuts and useQuantiles to the data object;
   # on a control they are read with a deprecation warning
@@ -737,75 +764,27 @@ stan4bart_fit <-
     save_raw_parameters = as.integer(isTRUE(getOption("stan4bart.save_raw_parameters")))
   )
 
+  # chunk and fail_chain are for tests: a run length, which cannot move a
+  # draw, and a chain whose parametric step is made to fail
   control.common <- nlist(iter, warmup, verbose, refresh, is_binary = is_bernoulli,
                           offset, offset_type,
                           bart_offset_init, sigma_init, range_bart,
-                          keep_fits, save_warmup, callback, callbackEnv)
-  
-  chainResults <- vector("list", chains)
-  runSingleThreaded <- cores <= 1L || chains <= 1L
-  if (!runSingleThreaded) {
-    tryResult <- tryCatch(cluster <- makeCluster(min(cores, chains), "PSOCK"), error = function(e) e)
-    if (inherits(tryResult, "error"))
-      tryResult <- tryCatch(cluster <- makeCluster(min(cores, chains), "FORK"), error = function(e) e)
-    
-    if (inherits(tryResult, "error")) {
-      warning("unable to multithread, defaulting to single: ", tryResult$message)
-      runSingleThreaded <- TRUE
-    } else {
-      if (control.common$verbose > 0L)
-        cat("starting multithreaded fit, futher output silenced\n")
-      control.common$verbose <- -1L
-      
-      if (!is.na(seed)) {
-        # We draw sequentially from the given seed, one for each thread. To be polite
-        # (more to match bart), we set the seed back when we're are done.
-        oldSeed <- .GlobalEnv[[".Random.seed"]]
-        
-        set.seed(seed)
-        randomSeeds <- sample.int(.Machine$integer.max, chains)
-        
-        if (!is.null(oldSeed))
-          .Random.seed <- oldSeed
-      } else {
-        randomSeeds <- rep.int(NA_integer_, chains)
-      }
-      
-      clusterExport(cluster, "stan4bart_fit_worker", asNamespace("stan4bart"))
-      clusterEvalQ(cluster, require(stan4bart))
-      
-      tryResult <- tryCatch(
-        chainResults <- clusterMap(
-          cluster, "stan4bart_fit_worker",
-          seq_len(chains), randomSeeds,
-          MoreArgs = nlist(control.bart, data.bart, model.bart, data.stan,
-                           control.stan, control.common, group)),
-        error = function(e) e)
-    
-      stopCluster(cluster)
-      
-      if (inherits(tryResult, "error")) {
-        warning("error running multithreaded, defaulting to single: ", tryResult$message)
-        runSingleThreaded <- TRUE
-      }
-    }
+                          keep_fits, save_warmup, callback, callbackEnv,
+                          chunk = test_option_count("stan4bart.chunk"),
+                          fail_chain = test_option_count("stan4bart.fail_chain"))
+
+  if (verbose > 0L)
+    cat("fitting ", chains, if (chains > 1L) " chains" else " chain", " on ", n_threads,
+        if (n_threads > 1L) " threads" else " thread", "\n", sep = "")
+  if (!is.na(seed)) {
+    # a seeded fit leaves R's generator as it found it
+    old_seed <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
+    on.exit(if (is.null(old_seed)) rm(".Random.seed", envir = globalenv())
+            else assign(".Random.seed", old_seed, envir = globalenv()), add = TRUE)
+    set.seed(seed)
   }
-  
-  if (runSingleThreaded) {
-    if (!is.na(seed)) {
-      # If the seed was passed in, since we're running single threaded everything will draw
-      # from the built-in generator. In that case, we just have to set.seed and set it
-      # back when done.
-      oldSeed <- .GlobalEnv[[".Random.seed"]]
-      set.seed(seed)
-    }
-    
-    for (chainNum in seq_len(chains))
-      chainResults[[chainNum]] <- stan4bart_fit_worker(chainNum, NA_integer_, control.bart, data.bart, model.bart, data.stan, control.stan, control.common, group)
-    
-    if (exists("oldSeed"))
-      .Random.seed <- oldSeed
-  }
+  chainResults <- stan4bart_fit_chains(control.bart, data.bart, model.bart, data.stan,
+                                       control.stan, control.common)
   
   if (stan_args$QR) {
     fixef_rows <- dimnames(chainResults[[1L]]$sample$stan)[[1L]]
@@ -829,8 +808,10 @@ stan4bart_fit <-
     # one state per chain, each as its own single-chain sampler stored it
     all_state <- lapply(chainResults, function(chainResult) chainResult$state.bart)
     
-    # restoration needs the control shaped to a chain's state: tree storage
-    # sized to the saved sampling iterations
+    # restoration needs the control shaped to a chain's state: one chain, and
+    # tree storage sized to the saved sampling iterations
+    control.bart@n.chains <- 1L
+    control.bart@n.threads <- 1L
     control.bart@keepTrees <- TRUE
     control.bart@n.samples <- as.integer(iter - warmup)
     attr(chainResults, "sampler.bart") <-

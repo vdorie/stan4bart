@@ -48,4 +48,18 @@ SEXP allocateBartResultsExpr(std::size_t numObservations,
   return resultExpr;
 }
 
+BartResultBuffers bartResultBuffers(SEXP resultsExpr)
+{
+  BartResultBuffers result;
+  result.sigma = REAL(VECTOR_ELT(resultsExpr, 0));
+  result.train = REAL(VECTOR_ELT(resultsExpr, 1));
+  result.test = Rf_isNull(VECTOR_ELT(resultsExpr, 2))
+    ? NULL : REAL(VECTOR_ELT(resultsExpr, 2));
+  result.varcount = reinterpret_cast<std::uint32_t*>(
+    INTEGER(VECTOR_ELT(resultsExpr, 3)));
+  result.k = rc_getLength(resultsExpr) > 4
+    ? REAL(VECTOR_ELT(resultsExpr, 4)) : NULL;
+  return result;
+}
+
 }

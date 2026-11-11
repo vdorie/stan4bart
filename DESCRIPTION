@@ -35,8 +35,7 @@ Depends:
   dbarts (>= 1.0-0)
 Imports:
   stats,
-  Matrix,
-  parallel
+  Matrix
 LinkingTo:
   Rcpp (>= 1.0.5),
   RcppEigen (>= 0.3.3.7.0),

@@ -11,12 +11,13 @@ using std::snprintf;
 #  include <stdio.h>
 #endif
 
+#include <algorithm> // min
 #include <cstdint>
 #include <cstring> // memcpy
 #include <exception>
 #include <memory> // unique_ptr
-#include <new> // placement new
 #include <set> // external pointers set
+#include <stdexcept> // runtime_error
 #include <vector>
 
 #include <rc/util.h>
@@ -54,7 +55,9 @@ namespace {
   // The dbarts flat C API is reached through the same-name cached-pointer
   // stubs the header emits under DBARTS_USE_STUBS (set in PKG_CPPFLAGS): each
   // dbarts_sampler_* call below resolves its symbol through R_GetCCallable on
-  // first use, so the consumer never restates a signature.
+  // first use, so the consumer never restates a signature. The sweep hook and
+  // the draw callback, which run on dbarts' worker threads, reach the sampler
+  // only through the chain view and the draw they are handed, never a stub.
 
   enum UserOffsetType {
     OFFSET_DEFAULT = 0,
@@ -72,12 +75,6 @@ namespace {
     "parametric"
   };
   
-  enum ResultsType {
-    RESULTS_BOTH = 0,
-    RESULTS_BART,
-    RESULTS_STAN
-  };
-  
   // THE HANDLE: a dbarts_sampler* is the address in an R dbartsSampler
   // object's external pointer (dbarts.h has no creation entry), read here with
   // R_ExternalPtrAddr. A null address is the state a saveRDS/readRDS round trip
@@ -93,7 +90,34 @@ namespace {
       Rf_error("%s called on NULL external pointer", name);
     return result;
   }
-  
+
+  /// One chain's parametric part, with the buffers its coupling to the BART
+  /// chain of the same index reads and writes. Only the thread that owns the
+  /// chain touches its record during a run, so no record is shared.
+  struct ParametricChain {
+    std::unique_ptr<stan4bart::ParametricSampler> sampler;
+    /// The offset the BART chain draws against: the parametric mean, with the
+    /// user's offset as its type says. The sweep hook writes it before each
+    /// iteration's sweeps; the draw that ends them is recorded and handed
+    /// off with it subtracted.
+    std::vector<double> bartOffset;
+    /// The parametric part's offset: the BART fit, with the user's offset as
+    /// its type says.
+    std::vector<double> stanOffset;
+    /// Where the draw callback records the phase in progress.
+    stan4bart::BartResultBuffers results;
+    /// The message of the failure that stopped this chain, empty when none
+    /// has: a fixed buffer, so that recording it cannot throw.
+    char error[256];
+
+    ParametricChain() : results() { error[0] = '\0'; }
+  };
+
+  /// A fit: one dbarts sampler holding every chain, and each chain's
+  /// parametric part. dbarts runs the chains on its own threads and calls the
+  /// sweep hook and the draw callback below on the thread that owns each
+  /// chain; everything those two touch is owned here, so an interrupt's jump
+  /// out of a run strands nothing.
   struct Sampler {
     int defaultWarmup;
     int defaultIter;
@@ -104,61 +128,261 @@ namespace {
     UserOffsetType offsetType;
     
     stan4bart::StanControl stanControl;
-    // the parametric conditional's sampler: the WALNUTS-backed WalnutsSampler
-    // for both response families.
-    stan4bart::ParametricSampler* paramSampler;
     
     dbarts_sampler* bartSampler;
     std::size_t numObservations;
     std::size_t numTestObservations;
+    std::size_t numPredictors;
+    /// Sweeps per BART draw (the control's n.thin): one Gibbs iteration.
+    std::size_t bartThin;
     bool kIsSampled;
     bool keepTrees;
-    
-    double* bartOffset;
-    double* stanOffset;
-    double* bartLatents;
     
     bool keepFits;
     SEXP callback;
     SEXP callbackEnv;
+
+    /// The iterations a run takes when no progress line or callback ends it
+    /// sooner; 0 for a whole phase. Set only by tests, through the
+    /// stan4bart.chunk option, since the length cannot move a draw.
+    std::size_t chunkLength;
+    /// The chain whose parametric step throws at its first iteration, or
+    /// SIZE_MAX for none. Set only by tests, through the
+    /// stan4bart.fail_chain option.
+    std::size_t failChain;
+
+    std::vector<ParametricChain> chains;
+
+    /// The phase in progress, set on the main thread before each run.
+    bool isWarmup;
+    /// The phase iteration of the run's first draw.
+    std::size_t chunkBase;
     
     Sampler() :
-      paramSampler(NULL), bartSampler(NULL),
-      numObservations(0), numTestObservations(0), kIsSampled(false),
-      keepTrees(false), bartOffset(NULL), stanOffset(NULL), bartLatents(NULL)
+      userOffset(NULL), offsetType(OFFSET_DEFAULT), bartSampler(NULL),
+      numObservations(0), numTestObservations(0), numPredictors(0),
+      bartThin(1), kIsSampled(false), keepTrees(false), keepFits(true),
+      callback(R_NilValue), callbackEnv(R_NilValue), chunkLength(0),
+      failChain(SIZE_MAX), isWarmup(true), chunkBase(0)
     {
     }
     ~Sampler() {
-      delete [] bartLatents;
-      delete [] stanOffset;
-      delete [] bartOffset;
-
-      if (bartSampler != NULL) {
-        dbarts_sampler_destroy(bartSampler);
-        bartSampler = NULL;
-      }
-
-      delete paramSampler;
+      // first, so that no run can reach the chains it would call into
+      if (bartSampler != NULL) dbarts_sampler_destroy(bartSampler);
     }
   };
   
   void initializeSamplerFromExpression(Sampler& sampler, SEXP commonControlExpr);
 
+  /// Chain c's parametric seed: the drawn seed with its bits flipped by a mix
+  /// of c. The mix of 0 is 0, so chain 0 takes the seed itself and a
+  /// one-chain fit keeps its draws, and every chain's stream depends on the
+  /// seed and its index alone, whatever the chain count.
+  unsigned int chainSeed(unsigned int seed, std::size_t chain)
+  {
+    // the 64-bit finalizer of MurmurHash3
+    std::uint64_t mix = static_cast<std::uint64_t>(chain);
+    mix ^= mix >> 33;
+    mix *= UINT64_C(0xff51afd7ed558ccd);
+    mix ^= mix >> 33;
+    mix *= UINT64_C(0xc4ceb9fe1a85ec53);
+    mix ^= mix >> 33;
+    return seed ^ static_cast<unsigned int>(mix);
+  }
+
+  /// Records message as the chain's failure and returns the sign rule's
+  /// failure, for the main thread to raise after the run.
+  int recordFailure(ParametricChain& chain, const char* message) noexcept
+  {
+    snprintf(chain.error, sizeof chain.error, "%s", message);
+    return -1;
+  }
+
+  /// Hands a BART draw to the chain's parametric part: fit, the draw less the
+  /// offset it was drawn under, becomes its offset, and a binary response's
+  /// latents its response. latents is NULL off a binary response.
+  void handOff(const Sampler& sampler, ParametricChain& chain, const double* fit,
+               const double* latents)
+  {
+    std::size_t n = sampler.numObservations;
+    if (sampler.userOffset != NULL && sampler.offsetType == OFFSET_BART) {
+      // the user's offset replaces the BART part
+      std::memcpy(chain.stanOffset.data(), sampler.userOffset, n * sizeof(double));
+    } else {
+      std::memcpy(chain.stanOffset.data(), fit, n * sizeof(double));
+      if (sampler.userOffset != NULL && sampler.offsetType == OFFSET_DEFAULT)
+        for (std::size_t j = 0; j < n; ++j) chain.stanOffset[j] += sampler.userOffset[j];
+    }
+    chain.sampler->setOffset(chain.stanOffset.data());
+    if (latents != NULL) chain.sampler->setResponse(latents);
+  }
+
+  /// The chain's BART offset from its current parametric draw. A user offset
+  /// replaces the parts its type names, and the parts drawn fill the rest.
+  void setBartOffset(const Sampler& sampler, ParametricChain& chain)
+  {
+    std::size_t n = sampler.numObservations;
+    const stan4bart::ParametricSampler& parametric(*chain.sampler);
+    double* offset = chain.bartOffset.data();
+    if (sampler.userOffset == NULL) {
+      parametric.getParametricMean(offset);
+      return;
+    }
+    switch (sampler.offsetType) {
+      case OFFSET_DEFAULT:
+      parametric.getParametricMean(offset);
+      for (std::size_t j = 0; j < n; ++j) offset[j] += sampler.userOffset[j];
+      break;
+
+      case OFFSET_BART:
+      parametric.getParametricMean(offset);
+      break;
+
+      case OFFSET_RANEF:
+      parametric.getParametricMean(offset, true, false);
+      for (std::size_t j = 0; j < n; ++j) offset[j] += sampler.userOffset[j];
+      break;
+
+      case OFFSET_FIXEF:
+      parametric.getParametricMean(offset, false, true);
+      for (std::size_t j = 0; j < n; ++j) offset[j] += sampler.userOffset[j];
+      break;
+
+      case OFFSET_PARAMETRIC:
+      std::memcpy(offset, sampler.userOffset, n * sizeof(double));
+      break;
+    }
+  }
+
+  /// The sweep hook. Before the first sweep of each iteration's n.thin it
+  /// takes the chain's parametric step and puts the BART chain on what that
+  /// drew: the parametric mean as its offset and, for a continuous response,
+  /// the residual standard deviation. Nothing here calls R.
+  int stepParametric(void* context, dbarts_chain_view* view, std::size_t sweepIndex,
+                     int /* isBurnIn */) noexcept
+  {
+    Sampler& sampler(*static_cast<Sampler*>(context));
+    if (sweepIndex % sampler.bartThin != 0) return 0;
+    ParametricChain& chain(sampler.chains[view->chainIndex]);
+    try {
+      if (view->chainIndex == sampler.failChain)
+        throw std::runtime_error("a failure forced for testing");
+      stan4bart::ParametricSampler& parametric(*chain.sampler);
+      // The random-effect scale's ridge is exactly traversable: rescaling a
+      // block's tau and dividing that block's standardized effects by the
+      // same factor leaves the linear predictor and the likelihood alone, so
+      // the conditional along the curve is one-dimensional, log-concave and
+      // free of any data term. One slice draw per block per iteration, here
+      // rather than among the transitions: it is the direction WALNUTS cannot
+      // travel. Sampling only - warmup runs AdaptiveWalnuts, which cannot be
+      // rebuilt from a running state without resetting Adam and the mass
+      // estimator.
+      if (!sampler.isWarmup && sampler.stanControl.ridge_move)
+        parametric.ridgeMove();
+      // skip transitions per iteration, of which the last is read out: this
+      // thins the parametric block without changing the stored draw count,
+      // and reaches what the ridge move does not, the residual sd among it.
+      // Warmup takes one whatever the skip: the parametric block must not
+      // outrun the still-growing forest, or the group intercepts absorb the
+      // response mean and give it back over thousands of sweeps.
+      const int numTransitions = sampler.isWarmup ? 1 : sampler.stanControl.skip;
+      for (int transition = 0; transition < numTransitions; ++transition)
+        parametric.run(sampler.isWarmup);
+
+      // read from the row just written, so before the writer moves on
+      setBartOffset(sampler, chain);
+      if (!sampler.responseIsBinary && view->setSigma(view, parametric.getSigma()) < 0)
+        return recordFailure(chain, "the parametric part drew a residual standard deviation "
+                                "that is not finite and positive");
+      if (sampler.keepFits) parametric.sample_writer.increment();
+      if (view->setOffset(view, chain.bartOffset.data()) < 0)
+        return recordFailure(chain, "the parametric part drew a mean that is not finite");
+    } catch (const std::exception& e) {
+      return recordFailure(chain, e.what());
+    } catch (...) {
+      return recordFailure(chain, "a C++ exception of unknown type");
+    }
+    return 0;
+  }
+
+  /// The draw callback, at the draw that ends each iteration: records it, the
+  /// fit less the offset it was drawn under, and hands it to the chain's
+  /// parametric part. Nothing here calls R.
+  int recordDraw(void* context, const dbarts_draw* draw) noexcept
+  {
+    Sampler& sampler(*static_cast<Sampler*>(context));
+    ParametricChain& chain(sampler.chains[draw->chainIndex]);
+    try {
+      const std::size_t n = sampler.numObservations;
+      const std::size_t slot = sampler.keepFits ? sampler.chunkBase + draw->drawIndex : 0;
+      const stan4bart::BartResultBuffers& results(chain.results);
+
+      double* fit = results.train + slot * n;
+      for (std::size_t j = 0; j < n; ++j) fit[j] = draw->train[j] - chain.bartOffset[j];
+      if (results.test != NULL)
+        std::memcpy(results.test + slot * sampler.numTestObservations, draw->test,
+                    sampler.numTestObservations * sizeof(double));
+      results.sigma[slot] = draw->sigma;
+      if (results.k != NULL) results.k[slot] = draw->k;
+      std::memcpy(results.varcount + slot * sampler.numPredictors, draw->varcount,
+                  sampler.numPredictors * sizeof(std::uint32_t));
+
+      handOff(sampler, chain, fit, draw->latents);
+    } catch (const std::exception& e) {
+      return recordFailure(chain, e.what());
+    } catch (...) {
+      return recordFailure(chain, "a C++ exception of unknown type");
+    }
+    return 0;
+  }
+
+  /// Raises the failure of the lowest-numbered chain that failed, if any did.
+  void raiseChainFailure(const Sampler& sampler)
+  {
+    for (std::size_t c = 0; c < sampler.chains.size(); ++c)
+      if (sampler.chains[c].error[0] != '\0')
+        Rf_error("chain " SIZE_T_SPECIFIER ": %s", c + 1, sampler.chains[c].error);
+  }
+
+  /// A callback's results over numIter iterations, shaped and named after its
+  /// first, unprotected on return.
+  SEXP allocateCallbackResults(SEXP firstResult, int numIter);
+
+  /// Evaluates the user's callback on the chain's draw at the phase's
+  /// iteration iter and stores what it returns in the chain's slot of
+  /// callbackResults. The arguments are the callback call's own vectors.
+  void evaluateCallback(const Sampler& sampler, std::size_t chainIndex, int iter, int numIter,
+                        SEXP callbackClosure, SEXP yhatTrain, SEXP yhatTest, SEXP stanPars,
+                        SEXP callbackResults);
 }
 
 extern "C" {
   static void samplerFinalizer(SEXP samplerExpr);
   
   // bartSamplerExpr is the external pointer of the dbartsSampler the R side
-  // built from the (control, model, data) triple it already assembles; this
-  // reads the handle out of it and never creates a sampler of its own. The
-  // control still rides along for the one attribute the handle cannot report,
-  // keepTrees.
+  // built from the (control, model, data) triple it already assembles, with
+  // every chain of the fit; this reads the handle out of it and never creates
+  // a sampler of its own. The control still rides along for what the handle
+  // cannot report, keepTrees and n.thin.
   static SEXP createSampler(SEXP bartSamplerExpr, SEXP bartControlExpr,
                             SEXP stanDataExpr, SEXP stanControlExpr,
                             SEXP commonControlExpr)
   {
-    std::unique_ptr<Sampler> samplerPtr(new Sampler);
+    // The external pointer owns the sampler from the start, so a raise below
+    // leaves it to the finalizer. The handle is only valid while the R
+    // sampler object's own external pointer lives, so that goes in the
+    // protection slot: it is then reachable from this pointer, and dbarts'
+    // holder finalizer cannot run before this sampler's own (which calls
+    // dbarts_sampler_destroy).
+    Sampler* samplerPtr;
+    SEXP result;
+    {
+      std::unique_ptr<Sampler> owner(new Sampler);
+      result = PROTECT(R_MakeExternalPtr(owner.get(), R_NilValue, bartSamplerExpr));
+      R_RegisterCFinalizerEx(result, samplerFinalizer, static_cast<Rboolean>(FALSE));
+      activeSamplers->insert(result);
+      samplerPtr = owner.release();
+    }
     Sampler& sampler(*samplerPtr);
     
     initializeSamplerFromExpression(sampler, commonControlExpr);
@@ -174,121 +398,109 @@ extern "C" {
       if (sampler.stanControl.skip < 1) sampler.stanControl.skip = 1;
     }
     
-    // Both families draw the parametric conditional with WALNUTS over the
-    // hand-derived target: binary is the same model with actual_aux == 1
-    // and the aux dimension absent, conditioned on the probit latents that
-    // setResponse refreshes each sweep. The WALNUTS rng is seeded from the
-    // same per-chain seed Stan used (control.stan$seed), so reproducibility
-    // (test-05-rng) is preserved.
-    sampler.paramSampler = new stan4bart::WalnutsSampler(stanDataExpr, sampler.stanControl.random_seed,
-                                                         sampler.stanControl.init_radius, sampler.defaultWarmup,
-                                                         sampler.stanControl.adapt_delta,
-                                                         sampler.stanControl.save_raw);
-    sampler.paramSampler->setVerbose(sampler.verbose);
-    
-    // a verbose control prints the initial summary during creation; tree
-    // storage is turned on only for the recorded sampling run
+    // tree storage is turned on only for the recorded sampling run
     sampler.keepTrees = rc_getBool(
       Rf_getAttrib(bartControlExpr, Rf_install("keepTrees")), "keepTrees",
       RC_NA | RC_NO, RC_END);
-    sampler.bartSampler = bartSamplerFromExpression(bartSamplerExpr,
-                                                    "stan4bart_create");
-    dbarts_sampler_setVerbose(sampler.bartSampler, 0, 100);
-    dbarts_sampler_setTreeStorage(sampler.bartSampler, 0, 0);
-    sampler.kIsSampled = dbarts_sampler_kIsSampled(sampler.bartSampler) != 0;
-    sampler.numObservations =
-      dbarts_sampler_numObservations(sampler.bartSampler);
+    sampler.bartThin = static_cast<std::size_t>(rc_getInt(
+      Rf_getAttrib(bartControlExpr, Rf_install("n.thin")), "n.thin",
+      RC_VALUE | RC_GEQ, 1, RC_END));
+
+    dbarts_sampler* bartSampler = bartSamplerFromExpression(bartSamplerExpr,
+                                                            "stan4bart_create");
+    std::size_t numChains = dbarts_sampler_numChains(bartSampler);
+    std::size_t n = dbarts_sampler_numObservations(bartSampler);
+    sampler.numObservations = n;
     sampler.numTestObservations =
-      dbarts_sampler_numTestObservations(sampler.bartSampler);
+      dbarts_sampler_numTestObservations(bartSampler);
+    sampler.numPredictors = dbarts_sampler_numPredictors(bartSampler);
+
+    // Both families draw the parametric conditional with WALNUTS over the
+    // hand-derived target: binary is the same model with actual_aux == 1 and
+    // the aux dimension absent, conditioned on the probit latents each draw
+    // hands over. Each chain's generator is seeded from the fit's seed and
+    // the chain's index (chainSeed).
+    sampler.chains.resize(numChains);
+    for (std::size_t c = 0; c < numChains; ++c) {
+      ParametricChain& chain(sampler.chains[c]);
+      chain.sampler.reset(new stan4bart::WalnutsSampler(
+        stanDataExpr, chainSeed(sampler.stanControl.random_seed, c),
+        sampler.stanControl.init_radius, sampler.defaultWarmup,
+        sampler.stanControl.adapt_delta, sampler.stanControl.save_raw));
+      chain.sampler->setVerbose(sampler.verbose);
+      chain.bartOffset.resize(n);
+      chain.stanOffset.resize(n);
+    }
+    // only now that nothing above can refuse does the fit take the engine
+    sampler.bartSampler = bartSampler;
     
-    size_t n = sampler.numObservations;
-    sampler.bartOffset = new double[n];
-    sampler.stanOffset = new double[n];
-    if (sampler.responseIsBinary)
-      sampler.bartLatents = new double[n];
+    // a verbose control prints the initial summary during creation
+    dbarts_sampler_setVerbose(bartSampler, 0, 100);
+    dbarts_sampler_setTreeStorage(bartSampler, 0, 0);
+    sampler.kIsSampled = dbarts_sampler_kIsSampled(bartSampler) != 0;
     
+    // every chain starts from the one offset
+    double* initialOffset = sampler.chains[0].bartOffset.data();
     if (sampler.userOffset != NULL) {
       if (sampler.offsetType != OFFSET_BART) {
-        std::memcpy(sampler.bartOffset, sampler.userOffset, n * sizeof(double));
+        std::memcpy(initialOffset, sampler.userOffset, n * sizeof(double));
         
         if (bart_offset_init != NULL && sampler.offsetType == OFFSET_DEFAULT)
-          for (size_t i = 0; i < n; ++i) sampler.bartOffset[i] += bart_offset_init[i];
+          for (std::size_t i = 0; i < n; ++i) initialOffset[i] += bart_offset_init[i];
       } else if (bart_offset_init != NULL) {
-        std::memcpy(sampler.bartOffset, bart_offset_init, n * sizeof(double));
+        std::memcpy(initialOffset, bart_offset_init, n * sizeof(double));
       } else {
-        for (size_t i = 0; i < n; ++i) sampler.bartOffset[i] = 0.0;
+        for (std::size_t i = 0; i < n; ++i) initialOffset[i] = 0.0;
       }
     } else {
       if (bart_offset_init != NULL) {
-        std::memcpy(sampler.bartOffset, bart_offset_init, n * sizeof(double));
+        std::memcpy(initialOffset, bart_offset_init, n * sizeof(double));
       } else {
-        for (size_t i = 0; i < n; ++i) sampler.bartOffset[i] = 0.0;
+        for (std::size_t i = 0; i < n; ++i) initialOffset[i] = 0.0;
       }
     }
+    for (std::size_t c = 1; c < numChains; ++c)
+      sampler.chains[c].bartOffset = sampler.chains[0].bartOffset;
     
     // The response range is fixed before creation, on the R side, and shared
     // by every chain: no offset set here or in a sweep re-derives it.
-    dbarts_sampler_setOffset(sampler.bartSampler, sampler.bartOffset, false);
+    dbarts_sampler_setOffset(bartSampler, initialOffset, false);
     if (!sampler.responseIsBinary)
-      dbarts_sampler_setSigma(sampler.bartSampler, sigma_init);
+      dbarts_sampler_setSigma(bartSampler, sigma_init);
 
-    // the entry points that draw bracket R's RNG state internally
-    dbarts_sampler_sampleTreesFromPrior(sampler.bartSampler);
+    dbarts_sampler_sampleTreesFromPrior(bartSampler);
     
-    // draw once before running; only the training fits are needed
-    // on R's transient stack, so a raise from the run frees it with the call
-    double* firstDraw = reinterpret_cast<double*>(R_alloc(n, sizeof(double)));
-    dbarts_results firstResults = {};
-    firstResults.structSize = sizeof(firstResults);
-    firstResults.train = firstDraw;
-    dbarts_sampler_run(sampler.bartSampler, 0, 1, &firstResults);
+    // Every chain draws once before running, with no hook registered, and
+    // takes its first hand-off here. Only the training fits are needed, on
+    // R's transient stack, so a raise from the run frees them with the call.
+    double* firstDraws = reinterpret_cast<double*>(R_alloc(n * numChains, sizeof(double)));
+    dbarts_results firstResults = DBARTS_RESULTS_INIT;
+    firstResults.train = firstDraws;
+    dbarts_sampler_run(bartSampler, 0, 1, &firstResults);
     
-    for (size_t j = 0; j < n; ++j) firstDraw[j] -= sampler.bartOffset[j];
-    
-    if (sampler.userOffset != NULL && sampler.offsetType == OFFSET_BART) {
-      // Override with user supplied bart offset
-      std::memcpy(sampler.stanOffset, sampler.userOffset, n * sizeof(double));
-    } else {
-      std::memcpy(sampler.stanOffset, firstDraw, n * sizeof(double));
-      if (sampler.userOffset != NULL && sampler.offsetType == OFFSET_DEFAULT)
-        for (size_t j = 0; j < n; ++j)
-          sampler.stanOffset[j] += sampler.userOffset[j];
-    }
-    
-    sampler.paramSampler->setOffset(sampler.stanOffset);
+    double* latents = NULL;
     if (sampler.responseIsBinary) {
-      dbarts_sampler_getLatents(sampler.bartSampler, sampler.bartLatents);
-      sampler.paramSampler->setResponse(sampler.bartLatents);
+      latents = reinterpret_cast<double*>(R_alloc(n * numChains, sizeof(double)));
+      dbarts_sampler_getLatents(bartSampler, latents);
+    }
+    for (std::size_t c = 0; c < numChains; ++c) {
+      ParametricChain& chain(sampler.chains[c]);
+      double* fit = firstDraws + c * n;
+      for (std::size_t j = 0; j < n; ++j) fit[j] -= chain.bartOffset[j];
+      handOff(sampler, chain, fit, latents != NULL ? latents + c * n : NULL);
     }
 
-    // the handle is only valid while the R sampler object's own external
-    // pointer lives, so pin it in the protection slot: it is then reachable
-    // from this pointer, and dbarts's holder finalizer cannot run before this
-    // sampler's own (which calls dbarts_sampler_destroy)
-    SEXP result = PROTECT(R_MakeExternalPtr(samplerPtr.get(), R_NilValue, bartSamplerExpr));
-    samplerPtr.release();
-    R_RegisterCFinalizerEx(result, samplerFinalizer, static_cast<Rboolean>(FALSE));
-    
+    // From here on each iteration runs on the chain's own thread: the hook
+    // takes the parametric step and the draw callback records the draw and
+    // hands it back. The callback reads the channels recorded and those the
+    // hand-off needs, and the run stores nothing of its own.
+    if (dbarts_sampler_setSweepHook(bartSampler, stepParametric, &sampler) == 0)
+      Rf_error("internal error: the BART sampler does not take a chain's own offset");
+    unsigned int channels = DBARTS_DRAW_TRAIN | DBARTS_DRAW_VARCOUNT;
+    if (sampler.numTestObservations > 0) channels |= DBARTS_DRAW_TEST;
+    if (sampler.responseIsBinary) channels |= DBARTS_DRAW_LATENTS;
+    dbarts_sampler_setDrawCallback(bartSampler, recordDraw, &sampler, channels);
 
-    activeSamplers->insert(result);
-
-    UNPROTECT(1);
-    
-    return result;
-  }
-  
-  static SEXP getParametricMean(SEXP samplerExpr)
-  {
-    Sampler* samplerPtr = static_cast<Sampler*>(R_ExternalPtrAddr(samplerExpr));
-    if (samplerPtr == NULL) Rf_error("getParametricMean called on NULL external pointer");
-    Sampler& sampler(*samplerPtr);
-    
-    sampler.paramSampler->sample_writer.decrement();
-    SEXP result = PROTECT(rc_newReal(sampler.numObservations));
-
-    sampler.paramSampler->getParametricMean(REAL(result));
-    sampler.paramSampler->sample_writer.increment();
-    
     UNPROTECT(1);
     
     return result;
@@ -400,7 +612,7 @@ extern "C" {
     return R_NilValue;
   }
   
-  static SEXP run(SEXP samplerExpr, SEXP numIterExpr, SEXP isWarmupExpr, SEXP resultsTypeExpr)
+  static SEXP run(SEXP samplerExpr, SEXP numIterExpr, SEXP isWarmupExpr)
   {
     Sampler* samplerPtr = static_cast<Sampler*>(R_ExternalPtrAddr(samplerExpr));
     if (samplerPtr == NULL) Rf_error("run called on NULL external pointer");
@@ -408,304 +620,121 @@ extern "C" {
     
     int numIter    = rc_getInt(numIterExpr, "num_iter", RC_VALUE | RC_GEQ, 1, RC_END);
     bool isWarmup  = rc_getBool(isWarmupExpr, "warmup", RC_NA | RC_NO, RC_END);
-    
-    ResultsType resultsType = static_cast<ResultsType>(rc_getInt(resultsTypeExpr, "results_type",
-     RC_VALUE | RC_DEFAULT, static_cast<int>(RESULTS_BOTH),
-     RC_END));
+    std::size_t numChains = sampler.chains.size();
+    bool hasCallback = sampler.callback != R_NilValue;
 
     SEXP callbackClosure = R_NilValue;
     SEXP yhat_train = R_NilValue;
     SEXP yhat_test = R_NilValue;
     SEXP stan_pars = R_NilValue;
     SEXP callbackResults = R_NilValue;
-    size_t callbackResultLength = 0;
     unsigned int protectCount = 0;
-    if (sampler.callback != R_NilValue) {
+    if (hasCallback) {
+      const stan4bart::ParametricSampler& parametric(*sampler.chains[0].sampler);
       yhat_train = PROTECT(rc_newReal(sampler.numObservations));
       ++protectCount;
       if (sampler.numTestObservations > 0) {
         yhat_test = PROTECT(rc_newReal(sampler.numTestObservations));
         ++protectCount;
       }
-      stan_pars = PROTECT(rc_newReal(sampler.paramSampler->num_pars));
+      stan_pars = PROTECT(rc_newReal(parametric.num_pars));
       ++protectCount;
-      SEXP stan_par_names = PROTECT(rc_newCharacter(sampler.paramSampler->num_pars));
+      SEXP stan_par_names = PROTECT(rc_newCharacter(parametric.num_pars));
       ++protectCount;
-      size_t pos = 0;
-      for (size_t i = 0; i < sampler.paramSampler->sample_names.size(); ++i)
-        SET_STRING_ELT(stan_par_names, pos++, Rf_mkChar(sampler.paramSampler->sample_names[i].c_str()));
-      for (size_t i = 0; i < sampler.paramSampler->sampler_names.size(); ++i)
-        SET_STRING_ELT(stan_par_names, pos++, Rf_mkChar(sampler.paramSampler->sampler_names[i].c_str()));
-      for (size_t i = 0; i < sampler.paramSampler->constrained_param_names.size(); ++i)
-        SET_STRING_ELT(stan_par_names, pos++, Rf_mkChar(sampler.paramSampler->constrained_param_names[i].c_str()));
+      std::size_t pos = 0;
+      for (std::size_t i = 0; i < parametric.sample_names.size(); ++i)
+        SET_STRING_ELT(stan_par_names, pos++, Rf_mkChar(parametric.sample_names[i].c_str()));
+      for (std::size_t i = 0; i < parametric.sampler_names.size(); ++i)
+        SET_STRING_ELT(stan_par_names, pos++, Rf_mkChar(parametric.sampler_names[i].c_str()));
+      for (std::size_t i = 0; i < parametric.constrained_param_names.size(); ++i)
+        SET_STRING_ELT(stan_par_names, pos++, Rf_mkChar(parametric.constrained_param_names[i].c_str()));
       rc_setNames(stan_pars, stan_par_names);
         
       callbackClosure = PROTECT(Rf_lang4(sampler.callback, yhat_train, yhat_test, stan_pars));
       ++protectCount;
-    }
-    
-    // allocate storage for results: the BART draws land in the R list that
-    // is returned, PROTECTed here, so a dbarts entry that raises mid-loop -
-    // an interrupt, or a warning a handler turns into an error - leaves
-    // nothing for this frame to free
-    size_t numStorageSamples = sampler.keepFits ? numIter : 1;
-
-    SEXP bartResultsExpr = R_NilValue;
-    stan4bart::IterableBartResults* bartSamples = NULL;
-    if (resultsType == RESULTS_BOTH || resultsType == RESULTS_BART) {
-      size_t numPredictors = dbarts_sampler_numPredictors(sampler.bartSampler);
-      bartResultsExpr = PROTECT(stan4bart::allocateBartResultsExpr(
-        sampler.numObservations, numPredictors, sampler.numTestObservations,
-        numStorageSamples, sampler.kIsSampled));
+      // one per chain, allocated at the callback's first result
+      callbackResults = PROTECT(rc_newList(numChains));
       ++protectCount;
-      bartSamples = static_cast<stan4bart::IterableBartResults*>(
-        static_cast<void*>(R_alloc(1, sizeof(stan4bart::IterableBartResults))));
-      new (bartSamples) stan4bart::IterableBartResults(
-        bartResultsExpr, sampler.numObservations, numPredictors,
-        sampler.numTestObservations, numStorageSamples, sampler.kIsSampled);
     }
-    if (resultsType == RESULTS_BOTH || resultsType == RESULTS_STAN)
-      sampler.paramSampler->sample_writer.resize(sampler.paramSampler->num_pars, numStorageSamples);
     
-    size_t n = sampler.numObservations;
+    // The draws land in R vectors PROTECTed here, so a dbarts entry that
+    // raises mid-phase - an interrupt, or a warning a handler turns into an
+    // error - leaves nothing for this frame to free.
+    std::size_t numStorageSamples = sampler.keepFits ? numIter : 1;
+    SEXP bartResultsExpr = PROTECT(rc_newList(numChains));
+    ++protectCount;
+    for (std::size_t c = 0; c < numChains; ++c) {
+      SET_VECTOR_ELT(bartResultsExpr, c, stan4bart::allocateBartResultsExpr(
+        sampler.numObservations, sampler.numPredictors, sampler.numTestObservations,
+        numStorageSamples, sampler.kIsSampled));
+      ParametricChain& chain(sampler.chains[c]);
+      chain.results = stan4bart::bartResultBuffers(VECTOR_ELT(bartResultsExpr, c));
+      chain.sampler->sample_writer.resize(chain.sampler->num_pars, numStorageSamples);
+      chain.error[0] = '\0';
+    }
     
     if (sampler.keepTrees)
       dbarts_sampler_setTreeStorage(sampler.bartSampler, isWarmup ? 0 : 1,
-                                   isWarmup ? 0 : static_cast<size_t>(numIter));
+                                   isWarmup ? 0 : static_cast<std::size_t>(numIter));
     
     if (sampler.verbose > 0)
-      Rprintf("starting %s, %d draws, %s\n", isWarmup ? "warmup" : "sampling", numIter,
-              resultsType == RESULTS_BOTH ? "both BART and Stan" : (resultsType == RESULTS_BART ? "BART only" : "Stan only"));
+      Rprintf("starting %s, %d draws\n", isWarmup ? "warmup" : "sampling", numIter);
     
-    for (int iter = 0; iter < numIter; ++iter) {
-      if (sampler.refresh > 0 && sampler.verbose > 1 && (iter + 1) % sampler.refresh == 0)
-          Rprintf("  iter %.3d / %.3d\n", iter + 1, numIter);
-      
-      // order of update matters - need to store a parametric components that go with a bart prediction
-      // or else when they're added together they won't be consistent with `predict`
-      if (resultsType == RESULTS_BOTH || resultsType == RESULTS_STAN) {
-        // Rprintf("running stan\n");
-        // The random-effect scale's ridge is exactly traversable: rescaling
-        // a block's tau and dividing that block's standardized effects by the
-        // same factor leaves the linear predictor and the likelihood alone,
-        // so the conditional along the curve is one-dimensional, log-concave,
-        // and free of any data term. One slice draw per block per sweep, here
-        // rather than inside the transition loop: it is the direction WALNUTS
-        // cannot travel, and one exact draw of it is all that is wanted.
-        // Sampling only - warmup runs AdaptiveWalnuts, which cannot be rebuilt
-        // from a running state without resetting Adam and the mass estimator.
-        if (!isWarmup && sampler.stanControl.ridge_move)
-          sampler.paramSampler->ridgeMove();
+    // One dbarts run takes the whole phase, unless a progress line or the
+    // callback is due sooner: a run's length cannot move a draw. Each line
+    // prints before the iteration it counts runs, so a run ends there.
+    sampler.isWarmup = isWarmup;
+    bool printsProgress = sampler.refresh > 0 && sampler.verbose > 1;
+    int iter = 0;
+    while (iter < numIter) {
+      if (printsProgress && (iter + 1) % sampler.refresh == 0)
+        Rprintf("  iter %.3d / %.3d\n", iter + 1, numIter);
 
-        // stanControl.skip parametric transitions per BART sweep: only the
-        // last one is read out, so this thins the parametric block within the
-        // sweep without changing the stored draw count. It is the escape
-        // hatch for whatever the ridge move above does not reach - the
-        // residual sd, which pays the two-block alternation whether or not
-        // there is a random-effect block at all.
-        // Warmup takes one transition per sweep whatever the skip: the
-        // parametric block must not outrun the still-growing forest, or the
-        // group intercepts absorb the response mean and give it back over
-        // thousands of sweeps.
-        const int numStanIters = isWarmup ? 1 : sampler.stanControl.skip;
-        for (int stanIter = 0; stanIter < numStanIters; ++stanIter)
-          sampler.paramSampler->run(isWarmup);
+      int end = numIter;
+      if (sampler.chunkLength > 0)
+        end = std::min(end, iter + static_cast<int>(sampler.chunkLength));
+      if (printsProgress)
+        end = std::min(end, ((iter + 1) / sampler.refresh + 1) * sampler.refresh - 1);
+      if (hasCallback) end = iter + 1;
 
-        if (sampler.userOffset == NULL) {
-          // Rprintf("getting stan para mean\n");
-          sampler.paramSampler->getParametricMean(sampler.bartOffset);
-        } else {
-          // The user offset can be used to replace parts of the model for debugging purposes.
-          // We only add in the remaining parts.
-          switch (sampler.offsetType) {
-            case OFFSET_DEFAULT:
-            sampler.paramSampler->getParametricMean(sampler.bartOffset);
-            for (size_t j = 0; j < n; ++j) sampler.bartOffset[j] += sampler.userOffset[j];
-            break;
+      sampler.chunkBase = static_cast<std::size_t>(iter);
+      dbarts_sampler_run(sampler.bartSampler, 0, static_cast<std::size_t>(end - iter), NULL);
+      raiseChainFailure(sampler);
 
-            case OFFSET_BART:
-            sampler.paramSampler->getParametricMean(sampler.bartOffset);
-            break;
-
-            case OFFSET_RANEF:
-            sampler.paramSampler->getParametricMean(sampler.bartOffset,
-                                                    true, false);
-            for (size_t j = 0; j < n; ++j) sampler.bartOffset[j] += sampler.userOffset[j];
-            break;
-
-            case OFFSET_FIXEF:
-            sampler.paramSampler->getParametricMean(sampler.bartOffset,
-                                                    false, true);
-            for (size_t j = 0; j < n; ++j) sampler.bartOffset[j] += sampler.userOffset[j];
-            break;
-
-            case OFFSET_PARAMETRIC:
-            // Replaces the whole Stan part.
-            std::memcpy(sampler.bartOffset, sampler.userOffset, n * sizeof(double));
-            break;
-          }
-        }
-        if (!sampler.responseIsBinary) {
-          // Rprintf("getting sigma\n");
-          double sigma = sampler.paramSampler->getSigma();
-          dbarts_sampler_setSigma(sampler.bartSampler, sigma);
-        }
-        
-        /* if (!isWarmup) {
-          if (stanSampler->isDivergentTransition()) {
-            R_ShowMessage("bad things happened!\n")
-          }
-        } */
-        
-        // Rprintf("incrementing sampling\n");
-        if (sampler.keepFits)
-          sampler.paramSampler->sample_writer.increment();
-        
-        // Rprintf("setting bart offset\n");
-        dbarts_sampler_setOffset(sampler.bartSampler, sampler.bartOffset, false);
-      }
-      
-      if (resultsType == RESULTS_BOTH || resultsType == RESULTS_BART) {
-        
-        // Rprintf("sampling bart\n");
-        dbarts_sampler_run(sampler.bartSampler, 0, 1, &bartSamples->current);
-        double* trainingSample = const_cast<double*>(bartSamples->current.train);
-        
-        // bart with an offset will produce predictions that have the offset added;
-        // in order to just get the tree predictions, subtract out that offset
-        for (size_t j = 0; j < n; ++j)
-          trainingSample[j] -= sampler.bartOffset[j];
-        
-        if (sampler.userOffset != NULL && sampler.offsetType == OFFSET_BART) {
-          // Override with user supplied bart offset
-          std::memcpy(sampler.stanOffset, sampler.userOffset, n * sizeof(double));
-        } else {
-          std::memcpy(sampler.stanOffset, trainingSample, n * sizeof(double));
-          if (sampler.userOffset != NULL && sampler.offsetType == OFFSET_DEFAULT)
-            for (size_t j = 0; j < n; ++j)
-              sampler.stanOffset[j] += sampler.userOffset[j];
-        }
-        
-        // Rprintf("setting stan offset\n");
-        sampler.paramSampler->setOffset(sampler.stanOffset);
-        if (sampler.responseIsBinary) {
-          // Rprintf("getting latents\n");
-          dbarts_sampler_getLatents(sampler.bartSampler, sampler.bartLatents);
-          sampler.paramSampler->setResponse(sampler.bartLatents);
-        }
-        
-        if (sampler.callback != R_NilValue) {
-          std::memcpy(REAL(yhat_train), trainingSample, n * sizeof(double));
-          if (yhat_test != R_NilValue)
-            std::memcpy(REAL(yhat_test), bartSamples->current.test, sampler.numTestObservations * sizeof(double));
-          sampler.paramSampler->copyOutParameters(REAL(stan_pars), sampler.keepFits ? -1 : 0);
-
-          SEXP callbackIterResult = PROTECT(Rf_eval(callbackClosure, sampler.callbackEnv));
-          bool resultAllocated = false;
-          if (callbackIterResult != R_NilValue && rc_getLength(callbackIterResult) > 0) {
-            callbackResultLength = rc_getLength(callbackIterResult);
-            if (callbackResults == R_NilValue) {
-              callbackResults = PROTECT(rc_newReal(callbackResultLength * numIter));
-              resultAllocated = true;
-              ++protectCount;
-              SEXP existingDims = rc_getDims(callbackIterResult);
-              if (existingDims != R_NilValue) {
-                SEXP dims = PROTECT(rc_newInteger(rc_getLength(existingDims) + 1));
-                for (size_t i = 0 ; i < rc_getLength(existingDims); ++i)
-                  INTEGER(dims)[i] = INTEGER(existingDims)[i];
-                INTEGER(dims)[rc_getLength(existingDims)] = numIter;
-                Rf_setAttrib(callbackResults, R_DimSymbol, dims);
-                UNPROTECT(1);
-              } else {
-                rc_setDims(callbackResults, static_cast<int>(callbackResultLength), numIter, -1);
-              }
-              if (rc_getNames(callbackIterResult) != R_NilValue) {
-                SEXP dimNames = PROTECT(rc_newList(rc_getLength(rc_getDims(callbackResults))));
-                rc_setDimNames(callbackResults, dimNames);
-                UNPROTECT(1);
-                SET_VECTOR_ELT(dimNames, 0, rc_getNames(callbackIterResult));
-                SET_VECTOR_ELT(dimNames, 1, R_NilValue);
-              } else if (rc_getDimNames(callbackIterResult) != R_NilValue) {
-                SEXP dimNames = PROTECT(rc_newList(rc_getLength(rc_getDims(callbackResults))));
-                rc_setDimNames(callbackResults, dimNames);
-                UNPROTECT(1);
-                SEXP existingDimNames = rc_getDimNames(callbackIterResult);
-                for (size_t i = 0 ; i < rc_getLength(existingDimNames); ++i)
-                  SET_VECTOR_ELT(dimNames, i, VECTOR_ELT(existingDimNames, i));
-                SET_VECTOR_ELT(dimNames, rc_getLength(existingDimNames), R_NilValue);
-                
-                SEXP existingDimNamesNames = rc_getNames(existingDimNames);
-                if (existingDimNamesNames != R_NilValue) {
-                  SEXP dimNamesNames = PROTECT(rc_newCharacter(rc_getLength(rc_getDims(callbackResults))));
-                  for (size_t i = 0; i < rc_getLength(existingDimNamesNames); ++i) {
-                    SET_STRING_ELT(dimNamesNames, i, STRING_ELT(existingDimNamesNames, i));
-                  }
-                  SET_STRING_ELT(dimNamesNames, rc_getLength(existingDimNamesNames), PROTECT(Rf_mkChar("iterations")));
-                  rc_setNames(dimNames, dimNamesNames);
-                  UNPROTECT(2);
-                }
-              }
-            }
-            std::memcpy(REAL(callbackResults) + iter * callbackResultLength,
-                        const_cast<const double*>(REAL(callbackIterResult)),
-                        callbackResultLength * sizeof(double));
-          }
-          // We aren't balanced if it is our first result, so we have to unprotect
-          // something that isn't the most recent on the stack.
-          if (resultAllocated)
-            UNPROTECT_PTR(callbackIterResult);
-          else
-            UNPROTECT(1);
-        }
-
-        // Rprintf("increment bart pointers\n");
-        if (sampler.keepFits)
-          bartSamples->incrementPointers();
-      }
+      if (hasCallback)
+        for (std::size_t c = 0; c < numChains; ++c)
+          evaluateCallback(sampler, c, iter, numIter, callbackClosure, yhat_train, yhat_test,
+                           stan_pars, callbackResults);
+      iter = end;
     }
     
-    SEXP resultExpr = R_NilValue;
-    // Rprintf("writing results\n");
-    if (sampler.keepFits) {
-      if (bartSamples != NULL) bartSamples->resetPointers();
-      
-      size_t resultsLength = (resultsType == RESULTS_BOTH ? 2 : 1) + 
-                             (sampler.callback != R_NilValue ? 1 : 0);
-      resultExpr = PROTECT(rc_newList(resultsLength));
-      ++protectCount;
-      int pos = 0;
-      if (resultsType == RESULTS_BOTH || resultsType == RESULTS_STAN)
-        SET_VECTOR_ELT(resultExpr, pos++, createStanResultsExpr(sampler.paramSampler->sample_writer));
-      if (resultsType == RESULTS_BOTH || resultsType == RESULTS_BART)
-        SET_VECTOR_ELT(resultExpr, pos++, bartResultsExpr);
-      if (sampler.callback != R_NilValue)
-        SET_VECTOR_ELT(resultExpr, pos, callbackResults);
-      
-      SEXP namesExpr = PROTECT(rc_newCharacter(rc_getLength(resultExpr)));
-      pos = 0;
-      if (resultsType == RESULTS_BOTH || resultsType == RESULTS_STAN)
-        SET_STRING_ELT(namesExpr, pos++, Rf_mkChar("stan"));
-      if (resultsType == RESULTS_BOTH || resultsType == RESULTS_BART)
-        SET_STRING_ELT(namesExpr, pos++, Rf_mkChar("bart"));
-      if (sampler.callback != R_NilValue)
-        SET_STRING_ELT(namesExpr, pos, Rf_mkChar("callback"));
-      
-      rc_setNames(resultExpr, namesExpr);
+    // per chain, list(stan, bart, callback) with the callback's only where
+    // there is one, or list(callback) when the fits are not kept
+    SEXP resultExpr = PROTECT(rc_newList(numChains));
+    ++protectCount;
+    static const char* const chainResultNames[] = { "stan", "bart", "callback" };
+    std::size_t first = sampler.keepFits ? 0 : 2;
+    std::size_t last = sampler.keepFits && !hasCallback ? 2 : 3;
+    for (std::size_t c = 0; c < numChains; ++c) {
+      SEXP chainExpr = rc_newList(last - first);
+      SET_VECTOR_ELT(resultExpr, c, chainExpr);
+      SEXP namesExpr = PROTECT(rc_newCharacter(last - first));
+      for (std::size_t i = first; i < last; ++i)
+        SET_STRING_ELT(namesExpr, i - first, Rf_mkChar(chainResultNames[i]));
+      rc_setNames(chainExpr, namesExpr);
       UNPROTECT(1);
-    } else {
-      resultExpr = PROTECT(rc_newList(1));
-      ++protectCount;
-      SET_VECTOR_ELT(resultExpr, 0, callbackResults);
-      SEXP namesExpr = PROTECT(rc_newCharacter(rc_getLength(resultExpr)));
-      SET_STRING_ELT(namesExpr, 0, Rf_mkChar("callback"));
-
-      rc_setNames(resultExpr, namesExpr);
-      UNPROTECT(1);
+      if (sampler.keepFits) {
+        SET_VECTOR_ELT(chainExpr, 0, createStanResultsExpr(sampler.chains[c].sampler->sample_writer));
+        SET_VECTOR_ELT(chainExpr, 1, VECTOR_ELT(bartResultsExpr, c));
+      }
+      if (last == 3)
+        SET_VECTOR_ELT(chainExpr, 2 - first,
+                       hasCallback ? VECTOR_ELT(callbackResults, c) : R_NilValue);
     }
     
     UNPROTECT(protectCount);
     
-    return(resultExpr);
+    return resultExpr;
   }
   
   static SEXP printInitialSummary(SEXP samplerExpr) {
@@ -734,16 +763,16 @@ extern "C" {
   {
     Sampler* samplerPtr = static_cast<Sampler*>(R_ExternalPtrAddr(samplerExpr));
     if (samplerPtr == NULL) Rf_error("disengageAdaptation called on NULL external pointer");
-    Sampler& sampler(*samplerPtr);
 
-    sampler.paramSampler->freeze();
+    for (ParametricChain& chain : samplerPtr->chains) chain.sampler->freeze();
 
     return R_NilValue;
   }
 
-  // The frozen adaptation summaries (tuned step size + diagonal inverse mass),
-  // captured by WALNUTS at freeze(); the R warmup-off storage policy surfaces
-  // these in place of full per-draw warmup. Valid only after
+  // Each chain's frozen adaptation summaries (tuned step size + diagonal
+  // inverse mass), captured by WALNUTS at freeze(), as a list of one
+  // list(step_size, inv_mass) per chain; the R warmup-off storage policy
+  // surfaces these in place of full per-draw warmup. Valid only after
   // disengageAdaptation has run.
   static SEXP getAdaptationInfo(SEXP samplerExpr)
   {
@@ -751,27 +780,29 @@ extern "C" {
     if (samplerPtr == NULL) Rf_error("getAdaptationInfo called on NULL external pointer");
     Sampler& sampler(*samplerPtr);
 
-    int n = sampler.paramSampler->getAdaptDim();
-    SEXP stepSizeExpr = PROTECT(Rf_ScalarReal(sampler.paramSampler->getStepSize()));
-    SEXP invMassExpr = PROTECT(rc_newReal(n));
-    sampler.paramSampler->getInvMass(REAL(invMassExpr));
-
-    SEXP result = PROTECT(rc_newList(2));
-    SET_VECTOR_ELT(result, 0, stepSizeExpr);
-    SET_VECTOR_ELT(result, 1, invMassExpr);
+    SEXP result = PROTECT(rc_newList(sampler.chains.size()));
     SEXP namesExpr = PROTECT(rc_newCharacter(2));
     SET_STRING_ELT(namesExpr, 0, Rf_mkChar("step_size"));
     SET_STRING_ELT(namesExpr, 1, Rf_mkChar("inv_mass"));
-    rc_setNames(result, namesExpr);
+    for (std::size_t c = 0; c < sampler.chains.size(); ++c) {
+      const stan4bart::ParametricSampler& parametric(*sampler.chains[c].sampler);
+      SEXP chainExpr = rc_newList(2);
+      SET_VECTOR_ELT(result, c, chainExpr);
+      rc_setNames(chainExpr, namesExpr);
+      SET_VECTOR_ELT(chainExpr, 0, Rf_ScalarReal(parametric.getStepSize()));
+      SET_VECTOR_ELT(chainExpr, 1, rc_newReal(parametric.getAdaptDim()));
+      parametric.getInvMass(REAL(VECTOR_ELT(chainExpr, 1)));
+    }
 
-    UNPROTECT(4);
+    UNPROTECT(2);
     return result;
   }
 
-  // The parametric target's cumulative leapfrog gradient-evaluation count. Read
-  // once after the warmup run and again after the sampling run; the two deltas
-  // over their transition counts give mean leapfrog per transition per phase
-  // (fit$adaptation$mean_leapfrog). Draw-neutral - a plain counter read.
+  // Each chain's cumulative leapfrog gradient-evaluation count of the
+  // parametric target. Read once after the warmup run and again after the
+  // sampling run; the two deltas over their transition counts give mean
+  // leapfrog per transition per phase (fit$adaptation$mean_leapfrog).
+  // Draw-neutral - a plain counter read.
   static SEXP getEvalCount(SEXP samplerExpr)
   {
     Sampler* samplerPtr = static_cast<Sampler*>(R_ExternalPtrAddr(samplerExpr));
@@ -779,7 +810,11 @@ extern "C" {
     Sampler& sampler(*samplerPtr);
     // R has no 64-bit integer SEXP; a double holds the count exactly well past
     // any realizable eval total (2^53 leapfrog steps).
-    return Rf_ScalarReal(static_cast<double>(sampler.paramSampler->getEvalCount()));
+    SEXP result = PROTECT(rc_newReal(sampler.chains.size()));
+    for (std::size_t c = 0; c < sampler.chains.size(); ++c)
+      REAL(result)[c] = static_cast<double>(sampler.chains[c].sampler->getEvalCount());
+    UNPROTECT(1);
+    return result;
   }
 
 } // extern "C"
@@ -822,6 +857,86 @@ void initializeSamplerFromExpression(Sampler& sampler, SEXP commonControlExpr)
   sampler.callbackEnv = rc_getListElement(commonControlExpr, "callbackEnv");
   if (sampler.callbackEnv != R_NilValue && !Rf_isEnvironment(sampler.callbackEnv))
     Rf_error("callbackEnv must be an environment or NULL");
+
+  sampler.chunkLength = static_cast<std::size_t>(
+    rc_getInt(rc_getListElement(commonControlExpr, "chunk"), "chunk",
+      RC_VALUE | RC_GEQ, 0, RC_VALUE | RC_DEFAULT, 0, RC_END));
+  int failChain = rc_getInt(rc_getListElement(commonControlExpr, "fail_chain"), "fail_chain",
+    RC_VALUE | RC_GEQ, 0, RC_VALUE | RC_DEFAULT, 0, RC_END);
+  sampler.failChain = failChain > 0 ? static_cast<std::size_t>(failChain - 1) : SIZE_MAX;
+}
+
+SEXP allocateCallbackResults(SEXP firstResult, int numIter)
+{
+  std::size_t length = rc_getLength(firstResult);
+  SEXP result = PROTECT(rc_newReal(length * numIter));
+  SEXP existingDims = rc_getDims(firstResult);
+  if (existingDims != R_NilValue) {
+    SEXP dims = PROTECT(rc_newInteger(rc_getLength(existingDims) + 1));
+    for (std::size_t i = 0 ; i < rc_getLength(existingDims); ++i)
+      INTEGER(dims)[i] = INTEGER(existingDims)[i];
+    INTEGER(dims)[rc_getLength(existingDims)] = numIter;
+    Rf_setAttrib(result, R_DimSymbol, dims);
+    UNPROTECT(1);
+  } else {
+    rc_setDims(result, static_cast<int>(length), numIter, -1);
+  }
+  if (rc_getNames(firstResult) != R_NilValue) {
+    SEXP dimNames = PROTECT(rc_newList(rc_getLength(rc_getDims(result))));
+    rc_setDimNames(result, dimNames);
+    UNPROTECT(1);
+    SET_VECTOR_ELT(dimNames, 0, rc_getNames(firstResult));
+    SET_VECTOR_ELT(dimNames, 1, R_NilValue);
+  } else if (rc_getDimNames(firstResult) != R_NilValue) {
+    SEXP dimNames = PROTECT(rc_newList(rc_getLength(rc_getDims(result))));
+    rc_setDimNames(result, dimNames);
+    UNPROTECT(1);
+    SEXP existingDimNames = rc_getDimNames(firstResult);
+    for (std::size_t i = 0 ; i < rc_getLength(existingDimNames); ++i)
+      SET_VECTOR_ELT(dimNames, i, VECTOR_ELT(existingDimNames, i));
+    SET_VECTOR_ELT(dimNames, rc_getLength(existingDimNames), R_NilValue);
+    
+    SEXP existingDimNamesNames = rc_getNames(existingDimNames);
+    if (existingDimNamesNames != R_NilValue) {
+      SEXP dimNamesNames = PROTECT(rc_newCharacter(rc_getLength(rc_getDims(result))));
+      for (std::size_t i = 0; i < rc_getLength(existingDimNamesNames); ++i) {
+        SET_STRING_ELT(dimNamesNames, i, STRING_ELT(existingDimNamesNames, i));
+      }
+      SET_STRING_ELT(dimNamesNames, rc_getLength(existingDimNamesNames), PROTECT(Rf_mkChar("iterations")));
+      rc_setNames(dimNames, dimNamesNames);
+      UNPROTECT(2);
+    }
+  }
+  UNPROTECT(1);
+  return result;
+}
+
+void evaluateCallback(const Sampler& sampler, std::size_t chainIndex, int iter, int numIter,
+                      SEXP callbackClosure, SEXP yhatTrain, SEXP yhatTest, SEXP stanPars,
+                      SEXP callbackResults)
+{
+  const ParametricChain& chain(sampler.chains[chainIndex]);
+  std::size_t slot = sampler.keepFits ? static_cast<std::size_t>(iter) : 0;
+  std::memcpy(REAL(yhatTrain), chain.results.train + slot * sampler.numObservations,
+              sampler.numObservations * sizeof(double));
+  if (yhatTest != R_NilValue)
+    std::memcpy(REAL(yhatTest), chain.results.test + slot * sampler.numTestObservations,
+                sampler.numTestObservations * sizeof(double));
+  // the row the iteration's parametric step wrote, behind the writer when it
+  // moves on
+  chain.sampler->copyOutParameters(REAL(stanPars), sampler.keepFits ? -1 : 0);
+
+  SEXP iterResult = PROTECT(Rf_eval(callbackClosure, sampler.callbackEnv));
+  if (iterResult != R_NilValue && rc_getLength(iterResult) > 0) {
+    std::size_t length = rc_getLength(iterResult);
+    SEXP results = VECTOR_ELT(callbackResults, chainIndex);
+    if (results == R_NilValue) {
+      results = allocateCallbackResults(iterResult, numIter);
+      SET_VECTOR_ELT(callbackResults, chainIndex, results);
+    }
+    std::memcpy(REAL(results) + iter * length, REAL(iterResult), length * sizeof(double));
+  }
+  UNPROTECT(1);
 }
 
 }
@@ -963,14 +1078,13 @@ extern "C" {
 
 static R_CallMethodDef R_callMethods[] = {
   DEF_FUNC("stan4bart_create", createSampler, 5),
-  DEF_FUNC("stan4bart_run", run, 4),
+  DEF_FUNC("stan4bart_run", run, 3),
   DEF_FUNC("stan4bart_printInitialSummary", printInitialSummary, 1),
   DEF_FUNC("stan4bart_disengageAdaptation", disengageAdaptation, 1),
   DEF_FUNC("stan4bart_getAdaptationInfo", getAdaptationInfo, 1),
   DEF_FUNC("stan4bart_getEvalCount", getEvalCount, 1),
   DEF_FUNC("stan4bart_finalize", finalize, 0),
   DEF_FUNC("stan4bart_predictBART", predictBART, 3),
-  DEF_FUNC("stan4bart_getParametricMean", getParametricMean, 1),
   DEF_FUNC("stan4bart_printTrees", printTrees, 4),
   DEF_FUNC("stan4bart_logdensity_grad", stan4bart_logdensity_grad, 2),
   DEF_FUNC("stan4bart_initial_position", stan4bart_initial_position, 3),
