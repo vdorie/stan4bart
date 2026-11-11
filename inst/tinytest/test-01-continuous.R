@@ -187,7 +187,8 @@ if (at_home() && requireNamespace("lme4", quietly = TRUE)) {
                         seed = 0,
                         df.train,
                         verbose = -1L,
-                        test = df.test)
+                        test = df.test,
+                        cores = 2)
 
   bart_fitted <- fitted(bart_fit, sample = "test")
   bart_rmse <- sqrt(mean((df.test$y - bart_fitted)^2)) / sd(df.train$y)
@@ -225,7 +226,7 @@ if (at_home() && requireNamespace("lme4", quietly = TRUE)) {
                         df.train,
                         verbose = -1L,
                         test = df.test,
-                        cores = 4,
+                        cores = 2,
                         QR = TRUE)
 
   bart_fitted <- fitted(bart_fit, sample = "test")

@@ -58,7 +58,8 @@ fit4 <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (
 
 expect_equal(fit3$bart_train, fit4$bart_train)
 
-expect_true(any(fit1$bart_train != fit3$bart_train))
+# the draws do not depend on the thread count
+expect_identical(fit3$bart_train, fit1$bart_train)
 
 # skip's parametric element takes that many transitions per sweep during
 # sampling, so it moves the draws; warmup keeps one transition per sweep at any

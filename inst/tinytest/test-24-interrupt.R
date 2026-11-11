@@ -1,11 +1,12 @@
 # An interrupt during a fit, and the slow-count warning of a monotone BART
 # component. dbarts' run polls for R's interrupt and raises it as R's interrupt
-# condition, which unwinds through stan4bart's sweep loop; the loop's draws land in R
-# storage, so nothing is stranded and a later fit is unaffected. The interrupt
-# is injected through dbarts' internal count hooks, which report an interrupt
-# on the Nth poll without touching R's signal state. They are an internal
-# entry, so this file skips when the installed dbarts' entry takes another
-# number of arguments than the one it was written against.
+# condition once every chain has stopped; the draws land in R storage and
+# everything the chains touch is the fit's, so nothing is stranded and a later
+# fit is unaffected. The interrupt is injected through dbarts' internal count
+# hooks, which report an interrupt on the Nth poll without touching R's signal
+# state. They are an internal entry, so this file skips when the installed
+# dbarts' entry takes another number of arguments than the one it was written
+# against.
 
 hooks <- tryCatch(
   get("C_dbarts_bartcore_setMonotoneCountHooks", asNamespace("dbarts")),
@@ -25,38 +26,47 @@ testData <- generateFriedmanData(100, TRUE, TRUE, FALSE)
 rm(generateFriedmanData)
 df <- with(testData, data.frame(x, g.1, g.2, y, z))
 
-fitOnce <- function(...) {
+fitOnce <- function(..., chains = 1, cores = 1) {
   stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2), df,
-            cores = 1, verbose = -1, chains = 1, warmup = 10, iter = 20, seed = 2,
+            cores = cores, verbose = -1, chains = chains, warmup = 10, iter = 20, seed = 2,
             ...)
 }
 
-before <- fitOnce()
+# A run polls at its entry and then every 100 ms, and a run on one thread at
+# every sweep as well, so with one iteration a run (stan4bart.chunk) the fifth
+# poll falls inside the warmup however fast the fit is: one at the creation's
+# draw, then at least one a run. On two threads the polls are the main
+# thread's while the workers run the chains. The hook is process-wide, so it
+# is disarmed whatever the fit did.
+for (threads in 1:2) {
+  before <- fitOnce(chains = threads, cores = threads)
+  interrupted <- local({
+    old <- options(stan4bart.chunk = 1L)
+    on.exit({
+      options(old)
+      countHooks(interruptAfterPolls = 0L)
+    })
+    countHooks(interruptAfterPolls = 5L)
+    tryCatch(fitOnce(chains = threads, cores = threads), interrupt = function(cond) class(cond),
+             error = conditionMessage)
+  })
+  expect_equal(interrupted, c("interrupt", "condition"))
 
-# the fifth poll falls inside the warmup loop: one at creation's first draw,
-# then one per sweep. The hook is process-wide, so it is disarmed whatever
-# the fit did.
-interrupted <- local({
-  on.exit(countHooks(interruptAfterPolls = 0L))
-  countHooks(interruptAfterPolls = 5L)
-  tryCatch(fitOnce(), interrupt = function(cond) class(cond),
-           error = conditionMessage)
-})
-expect_equal(interrupted, c("interrupt", "condition"))
-
-# a fresh fit afterwards is the fit it would have been
-after <- fitOnce()
-expect_equal(after$bart_train, before$bart_train)
-expect_equal(after$stan, before$stan)
+  # a fresh fit afterwards is the fit it would have been
+  after <- fitOnce(chains = threads, cores = threads)
+  expect_equal(after$bart_train, before$bart_train)
+  expect_equal(after$stan, before$stan)
+}
 
 # a monotone component whose leaf-order counts are slow warns once per fit:
-# warmup and sampling run on one sampler, and dbarts warns once per sampler
+# warmup, sampling and every chain run on one sampler, and dbarts warns once
+# per sampler
 slowWarnings <- local({
   previous <- countHooks(slowSeconds = -1)
   on.exit(countHooks(slowSeconds = previous))
   count <- 0L
   withCallingHandlers(
-    fitOnce(bart_args = list(
+    fitOnce(chains = 2, cores = 2, bart_args = list(
       n.trees = 4,
       monotone = dbarts:::monotone(c(X1 = "increasing"), prior = "leaf"))),
     warning = function(w) {

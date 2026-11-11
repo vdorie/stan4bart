@@ -1133,14 +1133,14 @@ if (has_lme4 && at_home()) local({
 # computed here, ends its first sweep in the state the creation leaves.
 local({
   captured <- NULL
-  invisible(suppressMessages(trace("stan4bart_fit_worker", where = asNamespace("stan4bart"),
+  invisible(suppressMessages(trace("stan4bart_fit_chains", where = asNamespace("stan4bart"),
                                    print = FALSE,
                                    tracer = function() captured <<- as.list(parent.frame()))))
   fit <- tryCatch(stan4bart(y ~ x + bart(u + v), d, weights = w, offset = o, bart_range = "lm",
                             cores = 1L, verbose = -1L, chains = 1L, warmup = 2L, iter = 4L,
                             seed = 5L, bart_args = list(n.trees = 5L)),
                   finally = invisible(suppressMessages(
-                    untrace("stan4bart_fit_worker", where = asNamespace("stan4bart")))))
+                    untrace("stan4bart_fit_chains", where = asNamespace("stan4bart")))))
   expect_inherits(fit, "stan4bartFit")
   expect_true(is.list(captured))
 
