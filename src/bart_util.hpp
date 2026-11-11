@@ -8,7 +8,7 @@
 
 namespace stan4bart {
 
-  /// The addresses of one chain's result vectors for a phase, the vectors of
+  /// The addresses of one chain's result vectors for a run, the vectors of
   /// an allocateBartResultsExpr list. They are read on the main thread, since
   /// REAL and INTEGER are R calls, and written through by the chain's draw
   /// callback on whatever thread owns the chain; the list's owner keeps it

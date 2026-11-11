@@ -104,7 +104,8 @@ namespace {
     /// The parametric part's offset: the BART fit, with the user's offset as
     /// its type says.
     std::vector<double> stanOffset;
-    /// Where the draw callback records the phase in progress.
+    /// Where the draw callback records the run in progress: valid only
+    /// during the run whose list it was aimed at.
     stan4bart::BartResultBuffers results;
     /// The message of the failure that stopped this chain, empty when none
     /// has: a fixed buffer, so that recording it cannot throw.
@@ -336,6 +337,21 @@ namespace {
     return 0;
   }
 
+  /// One allocateBartResultsExpr list per chain, for numSamples draws, with
+  /// each chain's draw callback aimed at its own; unprotected on return.
+  SEXP allocateChainResults(Sampler& sampler, std::size_t numSamples)
+  {
+    SEXP resultsExpr = PROTECT(rc_newList(sampler.chains.size()));
+    for (std::size_t c = 0; c < sampler.chains.size(); ++c) {
+      SET_VECTOR_ELT(resultsExpr, c, stan4bart::allocateBartResultsExpr(
+        sampler.numObservations, sampler.numPredictors, sampler.numTestObservations,
+        numSamples, sampler.kIsSampled));
+      sampler.chains[c].results = stan4bart::bartResultBuffers(VECTOR_ELT(resultsExpr, c));
+    }
+    UNPROTECT(1);
+    return resultsExpr;
+  }
+
   /// Raises the failure of the lowest-numbered chain that failed, if any did.
   void raiseChainFailure(const Sampler& sampler)
   {
@@ -469,39 +485,25 @@ extern "C" {
       dbarts_sampler_setSigma(bartSampler, sigma_init);
 
     dbarts_sampler_sampleTreesFromPrior(bartSampler);
-    
-    // Every chain draws once before running, with no hook registered, and
-    // takes its first hand-off here. Only the training fits are needed, on
-    // R's transient stack, so a raise from the run frees them with the call.
-    double* firstDraws = reinterpret_cast<double*>(R_alloc(n * numChains, sizeof(double)));
-    dbarts_results firstResults = DBARTS_RESULTS_INIT;
-    firstResults.train = firstDraws;
-    dbarts_sampler_run(bartSampler, 0, 1, &firstResults);
-    
-    double* latents = NULL;
-    if (sampler.responseIsBinary) {
-      latents = reinterpret_cast<double*>(R_alloc(n * numChains, sizeof(double)));
-      dbarts_sampler_getLatents(bartSampler, latents);
-    }
-    for (std::size_t c = 0; c < numChains; ++c) {
-      ParametricChain& chain(sampler.chains[c]);
-      double* fit = firstDraws + c * n;
-      for (std::size_t j = 0; j < n; ++j) fit[j] -= chain.bartOffset[j];
-      handOff(sampler, chain, fit, latents != NULL ? latents + c * n : NULL);
-    }
 
-    // From here on each iteration runs on the chain's own thread: the hook
-    // takes the parametric step and the draw callback records the draw and
-    // hands it back. The callback reads the channels recorded and those the
-    // hand-off needs, and the run stores nothing of its own.
-    if (dbarts_sampler_setSweepHook(bartSampler, stepParametric, &sampler) == 0)
-      Rf_error("internal error: the BART sampler does not take a chain's own offset");
+    // Each iteration runs on the chain's own thread: the hook takes the
+    // parametric step and the draw callback records the draw and hands it
+    // back. The callback reads the channels recorded and those the hand-off
+    // needs, and the run stores nothing of its own. Every chain first draws
+    // once with the callback alone registered, which takes the first
+    // hand-off; the draw is recorded into a one-draw list and dropped.
     unsigned int channels = DBARTS_DRAW_TRAIN | DBARTS_DRAW_VARCOUNT;
     if (sampler.numTestObservations > 0) channels |= DBARTS_DRAW_TEST;
     if (sampler.responseIsBinary) channels |= DBARTS_DRAW_LATENTS;
     dbarts_sampler_setDrawCallback(bartSampler, recordDraw, &sampler, channels);
+    PROTECT(allocateChainResults(sampler, 1));
+    dbarts_sampler_run(bartSampler, 0, 1, NULL);
+    raiseChainFailure(sampler);
 
-    UNPROTECT(1);
+    if (dbarts_sampler_setSweepHook(bartSampler, stepParametric, &sampler) == 0)
+      Rf_error("internal error: the BART sampler does not take a chain's own offset");
+
+    UNPROTECT(2);
     
     return result;
   }
@@ -661,14 +663,10 @@ extern "C" {
     // raises mid-phase - an interrupt, or a warning a handler turns into an
     // error - leaves nothing for this frame to free.
     std::size_t numStorageSamples = sampler.keepFits ? numIter : 1;
-    SEXP bartResultsExpr = PROTECT(rc_newList(numChains));
+    SEXP bartResultsExpr = PROTECT(allocateChainResults(sampler, numStorageSamples));
     ++protectCount;
     for (std::size_t c = 0; c < numChains; ++c) {
-      SET_VECTOR_ELT(bartResultsExpr, c, stan4bart::allocateBartResultsExpr(
-        sampler.numObservations, sampler.numPredictors, sampler.numTestObservations,
-        numStorageSamples, sampler.kIsSampled));
       ParametricChain& chain(sampler.chains[c]);
-      chain.results = stan4bart::bartResultBuffers(VECTOR_ELT(bartResultsExpr, c));
       chain.sampler->sample_writer.resize(chain.sampler->num_pars, numStorageSamples);
       chain.error[0] = '\0';
     }
