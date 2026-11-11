@@ -113,14 +113,12 @@ jobs:
       # The seeded-drift snapshot runs only on dbarts' reference build on arm64
       # macOS, so this row reinstalls dbarts that way after the check and runs
       # it; the step fails unless every one of the file's 3 results ran and
-      # passed, so an exit_file() cannot pass it silently. TEMPORARY: the
-      # snapshot was recorded on dbarts' threaded-chains branch, whose sweep
-      # hook this package needs; switch the ref to main when that branch merges
-      # into dbarts main, after confirming the snapshot there.
+      # passed, so an exit_file() cannot pass it silently. It installs dbarts
+      # main, as the steps above do.
       - name: Seeded-drift snapshot on dbarts' reference build
         if: matrix.config.os == 'macos-latest'
         run: |
-          Rscript -e 'remotes::install_github("vdorie/dbarts@threaded-chains", upgrade = "never", force = TRUE, configure.args = "--enable-reference-build")'
+          Rscript -e 'remotes::install_github("vdorie/dbarts@main", upgrade = "never", force = TRUE, configure.args = "--enable-reference-build")'
           R CMD INSTALL --preclean .
           Rscript -e '
             library(stan4bart)
