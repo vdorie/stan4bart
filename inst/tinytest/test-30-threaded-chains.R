@@ -42,6 +42,15 @@ for (cores in 1:2) {
   expect_identical(four$stan[, , 1L], one$stan[, , 1L])
 }
 
+# Each chain's BART part draws under its own parametric part's residual
+# standard deviation (aux.1): the BART sigma recorded at each draw is the aux.1
+# of the same iteration. The warmup trace keeps both, every draw at this
+# warmup.
+warmup_trace <- three$adaptation$trace
+# PRECONDITION: every warmup draw of every chain is in the trace
+expect_identical(dim(warmup_trace$sigma), c(5L, 3L))
+expect_equal(warmup_trace$sigma, warmup_trace$stan["aux.1", , ], check.attributes = FALSE, tolerance = 1e-12)
+
 # every pair of chains differs, in the residual standard deviation (aux.1) too
 expect_true(chains_differ(three$bart_train))
 expect_true(chains_differ(three$stan))
