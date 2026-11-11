@@ -278,16 +278,15 @@
   machine, no more than `chains` and no more than 2 under `R CMD check`
   (`dbarts::defaultNumThreads()`). Draws no longer depend on `cores`: each
   chain's seeds depend only on what R's generator gives at the start and the
-  chain's number, so chain 1 is the one-chain fit at the same seed. A
-  one-chain fit keeps its draws; chains 2 and on of a seeded fit move. With
+  chain's number, so chain 1 is the one-chain fit at the same seed. With
   `verbose` above 1, one progress line counts every chain, and `verbose`
   output is no longer silenced when `cores` is above 1. The package no longer
   imports parallel.
 
 * A chain that fails, such as on a parametric draw that is not finite, stops
-  every chain with an error naming the chain, where 0.0-13 warned and reran
-  every chain serially. dbarts' warning that a monotone component's counts
-  were slow comes at most once a fit, not once a chain.
+  every chain with an error naming the chain. Where 0.0-13 ran chains in
+  parallel, with `cores` and `chains` above 1, it warned and reran every chain
+  serially; otherwise it raised the error.
 
 * A continuous fit's BART component is calibrated to one response range, fixed
   before sampling and shared by every chain, where each chain used to settle
@@ -449,7 +448,7 @@
   column the fit drops as collinear with another, in `test`, `treatment` and
   `predict()` new data; the dropped column is now the right one.
 
-* `bart_args = list(seed = )` gave every chain the same BART seed, so the
+* `bart_args = list(rngSeed = )` gave every chain the same BART seed, so the
   chains' BART parts drew one stream and were not independent. Each chain now
   takes its own seed, derived from the value and the chain's number, as in
   dbarts.

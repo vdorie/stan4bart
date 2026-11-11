@@ -60,7 +60,8 @@
             Draws no longer depend on \code{cores}, and chain 1 is the
             one-chain fit at the same seed.
       \item A chain that fails stops the fit with an error naming the chain;
-            it used to warn and rerun every chain serially.
+            where chains ran in parallel it used to warn and rerun every
+            chain serially.
     }
   }
   \subsection{NEW FEATURES}{
@@ -149,7 +150,7 @@
             from the test sample as training drops it (a \code{treatment} fit
             still stops). Under \code{na.omit} it is cut by the dropped rows,
             where it used to be recycled onto the wrong rows.
-      \item \code{bart_args = list(seed = )} gave every chain the same BART
+      \item \code{bart_args = list(rngSeed = )} gave every chain the same BART
             stream; each chain now draws its own.
       \item A fit given \code{seed} leaves R's generator as it found it.
     }
