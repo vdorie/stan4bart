@@ -4,7 +4,8 @@
 # two-sided energy bound it rejected every step and froze where it started,
 # and the mass estimate kept the start's squared gradient, freezing an inverse
 # mass far below the posterior variance into sampling. The first 30% of warmup
-# now takes a one-sided bound, and the mass estimate restarts at 50, 100, 200,
+# now takes a one-sided bound and there the mass estimate sees gradients
+# clipped at 1e6; the mass and step size estimates restart at 50, 100, 200,
 # ... below half of warmup.
 
 if (at_home()) local({
@@ -19,20 +20,26 @@ if (at_home()) local({
   se <- sqrt(diag(vcov(ols)))[c("x1", "x2")]
 
   # every chain's mean within four standard errors of least squares and its sd
-  # within half to twice the standard error. Seed 1 started a chain so far down
-  # the scale that without the one-sided bound it does not move; seed 4 started
-  # one that, with the mass estimate never restarted, samples with a sd under
-  # a third of the standard error.
-  for (seed in c(1L, 4L)) {
-    fit <- stan4bart(y ~ x1 + x2 + bart(xb), df, init_r = 8, seed = seed,
+  # within half to twice the standard error. At init_r 8, seed 1 started a
+  # chain so far down the scale that without the one-sided bound it does not
+  # move; seed 4 started one that, with the mass estimate never restarted,
+  # samples with a sd under a third of the standard error. At init_r 15, seed
+  # 12 started one that, with the step size not restarted with the mass, is
+  # hundreds of standard errors off; seed 21 one that, with the early gradients
+  # unclipped, keeps a collapsed inverse mass and does not move.
+  for (start in list(c(8, 1), c(8, 4), c(15, 12), c(15, 21))) {
+    init_r <- start[1L]
+    seed <- as.integer(start[2L])
+    fit <- stan4bart(y ~ x1 + x2 + bart(xb), df, init_r = init_r, seed = seed,
                      cores = 1L, verbose = -1L,
                      bart_args = list(n.trees = 20L, n.threads = 1L))
     fixef <- extract(fit, "fixef", combine_chains = FALSE)[names(b), , , drop = FALSE]
     z <- abs(apply(fixef, c(1L, 3L), mean) - b) / se
     sd_ratio <- apply(fixef, c(1L, 3L), sd) / se
-    expect_true(all(z < 4), info = sprintf("init_r 8, seed %d: max |chain mean - lm| / se = %.3g", seed, max(z)))
+    expect_true(all(z < 4),
+                info = sprintf("init_r %g, seed %d: max |chain mean - lm| / se = %.3g", init_r, seed, max(z)))
     expect_true(all(sd_ratio > 0.5 & sd_ratio < 2),
-                info = sprintf("init_r 8, seed %d: chain sd / se in %.3g to %.3g", seed,
+                info = sprintf("init_r %g, seed %d: chain sd / se in %.3g to %.3g", init_r, seed,
                                min(sd_ratio), max(sd_ratio)))
   }
 })
