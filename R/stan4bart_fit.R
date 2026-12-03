@@ -40,7 +40,7 @@ resolve_n_cuts <- function(n.cuts, n.cols)
 }
 
 # putting this out here so we can export it when parallelizing
-stan4bart_fit_worker <- function(chain.num, seed, control.bart, data.bart, model.bart, data.stan, control.stan, control.common, group, active.bart = NULL)
+stan4bart_fit_worker <- function(chain.num, seed, control.bart, data.bart, model.bart, data.stan, control.stan, control.common, group)
 {
   if (!is.na(seed))
     set.seed(seed)
@@ -63,10 +63,6 @@ stan4bart_fit_worker <- function(chain.num, seed, control.bart, data.bart, model
   # the sampler, which holds it from then on
   if (!is.null(control.common$range_bart))
     install_bart_range(sampler.bart, control.common$range_bart)
-  # updateState = FALSE explicitly: dbarts's setters default to following
-  # control@updateState, and a user's bart_args updateState = TRUE must not
-  # populate $state on a sampler that has not run yet.
-  if (!is.null(active.bart)) sampler.bart$setActiveRows(active.bart, updateState = FALSE)
   sampler <- .Call(C_stan4bart_create, sampler.bart$getPointer(), control.bart,
                    data.stan, control.stan, control.common)
   if (control.common$verbose > 0L)
@@ -688,13 +684,6 @@ stan4bart_fit <-
   control.bart <- bart_spec$control
   model.bart   <- bart_spec$model
   data.bart    <- bart_spec$data
-  # a probit response's 0/1 bart_args weights resolve, inside dbartsSpec, to
-  # the active-row mask rather than to a weight channel (dbarts has none for
-  # this family); anything else is already refused there with dbarts's own
-  # message. The mask has to be installed on every sampler this fit builds -
-  # dbartsSpec returns it separately because it isn't part of the (control,
-  # model, data) triple a sampler is constructed from.
-  active.bart <- bart_spec$active
 
   
   # The random-effect scale's ridge move: on by default, an off switch for
@@ -761,7 +750,7 @@ stan4bart_fit <-
           cluster, "stan4bart_fit_worker",
           seq_len(chains), randomSeeds,
           MoreArgs = nlist(control.bart, data.bart, model.bart, data.stan,
-                           control.stan, control.common, group, active.bart)),
+                           control.stan, control.common, group)),
         error = function(e) e)
     
       stopCluster(cluster)
@@ -783,7 +772,7 @@ stan4bart_fit <-
     }
     
     for (chainNum in seq_len(chains))
-      chainResults[[chainNum]] <- stan4bart_fit_worker(chainNum, NA_integer_, control.bart, data.bart, model.bart, data.stan, control.stan, control.common, group, active.bart)
+      chainResults[[chainNum]] <- stan4bart_fit_worker(chainNum, NA_integer_, control.bart, data.bart, model.bart, data.stan, control.stan, control.common, group)
     
     if (exists("oldSeed"))
       .Random.seed <- oldSeed
@@ -816,7 +805,7 @@ stan4bart_fit <-
     control.bart@keepTrees <- TRUE
     control.bart@n.samples <- as.integer(iter - warmup)
     attr(chainResults, "sampler.bart") <-
-      restoreBartSampler(control.bart, model.bart, data.bart, all_state, active.bart,
+      restoreBartSampler(control.bart, model.bart, data.bart, all_state,
                          is_continuous, range_bart)
 
     # Retain the SERIALIZABLE inputs so the stored-tree external pointer can be
@@ -829,7 +818,7 @@ stan4bart_fit <-
     data.bart.light@x.test <- data.bart.light@x.test[integer(0L), , drop = FALSE]
     attr(chainResults, "state.bart") <-
       list(state = all_state, control = control.bart,
-           model = model.bart, data = data.bart.light, active = active.bart)
+           model = model.bart, data = data.bart.light)
   }
   
   chainResults

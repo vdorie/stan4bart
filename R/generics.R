@@ -252,10 +252,7 @@ get_samples <- function(expr, include_warmup, only_warmup)
 # serializable copy (state.bart) and must not write a second one into saveRDS;
 # the dead-pointer rebuild after a reload is getBartSampler's below, not
 # dbarts's transparent re-creation.
-# 'active' is the probit/ordinal active-row mask a binary fit's 0/1 weights
-# resolved to (see dbarts::dbartsSpec); like the state, it does not ride the
-# sampler's saved state and has to be reinstalled on every re-creation.
-restoreBartSampler <- function(control, model, data, state, active = NULL, reanchor = FALSE,
+restoreBartSampler <- function(control, model, data, state, reanchor = FALSE,
                                range = NULL) {
   if (reanchor && !is.null(data@offset))
     stop("internal error: cannot restore the BART samplers of a continuous fit from data carrying an offset")
@@ -267,10 +264,6 @@ restoreBartSampler <- function(control, model, data, state, active = NULL, reanc
     }
     sampler$setState(state.chain, forceUpdate = TRUE)
     sampler$state <- NULL
-    # updateState = FALSE explicitly: dbarts's setters default to following
-    # control@updateState, and a user's bart_args updateState = TRUE would
-    # otherwise populate $state after the reset above.
-    if (!is.null(active)) sampler$setActiveRows(active, updateState = FALSE)
     sampler
   })
 }
@@ -309,7 +302,7 @@ getBartSampler <- function(object) {
   data.bart@x <- object$bartData@x
   data.bart@x.test <- object$bartData@x.test
   ptr <- restoreBartSampler(restore$control, restore$model, data.bart,
-                            restore$state, restore$active,
+                            restore$state,
                             object$family$family != "binomial", object$range.bart)
   if (!is.null(env)) env$ptr <- ptr
   ptr

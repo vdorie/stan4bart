@@ -143,7 +143,7 @@ local({
   restore <- fit$state.bart
   restore$data@offset <- double(nrow(df))
   expect_error(stan4bart:::restoreBartSampler(restore$control, restore$model, restore$data,
-                                              restore$state, restore$active, TRUE),
+                                              restore$state, TRUE),
                "carrying an offset", fixed = TRUE)
 
   # the reloaded trees are tied to the fits the run stored: a leaf's value is

@@ -77,8 +77,8 @@ stan4bart(formula,
   given in. For a binary
   response, \code{weights} follow \code{\link[dbarts]{dbarts}}'s probit rule:
   weights identically 1 are treated as absent, weights that are all 0 and 1
-  name the rows in the data set and install as the BART component's
-  active-row mask (a 0 row leaves both components' likelihoods but keeps its
+  name the rows in the data set, which the BART component's engine reads as
+  its active rows (a 0 row leaves both components' likelihoods but keeps its
   leaf occupancy, its latent and its fitted value), and any other weights are
   refused.}
   \item{test}{an optional data frame to be used as test data. If present, the
