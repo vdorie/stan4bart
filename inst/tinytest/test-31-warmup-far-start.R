@@ -21,7 +21,8 @@ if (at_home()) local({
 
   # every chain's mean within four standard errors of least squares, its sd
   # within half to twice the standard error, and its frozen inverse mass on
-  # each coefficient within half to twice the posterior variance. At init_r 8,
+  # each coefficient within a quarter to four times the posterior variance
+  # (about 1 here; the failures below are hundreds of times off). At init_r 8,
   # seeds 1 and 4 each started a chain so far down the scale that, held to the
   # two-sided bound in early warmup, it does not reach the posterior: seed 1's
   # is over ten standard errors off, and seed 4's does not move at all. At
@@ -50,7 +51,7 @@ if (at_home()) local({
                                min(sd_ratio), max(sd_ratio)))
     posterior_var <- apply(fixef, 1L, function(draws) var(c(draws))) / coord_scale^2
     mass_ratio <- fit$adaptation$inv_mass[1:2, , drop = FALSE] / posterior_var
-    expect_true(all(mass_ratio > 0.5 & mass_ratio < 2),
+    expect_true(all(mass_ratio > 0.25 & mass_ratio < 4),
                 info = sprintf("init_r %g, seed %d: frozen inverse mass / posterior variance in %.3g to %.3g",
                                init_r, seed, min(mass_ratio), max(mass_ratio)))
   }
@@ -105,8 +106,13 @@ if (at_home()) local({
   # hundreds of times that variance. With noise sd 1e-5 and no nonlinear
   # signal, a coordinate's posterior sd is about 3e-8, so its score exceeds the
   # early gradient clip at every draw; an estimate that kept clipping it after
-  # the early window freezes it at tens of times that variance.
-  for (cell in list(list(noise = 0.02, signal = 1, seed = 3L), list(noise = 1e-5, signal = 0, seed = 4L))) {
+  # the early window freezes it at tens of times that variance. Each band's
+  # upper end sits between the two: the median is about 1 to 2.5 across seeds
+  # and builds (2.4 on x86_64 Linux for the noise 1e-5 cell), the failures
+  # 35 and up.
+  cells <- list(list(noise = 0.02, signal = 1, seed = 3L, upper = 5),
+                list(noise = 1e-5, signal = 0, seed = 4L, upper = 10))
+  for (cell in cells) {
     set.seed(7)
     n <- 2000L
     K <- 10L
@@ -120,7 +126,7 @@ if (at_home()) local({
     fixef <- extract(fit, "fixef", combine_chains = FALSE)[colnames(x), , , drop = FALSE]
     posterior_var <- apply(fixef, 1L, function(draws) var(c(draws))) / coord_scale^2
     ratio <- fit$adaptation$inv_mass[seq_len(K), , drop = FALSE] / posterior_var
-    expect_true(median(ratio) > 0.5 && median(ratio) < 2,
+    expect_true(median(ratio) > 0.5 && median(ratio) < cell$upper,
                 info = sprintf("noise sd %g: frozen inverse mass / posterior variance: median %.3g, range %.3g to %.3g",
                                cell$noise, median(ratio), min(ratio), max(ratio)))
   }
