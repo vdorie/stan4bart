@@ -19,8 +19,8 @@
 ## m and v are injected into the k-th sampler through dbarts's setOffset() and
 ## setSigma() verbs; each sampler is created with family = gaussian(sigma =
 ## fixed()) so the engine never draws its own nugget -- Sigma owns ALL
-## covariance and is drawn conjugately each sweep from an inverse-Wishart on
-## the stacked residual cross-product.  The whole routine is built on
+## covariance and is drawn each sweep from its conditional under Huang and
+## Wand's prior (mvbart_draw_covariance).  The whole routine is built on
 ## dbarts's public R interface; it adds no compiled code.
 ##
 ## This is a PURE-SUR sampler: it has no random-effect / multilevel component.
@@ -55,6 +55,7 @@ mvbart <-
            n.chains = 4L,
            n.trees = 75L,
            prior = NULL,
+           sigest = NULL,
            seed = NA_integer_,
            verbose = FALSE,
            bart_args = list())
@@ -99,18 +100,8 @@ mvbart <-
     nTest <- nrow(Xtest)
   }
 
-  ## ---- inverse-Wishart prior on Sigma (weakly-informative defaults) -------
-  ## Density proportional to |S|^{-(df+q+1)/2} exp(-tr(scale S^{-1})/2), so
-  ## E[Sigma] = scale / (df - q - 1).  The default df = q + 2 is the smallest
-  ## integer giving a finite mean; the default scale then centres E[Sigma] on the
-  ## marginal outcome variances.
-  nu0 <- if (!is.null(prior[["df"]])) prior[["df"]] else q + 2
-  if (nu0 <= q - 1)
-    stop("inverse-Wishart prior 'df' must exceed q - 1 = ", q - 1L)
-  Psi0 <- if (!is.null(prior[["scale"]])) as.matrix(prior[["scale"]])
-          else base::diag(apply(Y, 2L, var), q) * (nu0 - q - 1)
-  if (nrow(Psi0) != q || ncol(Psi0) != q)
-    stop("inverse-Wishart prior 'scale' must be a ", q, " x ", q, " matrix")
+  ## ---- prior on Sigma, calibrated once at each outcome's sigest ------------
+  prior <- mvbart_covariance_prior(prior, sigest, Y, Xdf, outcome.names)
 
   yRange <- apply(Y, 2L, function(z) diff(range(z)))
 
@@ -174,14 +165,15 @@ mvbart <-
     }
 
     ## Initialise structural residuals with one uncoupled sweep per equation,
-    ## then seed Sigma from their empirical (prior-shrunk) cross-product.
+    ## then draw Sigma and a from their conditionals given those residuals,
+    ## a started at the prior mean of 1 / a.
     E <- matrix(0.0, n, q)
     for (k in seq_len(q)) {
       samplers[[k]]$setSigma(sd(Y[, k]))
       res <- samplers[[k]]$run(0L, 1L)
       E[, k] <- Y[, k] - res$train[, 1L]
     }
-    Sigma <- (crossprod(E) + Psi0) / (n + nu0)
+    covariance <- mvbart_draw_covariance(E, 2 / prior$A^2, prior)
 
     SigmaDraws <- array(0.0, c(q, q, n.samples))
     fTrain <- array(0.0, c(n, q, n.samples))
@@ -193,6 +185,7 @@ mvbart <-
       drift <- 0.0
 
       ## Forest sweep: update each equation against fresh residuals.
+      Sigma <- covariance$Sigma
       for (k in seq_len(q)) {
         oth <- seq_len(q)[-k]
         Sko <- Sigma[k, oth]
@@ -216,11 +209,10 @@ mvbart <-
       }
       driftMax <- max(driftMax, drift)
 
-      ## Covariance draw: inverse-Wishart on the stacked residual cross-product.
-      Sigma <- .riwishart(nu0 + n, Psi0 + crossprod(E))
+      covariance <- mvbart_draw_covariance(E, covariance$a, prior)
 
       if (it > n.burn) {
-        SigmaDraws[, , it - n.burn] <- Sigma
+        SigmaDraws[, , it - n.burn] <- covariance$Sigma
         mMax[it - n.burn] <- drift
       }
       if (is.numeric(verbose) && verbose > 0 &&
@@ -251,7 +243,7 @@ mvbart <-
   }
 
   ## Restore the caller's RNG state (chains set the global seed for the
-  ## inverse-Wishart draws).
+  ## covariance draws).
   if (haveSeed) {
     if (!is.null(oldSeed)) assign(".Random.seed", oldSeed, envir = .GlobalEnv)
     else if (exists(".Random.seed", envir = .GlobalEnv))
@@ -287,18 +279,77 @@ mvbart <-
   result <- list(Sigma = Sigma, train = train, test = test, mMax = mMax,
                  y = Y, outcome.names = outcome.names,
                  n.samples = n.samples, n.burn = n.burn, n.chains = n.chains,
-                 prior = list(df = nu0, scale = Psi0),
+                 prior = prior,
                  mixing = mvbart_mixing(Sigma, train, Y, outcome.names),
                  call = call, formula = formula, terms = mt)
   class(result) <- "mvbartFit"
   result
 }
 
-## Draw one q x q matrix from the inverse-Wishart IW(df, scale) whose mean is
-## scale / (df - q - 1); implemented as a Wishart on the inverse.
-.riwishart <- function(df, scale) {
-  W <- stats::rWishart(1L, df = df, Sigma = solve(scale))[, , 1L]
-  solve(W)
+## The prior on the residual covariance is Huang and Wand's (2013), as Esser et
+## al. (2025) use it for suBART:
+##
+##     Sigma | a ~ IW(df + q - 1, 2 df diag(1 / a)),   a_k ~ IG(1/2, 1 / A_k^2),
+##
+## where IW(kappa, B) has density proportional to
+## |Sigma|^-(kappa + q + 1) / 2 exp(-tr(B Sigma^-1) / 2). Marginally each sd_k is
+## half-t(df, A_k) and, at df = 2, each correlation is uniform on (-1, 1). A_k
+## puts P(sd_k < sigest_k) at 'quant', as bart() calibrates its sigma prior.
+## sigest is dbarts's own estimate, read from a data object as bart() reads it,
+## so a predictor's missing values are taken as bart() takes them; where the
+## regression leaves no residual degrees of freedom dbarts falls back to the
+## outcome's sd, which is recorded.
+mvbart_covariance_prior <- function(prior, sigest, Y, Xdf, outcome.names)
+{
+  q <- ncol(Y)
+  if (!is.null(prior)) {
+    if (!is.list(prior))
+      stop("'prior' must be a list with elements 'df' and 'quant'", call. = FALSE)
+    check_bart_args_named(prior, "prior")
+    unknown <- setdiff(names(prior), c("df", "quant"))
+    if (length(unknown) > 0L)
+      stop("prior has unrecognized name", if (length(unknown) > 1L) "s" else "", ": ",
+           paste0("'", unknown, "'", collapse = ", "), "; it takes 'df' and 'quant'",
+           call. = FALSE)
+  }
+  df <- if (is.null(prior[["df"]])) 2 else prior[["df"]]
+  quant <- if (is.null(prior[["quant"]])) 0.9 else prior[["quant"]]
+  if (!is.numeric(df) || length(df) != 1L || !is.finite(df) || df <= 0)
+    stop("prior 'df' must be a positive number", call. = FALSE)
+  if (!is.numeric(quant) || length(quant) != 1L || !is.finite(quant) || quant <= 0 || quant >= 1)
+    stop("prior 'quant' must be a number between 0 and 1", call. = FALSE)
+
+  fallback <- logical(q)
+  if (is.null(sigest)) {
+    sigest <- vapply(seq_len(q), function(k) {
+      dfk <- data.frame(.y = Y[, k], Xdf, check.names = FALSE)
+      spec <- withCallingHandlers(
+        dbarts::dbartsSpec(data = dbarts::dbartsData(.y ~ ., dfk)),
+        dbartsSigmaFallback = function(condition) fallback[k] <<- TRUE)
+      spec$data@sigma
+    }, numeric(1L))
+  } else if (!is.numeric(sigest) || length(sigest) != q || any(!is.finite(sigest) | sigest <= 0)) {
+    stop("'sigest' must be NULL or ", q, " positive numbers, one for each outcome", call. = FALSE)
+  }
+  sigest <- setNames(as.numeric(sigest), outcome.names)
+  list(df = df, quant = quant, sigest = sigest,
+       sigest.fallback = setNames(fallback, outcome.names),
+       A = sigest / stats::qt((1 + quant) / 2, df))
+}
+
+## One Gibbs update of the residual covariance and its auxiliary scales a given
+## the structural residuals E (n x q; n may be 0): Sigma from
+## IW(df + q - 1 + n, 2 df diag(1 / a) + E'E), then each a_k from
+## IG((df + q) / 2, df (Sigma^-1)_kk + 1 / A_k^2) (Huang and Wand, section 4.1).
+## The Wishart draw is Sigma^-1, so the a-step needs no further inverse.
+mvbart_draw_covariance <- function(E, a, prior)
+{
+  q <- ncol(E)
+  scale <- base::diag(2 * prior$df / a, q) + crossprod(E)
+  precision <- stats::rWishart(1L, prior$df + q - 1 + nrow(E), solve(scale))[, , 1L]
+  a <- 1 / stats::rgamma(q, shape = (prior$df + q) / 2,
+                         rate = prior$df * base::diag(precision) + 1 / prior$A^2)
+  list(Sigma = solve(precision), a = a)
 }
 
 print.mvbartFit <- function(x, ...) {

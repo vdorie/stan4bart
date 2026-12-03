@@ -86,11 +86,90 @@ expect_true(all(S11 * S22 - S12^2 > 0))            # positive determinant
 # scale-drift diagnostic stays well anchored (< 1 means no rescale needed)
 expect_true(max(fit$mMax) < 1.0)
 
-# default weakly-informative inverse-Wishart prior: df = q + 2, prior mean of
-# Sigma equals the diagonal of marginal outcome variances
-expect_equal(fit$prior$df, 4)
-Y.tr <- as.matrix(df[tr, c("y1", "y2")])
-expect_equal(fit$prior$scale / (fit$prior$df - 2 - 1), diag(apply(Y.tr, 2L, var)))
+# the prior's record: df 2 and quant 0.9 by default; sigest is dbarts's own,
+# bart()'s on the same outcome; each A puts P(sd_k < sigest_k) at quant under
+# the half-t, in closed form
+expect_equal(fit$prior$df, 2)
+expect_equal(fit$prior$quant, 0.9)
+for (k in 1:2) {
+  b <- dbarts::bart(df[tr, c("x1", "x2", "x3")], df[tr, k], n.samples = 1L, n.burn = 0L,
+                    n.chains = 1L, verbose = FALSE, seed = 1L)
+  expect_equal(fit$prior$sigest[[k]], b$sigest)
+}
+expect_equal(names(fit$prior$sigest), c("y1", "y2"))
+expect_equal(fit$prior$sigest.fallback, c(y1 = FALSE, y2 = FALSE))
+expect_equal(fit$prior$A, fit$prior$sigest / qt(0.95, 2))
+expect_equal(2 * pt(fit$prior$sigest / fit$prior$A, 2) - 1, c(y1 = 0.9, y2 = 0.9))
+
+# a given sigest and quant reach the scales; with more predictors than rows
+# dbarts falls back to the outcome's sd, recorded per outcome
+local({
+  f <- mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L, n.burn = 1L,
+              n.chains = 1L, n.trees = 3L, seed = 5L,
+              prior = list(quant = 0.75, df = 3), sigest = c(0.5, 2))
+  expect_equal(f$prior$A, c(y1 = 0.5, y2 = 2) / qt(0.875, 3))
+  wide <- data.frame(y1 = rnorm(6), y2 = rnorm(6), matrix(runif(6 * 8), 6, 8))
+  f <- mvbart(cbind(y1, y2) ~ ., data = wide, n.samples = 2L, n.burn = 1L,
+              n.chains = 1L, n.trees = 3L, seed = 5L)
+  expect_equal(f$prior$sigest.fallback, c(y1 = TRUE, y2 = TRUE))
+  expect_equal(f$prior$sigest, c(y1 = sd(wide$y1), y2 = sd(wide$y2)))
+})
+for (bad in list(list(scale = diag(2)), list(2), list(df = 0), list(df = c(2, 3)), list(quant = 1)))
+  expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L,
+                      n.burn = 1L, n.chains = 1L, n.trees = 3L, seed = 5L, prior = bad),
+               "prior")
+for (bad in list(1, c(1, -1), c(1, NA), "a"))
+  expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L,
+                      n.burn = 1L, n.chains = 1L, n.trees = 3L, seed = 5L, sigest = bad),
+               "'sigest' must be NULL or 2 positive numbers")
+
+# The exact gate of the prior: the covariance update run with no rows must keep
+# the prior, so each sd lies below its sigest with probability quant (the
+# half-t's) and, at df 2, each correlation is uniform on (-1, 1) (Huang and
+# Wand, Properties 2 and 4). Holding a fixed breaks the first; a wrong a-step
+# moves both. 20000 sweeps thinned by 10; the indicator's standard error is
+# from the thinned draws' effective size.
+ess <- function(x) {
+  n <- length(x)
+  if (var(x) == 0) return(n)
+  rho <- acf(x, lag.max = min(n - 1L, 200L), plot = FALSE)$acf[-1L]
+  cut <- which(rho <= 0)[1L]
+  if (!is.na(cut)) rho <- rho[seq_len(cut - 1L)]
+  n / (1 + 2 * sum(rho))
+}
+local({
+  oldSeed <- .Random.seed
+  on.exit(assign(".Random.seed", oldSeed, envir = .GlobalEnv))
+  set.seed(20261203L)
+  draw_covariance <- stan4bart:::mvbart_draw_covariance
+  for (q in 2:3) {
+    sigest <- c(0.3, 5, 1.2)[seq_len(q)]
+    prior <- list(df = 2, quant = 0.9, A = sigest / qt(0.95, 2))
+    E <- matrix(0.0, 0L, q)
+    cov <- list(a = 2 / prior$A^2)
+    n.draws <- 20000L
+    sds <- matrix(0.0, n.draws %/% 10L, q)
+    cors <- matrix(0.0, n.draws %/% 10L, q * (q - 1L) / 2L)
+    for (it in seq_len(n.draws)) {
+      cov <- draw_covariance(E, cov$a, prior)
+      if (it %% 10L == 0L) {
+        sds[it %/% 10L, ] <- sqrt(diag(cov$Sigma))
+        R <- cov2cor(cov$Sigma)
+        cors[it %/% 10L, ] <- R[upper.tri(R)]
+      }
+    }
+    for (k in seq_len(q)) {
+      below <- as.numeric(sds[, k] < sigest[k])
+      se <- sqrt(0.9 * 0.1 / ess(below))
+      expect_true(abs(mean(below) - 0.9) < 4 * se,
+                  info = sprintf("q = %d: P(sd_%d < sigest) = %.3f, se %.4f", q, k, mean(below), se))
+    }
+    for (j in seq_len(ncol(cors))) {
+      p <- suppressWarnings(ks.test(cors[, j], "punif", -1, 1)$p.value)
+      expect_true(p > 0.001, info = sprintf("q = %d: correlation %d KS p = %.4f", q, j, p))
+    }
+  }
+})
 
 # a univariate response is rejected
 expect_error(mvbart(y1 ~ x1 + x2 + x3, data = df[tr, ],
@@ -120,42 +199,55 @@ expect_true(mean(rho.draws) > 0.3)
 # (a) SUR-oracle recovery + (b) value case  (heavier; local only)
 # ---------------------------------------------------------------------------
 if (at_home()) {
-  # analytic MNIW oracle for the residual correlation under the same IW prior
-  oracleSUR <- function(Y, X, nu0, Psi0, ndraw = 3000L, kappa = 1e-4) {
+  # A linear-SUR Gibbs sampler under the same prior, given the linear truth:
+  # coefficients flat (a small ridge), then Sigma and a from conditionals
+  # written here, apart from the package's
+  oracleSUR <- function(Y, X, A, df = 2, ndraw = 3000L, nburn = 300L, kappa = 1e-4) {
     Y <- as.matrix(Y); Xd <- cbind(1.0, as.matrix(X))
-    n <- nrow(Y); pp <- ncol(Xd)
-    Om <- crossprod(Xd) + kappa * diag(pp)
-    Bn <- solve(Om, crossprod(Xd, Y))
-    Psi_n <- Psi0 + crossprod(Y) - crossprod(Bn, Om %*% Bn)
-    vapply(seq_len(ndraw), function(i) cov2rho(riwishart(nu0 + n, Psi_n)),
-           numeric(1L))
+    n <- nrow(Y); q <- ncol(Y); pp <- ncol(Xd)
+    XtX <- crossprod(Xd) + kappa * diag(pp)
+    L <- chol(solve(XtX)); Bhat <- solve(XtX, crossprod(Xd, Y))
+    Sig <- crossprod(Y - Xd %*% Bhat) / n; a <- 2 / A^2
+    out <- numeric(ndraw)
+    for (it in seq_len(nburn + ndraw)) {
+      B <- Bhat + t(L) %*% matrix(rnorm(pp * q), pp, q) %*% chol(Sig)
+      E <- Y - Xd %*% B
+      Sig <- riwishart(df + q - 1 + n, 2 * df * diag(1 / a, q) + crossprod(E))
+      a <- 1 / rgamma(q, (df + q) / 2, rate = df * diag(solve(Sig)) + 1 / A^2)
+      if (it > nburn) out[it - nburn] <- cov2rho(Sig)
+    }
+    out
   }
 
-  # (a) rho recovered at rho in {0, 0.5, 0.9}: agrees with the analytic oracle
-  #     and lands within a band of the truth
-  for (rho in c(0.0, 0.5, 0.9)) {
-    d <- simSUR(350L, rho, seed = 100L + round(100 * rho))
+  # (a) rho recovered at rho in {0, 0.5, 0.9} at the scales above, and at 0.5
+  #     with the residual sd scaled by 0.05, where the trees explain nearly all
+  #     of each outcome and holding a fixed moves rho from about 0.56 to 0.13:
+  #     agrees with the oracle and lands within a band of the truth. There the
+  #     forests' misfits, at the same rows, are a visible share of each residual
+  #     and correlate, so the composition reads rho near 0.6 against the
+  #     oracle's 0.5; its band is 0.2, against 0.43 with a held fixed
+  for (cell in list(c(0.0, 1, 0.05), c(0.5, 1, 0.05), c(0.9, 1, 0.05), c(0.5, 0.05, 0.2))) {
+    rho <- cell[1L]; scale <- cell[2L]; band <- cell[3L]
+    d <- simSUR(350L, rho, s1 = scale, s2 = 1.3 * scale, seed = 100L + round(100 * rho))
     Y <- cbind(y1 = d$Y[, 1L], y2 = d$Y[, 2L])
     df <- data.frame(Y, d$X)
-    nu0 <- 4L; Psi0 <- diag(apply(Y, 2L, var)) * (nu0 - 2L - 1L)
 
     fit <- mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df,
-                  prior = list(df = nu0, scale = Psi0),
                   n.samples = 350L, n.burn = 150L, n.chains = 1L,
                   n.trees = 60L, seed = 7L)
     S <- fit$Sigma
     rc <- S[1L, 2L, , ] / sqrt(S[1L, 1L, , ] * S[2L, 2L, , ])
-    ro <- oracleSUR(Y, d$X, nu0, Psi0)
+    ro <- oracleSUR(Y, d$X, fit$prior$A)
+    label <- paste0(" at rho=", rho, ", scale ", scale)
 
-    # composition posterior agrees with the analytic oracle
-    expect_true(abs(mean(rc) - mean(ro)) < 0.05,
-                info = paste0("comp-vs-oracle rho at rho=", rho))
+    # composition posterior agrees with the oracle
+    expect_true(abs(mean(rc) - mean(ro)) < band,
+                info = paste0("comp-vs-oracle rho", label, ": ", round(mean(rc), 3), " vs ", round(mean(ro), 3)))
     # and recovers the true correlation within a tolerance band
-    expect_true(abs(mean(rc) - rho) < 0.15,
-                info = paste0("rho recovery at rho=", rho))
+    expect_true(abs(mean(rc) - rho) < 0.15, info = paste0("rho recovery", label))
     # credible intervals overlap the oracle's
     expect_true(ci(rc)[1L] <= ci(ro)[2L] && ci(rc)[2L] >= ci(ro)[1L],
-                info = paste0("CI overlap at rho=", rho))
+                info = paste0("CI overlap", label))
   }
 
   # (b) value case: on strongly correlated nonlinear data, the composed joint
