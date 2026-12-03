@@ -128,7 +128,8 @@ for (bad in list(1, c(1, -1), c(1, NA), "a"))
 # half-t's) and, at df 2, each correlation is uniform on (-1, 1) (Huang and
 # Wand, Properties 2 and 4). Holding a fixed breaks the first; a wrong a-step
 # moves both. 20000 sweeps thinned by 10; the indicator's standard error is
-# from the thinned draws' effective size.
+# from the thinned draws' effective size. An update that stops, as a singular
+# scale does, is a named failure.
 ess <- function(x) {
   n <- length(x)
   if (var(x) == 0) return(n)
@@ -138,8 +139,9 @@ ess <- function(x) {
   n / (1 + 2 * sum(rho))
 }
 local({
-  oldSeed <- .Random.seed
-  on.exit(assign(".Random.seed", oldSeed, envir = .GlobalEnv))
+  oldSeed <- if (exists(".Random.seed", envir = .GlobalEnv)) get(".Random.seed", envir = .GlobalEnv)
+  on.exit(if (is.null(oldSeed)) rm(".Random.seed", envir = .GlobalEnv)
+          else assign(".Random.seed", oldSeed, envir = .GlobalEnv))
   set.seed(20261203L)
   draw_covariance <- stan4bart:::mvbart_draw_covariance
   for (q in 2:3) {
@@ -150,14 +152,19 @@ local({
     n.draws <- 20000L
     sds <- matrix(0.0, n.draws %/% 10L, q)
     cors <- matrix(0.0, n.draws %/% 10L, q * (q - 1L) / 2L)
-    for (it in seq_len(n.draws)) {
-      cov <- draw_covariance(E, cov$a, prior)
-      if (it %% 10L == 0L) {
-        sds[it %/% 10L, ] <- sqrt(diag(cov$Sigma))
-        R <- cov2cor(cov$Sigma)
-        cors[it %/% 10L, ] <- R[upper.tri(R)]
+    ok <- tryCatch({
+      for (it in seq_len(n.draws)) {
+        cov <- draw_covariance(E, cov$a, prior)
+        if (it %% 10L == 0L) {
+          sds[it %/% 10L, ] <- sqrt(diag(cov$Sigma))
+          R <- cov2cor(cov$Sigma)
+          cors[it %/% 10L, ] <- R[upper.tri(R)]
+        }
       }
-    }
+      TRUE
+    }, error = function(e) conditionMessage(e))
+    expect_true(isTRUE(ok), info = sprintf("q = %d: the update stopped: %s", q, ok))
+    if (!isTRUE(ok)) next
     for (k in seq_len(q)) {
       below <- as.numeric(sds[, k] < sigest[k])
       se <- sqrt(0.9 * 0.1 / ess(below))
