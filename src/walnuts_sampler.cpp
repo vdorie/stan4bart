@@ -317,10 +317,19 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
   // step_accept_rate_target is the Adam acceptance-rate target (adapt_delta);
   // its 0.8 default matches WarmupConfigBuilder's own, so an unset adapt_delta
   // builds a bit-identical config to the historical fixed-target path.
+  //
+  // A start whose residual scale is far below its posterior (init_r draws the
+  // log scale uniformly) faces a gradient too steep for the two-sided energy
+  // bound, and its squared gradient swamps the mass estimate. The first 30%
+  // of warmup, nutpie's early phase, takes the one-sided bound; the mass
+  // estimate restarts at 50, 100, 200, ... below half of warmup, so it is
+  // frozen from the final window alone, as Stan's windows are.
+  const std::size_t warmup_iter = num_warmup > 0 ? static_cast<std::size_t>(num_warmup) : 1;
   impl_->warmup_cfg = walnutpie::WarmupConfigBuilder()
-                          .min_max_iter(num_warmup > 0 ? static_cast<std::size_t>(num_warmup) : 1,
-                                        num_warmup > 0 ? static_cast<std::size_t>(num_warmup) : 1)
+                          .min_max_iter(warmup_iter, warmup_iter)
                           .step_accept_rate_target(step_accept_rate_target)
+                          .early_window(3 * warmup_iter / 10)
+                          .mass_matrix_switch_freq(50)
                           .build();
   impl_->sampling_cfg = walnutpie::SamplingConfigBuilder().build();
 
@@ -362,8 +371,8 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
   // default (WarmupConfig::mass_additive_smoothing, 1e-5) - the same
   // (1 - s)x + s interpolation the online mass estimator applies - so a
   // near-zero gradient coordinate keeps a positive floor rather than a
-  // degenerate zero mass. mass_init_count (4) regularizes the whole warmup mass
-  // estimate toward this seed, so it helps well past t = 0.
+  // degenerate zero mass. mass_init_count (4) regularizes the mass estimate
+  // toward this seed until the first restart, which reseeds from the estimate.
   //
   // The initial STEP stays at the conservative 0.1 constant; upstream's step
   // probe (adapt_step_build) is deliberately NOT run. Probing against the
