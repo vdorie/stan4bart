@@ -183,10 +183,10 @@ studies it follows. The report reaches him whatever it shows; a recommendation i
 an automatic flip.
 
 Arms (four): (b) the shipped mvbart; (a) the inverse-Wishart as built; (c) the inverse-Wishart with each variance
-given bart()'s prior, chisq(3, 0.9) at sigest; separate bart() fits per outcome at bart()'s defaults. (a) and (c)
+given bart()'s prior, chisq(3, 0.9) at sigest; separate bart() fits per outcome. (a) and (c)
 run through a harness copy of mvbart's loop that is first shown to reproduce the shipped mvbart under (b) bit for
-bit, so no other prior enters the package. All mvbart arms run mvbart's defaults (4 chains, 1000 burn-in, 1000
-kept, 75 trees), what users run.
+bit, so no other prior enters the package. Every arm, bart()'s too, runs mvbart's defaults (4 chains, 1000
+burn-in, 1000 kept, 75 trees), what users run, so the arms differ only in the model.
 
 Designs (22 cells):
 

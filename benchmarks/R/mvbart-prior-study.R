@@ -5,11 +5,12 @@
 #   asbuilt     the inverse-Wishart as first built: IW(q + 2, diag(var(Y)))
 #   calibrated  an inverse-Wishart giving each variance bart()'s prior, chisq(3, 0.9) at sigest:
 #               IW(q + 2, diag(sigest^2 qchisq(0.1, 3)))
-#   bart        separate dbarts::bart() fits per outcome at bart()'s defaults
+#   bart        separate dbarts::bart() fits per outcome
 # The three mvbart arms run through run_mvbart_loop, a copy of mvbart's sampling loop whose
 # covariance step is the arm's; "check" shows the copy reproduces mvbart() bit for bit under
-# the shipped arm, so neither other prior enters the package. All mvbart arms run mvbart's
-# defaults (4 chains, 1000 burn-in, 1000 kept, 75 trees).
+# the shipped arm, so neither other prior enters the package. Every arm, bart()'s too, runs
+# mvbart's defaults (4 chains, 1000 burn-in, 1000 kept, 75 trees), so the arms differ only in
+# the model.
 #
 # Usage, against the installed stan4bart:
 #   Rscript benchmarks/R/mvbart-prior-study.R check
@@ -210,11 +211,15 @@ run_mvbart_loop <- function(Y, X, Xtest, arm, seed, n.samples = 1000L, n.burn = 
   list(Sigma = Sigma, test = test, train = train)
 }
 
-## Separate bart() fits per outcome, as Sigma's diagonal and test fits shaped as the loop's.
-run_bart <- function(Y, X, Xtest, seed) {
+## Separate bart() fits per outcome at mvbart's sweep counts, as Sigma's diagonal and test fits
+## shaped as the loop's.
+run_bart <- function(Y, X, Xtest, seed, n.samples = 1000L, n.burn = 1000L, n.chains = 4L,
+                     n.trees = 75L) {
   q <- ncol(Y); nTest <- nrow(Xtest)
   fits <- lapply(seq_len(q), function(k)
-    dbarts::bart(X, Y[, k], test = Xtest, verbose = FALSE, n.threads = 1L, seed = seed + k))
+    dbarts::bart(X, Y[, k], test = Xtest, n.samples = n.samples, n.burn = n.burn,
+                 n.chains = n.chains, n.trees = n.trees, verbose = FALSE, n.threads = 1L,
+                 seed = seed + k))
   sigma <- lapply(fits, function(f) t(dbarts::extract(f, "sigma", combineChains = FALSE)))
   d <- dim(sigma[[1L]])
   Sigma <- array(0.0, c(q, q, d))
