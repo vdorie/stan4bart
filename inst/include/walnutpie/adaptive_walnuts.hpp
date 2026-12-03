@@ -82,35 +82,40 @@ class MassEstimator {
   }
 
   /**
-   * @brief Restart the estimator at the specified position, discarding every
-   * observation so far.
+   * @brief Restart the estimator at the specified position and gradient,
+   * discarding every observation so far.
    *
-   * The restarted estimator returns the current estimate, up to rounding,
-   * until its next observation. Its draw moments start at mean `theta` and variance the
-   * current inverse mass estimate, and its score moments at mean zero and the
-   * inverse of that variance, each with the configured initial count. The
-   * discount then runs as if `iteration` were the first iteration. Centering
-   * the draws at the current position, not at zero, keeps a posterior mean
-   * far from zero from inflating the variance of the new window's draws.
+   * The restarted estimator is seeded from the gradient at the current
+   * position alone, so nothing observed before the restart reaches it. With
+   * `m = (1 - s) |grad| + s`, `s` the configured additive smoothing, the
+   * score moments start at mean zero and variance `m^2`, a one-draw estimate
+   * of the score variance, and the draw moments at mean `theta` and variance
+   * `1 / m^2`, each with the configured initial count. Centering the draws at
+   * the current position, not at zero, keeps a posterior mean far from zero
+   * from inflating the variance of the new window's draws. The discount then
+   * runs as if `iteration` were the first iteration.
    *
    * @param[in] theta The current position.
+   * @param[in] grad The gradient of the log density at `theta`.
    * @param[in] iteration The iteration of the first observation after the
    * restart.
    * @return `true` if the estimator restarted; `false`, leaving it unchanged,
-   * if an entry of the current estimate is not finite and positive.
-   * @pre theta.size() equals the dimension of the estimate.
+   * if the seed has an entry that is not finite.
+   * @pre theta.size() == grad.size(), the dimension of the estimate.
    */
-  bool restart(const Eigen::VectorXd& theta, std::size_t iteration) {
-    const Eigen::VectorXd inv_mass = inv_mass_estimate();
-    if (!inv_mass.allFinite() || !(inv_mass.array() > 0.0).all()) {
+  bool restart(const Eigen::VectorXd& theta, const Eigen::VectorXd& grad,
+               std::size_t iteration) {
+    const double smoothing = warmup_cfg_.mass_additive_smoothing();
+    const Eigen::VectorXd score_var =
+        ((1 - smoothing) * grad.array().abs() + smoothing).square().matrix();
+    if (!score_var.allFinite()) {
       return false;
     }
-    draw_var_estimator_ =
-        OnlineMoments(warmup_cfg_.mass_init_count(), theta, inv_mass);
+    draw_var_estimator_ = OnlineMoments(warmup_cfg_.mass_init_count(), theta,
+                                        score_var.array().inverse().matrix());
     score_var_estimator_ =
         OnlineMoments(warmup_cfg_.mass_init_count(),
-                      Eigen::VectorXd::Zero(theta.size()),
-                      inv_mass.array().inverse().matrix());
+                      Eigen::VectorXd::Zero(theta.size()), score_var);
     start_iteration_ = iteration;
     return true;
   }
@@ -294,7 +299,7 @@ class AdaptiveWalnuts {
                                                              chol_mass, depth)
                  : transition<detail::EnergyBound::TwoSided>(inv_mass,
                                                              chol_mass, depth);
-    if (mass_restart_due() && mass_estimator_.restart(theta_, iteration_)) {
+    if (mass_restart_due() && mass_estimator_.restart(theta_, grad_, iteration_)) {
       min_micro_estimator_.restart();
     }
     mass_estimator_.observe(theta_, grad_, iteration_);

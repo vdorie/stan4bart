@@ -372,7 +372,8 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
   // (1 - s)x + s interpolation the online mass estimator applies - so a
   // near-zero gradient coordinate keeps a positive floor rather than a
   // degenerate zero mass. mass_init_count (4) regularizes the mass estimate
-  // toward this seed until the first restart, which reseeds from the estimate.
+  // toward this seed until the first restart, which reseeds the estimate from
+  // the gradient at the position reached by then.
   //
   // The initial STEP stays at the conservative 0.1 constant; upstream's step
   // probe (adapt_step_build) is deliberately NOT run. Probing against the

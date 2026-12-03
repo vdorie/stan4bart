@@ -38,7 +38,8 @@ two local edits, and only these:
      warmup iterations to a one-sided bound (a gain in joint density is
      accepted, a non-finite one is not, and reversibility is not checked);
      the second restarts the mass and minimum micro step estimators in
-     doubling windows, seeded with the current estimate. Both default to
+     doubling windows, each restart seeded from the gradient at the
+     current position alone. Both default to
      off, which builds upstream's sampler; src/walnuts_sampler.cpp turns
      them on. Sampling always uses the two-sided bound. Upstream is on the
      same failure (walnutpie issue #113, and PR #111 for the mass
