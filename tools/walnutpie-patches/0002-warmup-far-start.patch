@@ -18,13 +18,14 @@ builds the same sampler as upstream:
     acceptance, and reversibility is not checked. The bound is a template
     parameter (EnergyBound) of transition_w and the functions below it, so
     WalnutsSampler instantiates the two-sided code with no runtime branch.
-  - WarmupConfigBuilder::early_gradient_clip(c): in the early window, the
-    initial mass is capped at c and every gradient the mass matrix estimator
-    observes is clipped to [-c, c], so a steep start does not collapse the
-    inverse mass; the trajectories always use the true gradient.
-  - WarmupConfigBuilder::mass_matrix_switch_freq(n): the mass matrix,
-    minimum micro step and step size estimators restart at iterations n, 2n,
-    4n, ... below half the warmup; step size adaptation (Adam, which gains a
+  - WarmupConfigBuilder::early_gradient_clip(c): in the early window, every
+    gradient the mass matrix estimator observes is clipped to [-c, c], so a
+    steep start does not collapse the inverse mass; the trajectories always
+    use the true gradient.
+  - WarmupConfigBuilder::mass_matrix_switch_freq(n): the mass matrix and
+    step size estimators restart at iterations n, 2n, 4n, ... below half the
+    warmup, the mass estimate's discount counting from the restart; step
+    size adaptation (Adam, which gains a
     restart()) restarts from the current step at its full learning rate. A
     restarted mass estimator discards its observations and is seeded at
     inverse mass v = min(1 / m^2, c), with m the smoothed absolute gradient at
@@ -66,7 +67,7 @@ index 26b2082..b2b72c7 100644
     * Observe an acceptance probability in (0, 1).
     *
 diff --git a/walnutpie/adaptive_walnuts.hpp b/walnutpie/adaptive_walnuts.hpp
-index 25cb96c..e9460e7 100644
+index 25cb96c..91dc467 100644
 --- a/walnutpie/adaptive_walnuts.hpp
 +++ b/walnutpie/adaptive_walnuts.hpp
 @@ -1,6 +1,7 @@
@@ -82,31 +83,13 @@ index 25cb96c..e9460e7 100644
     *
     * The initial estimate is additively smoothed by multiplying by one
 -   * minus the additive smoothing and adding the additive smoothing.
-+   * minus the additive smoothing and adding the additive smoothing. In an
-+   * early window with a configured gradient clip, the initial mass is capped
-+   * at the clip and every gradient observed in the window is clipped to it.
++   * minus the additive smoothing and adding the additive smoothing. With a
++   * configured gradient clip, every gradient observed in the early window is
++   * clipped to it.
     *
     * The final estimate for the inverse mass matrix is given by the
     * geometric mean of the variance of the scores (the inverse
-@@ -54,11 +57,13 @@ class MassEstimator {
-   MassEstimator(const WarmupConfig& warmup_cfg, const InitChainConfig& init_cfg)
-       : warmup_cfg_(warmup_cfg) {
-     Eigen::VectorXd zero = Eigen::VectorXd::Zero(init_cfg.position().size());
-+    const Eigen::VectorXd mass =
-+        clips(0) ? init_cfg.mass().cwiseMin(warmup_cfg.early_gradient_clip())
-+                 : init_cfg.mass();
-     score_var_estimator_ =
--        OnlineMoments(warmup_cfg.mass_init_count(), zero, init_cfg.mass());
--    draw_var_estimator_ =
--        OnlineMoments(warmup_cfg.mass_init_count(), zero,
--                      init_cfg.mass().array().inverse().matrix());
-+        OnlineMoments(warmup_cfg.mass_init_count(), zero, mass);
-+    draw_var_estimator_ = OnlineMoments(warmup_cfg.mass_init_count(), zero,
-+                                        mass.array().inverse().matrix());
-   }
- 
-   /**
-@@ -73,10 +78,68 @@ class MassEstimator {
+@@ -73,10 +76,68 @@ class MassEstimator {
     */
    void observe(const Eigen::VectorXd& theta, const Eigen::VectorXd& grad,
                 std::size_t iteration) {
@@ -178,7 +161,7 @@ index 25cb96c..e9460e7 100644
    }
  
    /**
-@@ -94,6 +157,19 @@ class MassEstimator {
+@@ -94,6 +155,19 @@ class MassEstimator {
    }
  
   private:
@@ -198,7 +181,7 @@ index 25cb96c..e9460e7 100644
    /** The warmup configuration for adaptive Walnutpie. */
    WarmupConfig warmup_cfg_;
  
-@@ -102,6 +178,9 @@ class MassEstimator {
+@@ -102,6 +176,9 @@ class MassEstimator {
  
    /** The online inverse variance estimator for scores. */
    OnlineMoments score_var_estimator_;
@@ -208,29 +191,7 @@ index 25cb96c..e9460e7 100644
  };
  
  /**
-@@ -127,9 +206,18 @@ class MinMicroStepsAdaptHandler {
-   MinMicroStepsAdaptHandler(double target_macro_steps,
-                             std::size_t min_micro_steps)
-       : target_macro_steps_(target_macro_steps),
--        min_micro_steps_(min_micro_steps),
--        total_macro_steps_(2.0),
--        count_(1.0) {}
-+        min_micro_steps_(min_micro_steps) {
-+    restart();
-+  }
-+
-+  /**
-+   * @brief Discard every observation, returning to the state at construction:
-+   * a single observation of two macro steps.
-+   */
-+  void restart() noexcept {
-+    total_macro_steps_ = 2.0;
-+    count_ = 1.0;
-+  }
- 
-   /**
-    * @brief Observe the specified number of macro steps in a Nuts trajectory.
-@@ -173,7 +261,12 @@ namespace walnutpie {
+@@ -173,7 +250,12 @@ namespace walnutpie {
   * The adaptive Walnuts sampler is configured in the constructor, then
   * provides a functor method `operator()()` for returning the next
   * state in warmup. Warmup re-estimates step size and mass matrix
@@ -244,7 +205,7 @@ index 25cb96c..e9460e7 100644
   *
   * @tparam F Type of log density/gradient function.
   * @tparam RNG Type of base random number generator.
-@@ -237,13 +330,16 @@ class AdaptiveWalnuts {
+@@ -237,13 +319,15 @@ class AdaptiveWalnuts {
      Eigen::VectorXd inv_mass = mass_estimator_.inv_mass_estimate();
      Eigen::VectorXd chol_mass = inv_mass.array().inverse().sqrt().matrix();
      std::size_t depth;
@@ -262,13 +223,12 @@ index 25cb96c..e9460e7 100644
 +                                                             chol_mass, depth);
 +    if (mass_restart_due() &&
 +        mass_estimator_.restart(theta_, grad_, iteration_)) {
-+      min_micro_estimator_.restart();
 +      adam_.restart();
 +    }
      mass_estimator_.observe(theta_, grad_, iteration_);
      min_micro_estimator_.observe(1 << depth);
      handler_.get().on_warmup(theta_, logp_, step_size(), inv_mass);
-@@ -341,6 +437,44 @@ class AdaptiveWalnuts {
+@@ -341,6 +425,44 @@ class AdaptiveWalnuts {
    std::size_t iter() const noexcept { return iteration_; }
  
   private:
@@ -314,7 +274,7 @@ index 25cb96c..e9460e7 100644
    std::reference_wrapper<const WarmupConfig> warmup_cfg_;
  
 diff --git a/walnutpie/config.hpp b/walnutpie/config.hpp
-index 3d7f51c..6d56e0f 100644
+index 3d7f51c..00b6a13 100644
 --- a/walnutpie/config.hpp
 +++ b/walnutpie/config.hpp
 @@ -555,6 +555,32 @@ class WarmupConfig {
@@ -389,13 +349,13 @@ index 3d7f51c..6d56e0f 100644
 +   * @brief Set the first iteration at which the mass matrix estimator
 +   * restarts.
 +   *
-+   * With a value `n` greater than zero, the mass matrix and minimum micro step
-+   * estimators restart at iterations `n`, `2 n`, `4 n`, ... below half the
-+   * maximum number of warmup iterations, each discarding its observations so
-+   * that the estimate at the end of warmup reflects only the final window and
-+   * not the draws far from the posterior early in warmup. Step size
-+   * adaptation restarts with them, from the current step size, so that it
-+   * retunes to the new mass matrix at its full learning rate.
++   * With a value `n` greater than zero, the mass matrix estimator restarts at
++   * iterations `n`, `2 n`, `4 n`, ... below half the maximum number of warmup
++   * iterations, discarding its observations so that the estimate at the end
++   * of warmup reflects only the final window and not the draws far from the
++   * posterior early in warmup. Step size adaptation restarts with it, from the
++   * current step size, so that it retunes to the new mass matrix at its full
++   * learning rate.
 +   *
 +   * @param[in] v The first restart iteration; zero, the default, for no
 +   * restarts.
@@ -410,11 +370,11 @@ index 3d7f51c..6d56e0f 100644
 +   * @brief Set the bound on the magnitude of each gradient component the mass
 +   * matrix estimator observes in the early window.
 +   *
-+   * In the early window, including the initial mass matrix, the estimator
-+   * sees each gradient component clipped to `[-v, v]`, so that a start where
-+   * the log density is very steep does not collapse the inverse mass matrix
-+   * along that direction. Gradients outside the early window and the
-+   * gradients that drive the trajectories are never clipped.
++   * In the early window the estimator sees each gradient component clipped
++   * to `[-v, v]`, so that a start where the log density is very steep does
++   * not collapse the inverse mass matrix along that direction. Gradients
++   * outside the early window and the gradients that drive the trajectories
++   * are never clipped.
 +   *
 +   * @param[in] v The bound; zero, the default, for none.
 +   * @return This builder for chaining.

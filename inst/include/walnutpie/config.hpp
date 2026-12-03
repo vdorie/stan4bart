@@ -771,13 +771,13 @@ class WarmupConfigBuilder {
    * @brief Set the first iteration at which the mass matrix estimator
    * restarts.
    *
-   * With a value `n` greater than zero, the mass matrix and minimum micro step
-   * estimators restart at iterations `n`, `2 n`, `4 n`, ... below half the
-   * maximum number of warmup iterations, each discarding its observations so
-   * that the estimate at the end of warmup reflects only the final window and
-   * not the draws far from the posterior early in warmup. Step size
-   * adaptation restarts with them, from the current step size, so that it
-   * retunes to the new mass matrix at its full learning rate.
+   * With a value `n` greater than zero, the mass matrix estimator restarts at
+   * iterations `n`, `2 n`, `4 n`, ... below half the maximum number of warmup
+   * iterations, discarding its observations so that the estimate at the end
+   * of warmup reflects only the final window and not the draws far from the
+   * posterior early in warmup. Step size adaptation restarts with it, from the
+   * current step size, so that it retunes to the new mass matrix at its full
+   * learning rate.
    *
    * @param[in] v The first restart iteration; zero, the default, for no
    * restarts.
@@ -792,11 +792,11 @@ class WarmupConfigBuilder {
    * @brief Set the bound on the magnitude of each gradient component the mass
    * matrix estimator observes in the early window.
    *
-   * In the early window, including the initial mass matrix, the estimator
-   * sees each gradient component clipped to `[-v, v]`, so that a start where
-   * the log density is very steep does not collapse the inverse mass matrix
-   * along that direction. Gradients outside the early window and the
-   * gradients that drive the trajectories are never clipped.
+   * In the early window the estimator sees each gradient component clipped
+   * to `[-v, v]`, so that a start where the log density is very steep does
+   * not collapse the inverse mass matrix along that direction. Gradients
+   * outside the early window and the gradients that drive the trajectories
+   * are never clipped.
    *
    * @param[in] v The bound; zero, the default, for none.
    * @return This builder for chaining.

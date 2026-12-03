@@ -167,20 +167,23 @@ collapse is frozen into sampling. The fix:
   two-sided code unchanged; the chain it runs is WALNUTS at fixed tuning, valid
   whatever values warmup chose.
 - `early_gradient_clip`: in the same window the mass estimate sees each gradient
-  component clipped at 1e6, as nuts-rs's early phase clips it, the initial mass
-  included; the trajectories use the true gradient. Without it the start's
-  gradient still collapses the inverse mass along the scale, and the chain
-  then cannot climb before the window ends.
-- `mass_matrix_switch_freq`: the mass, minimum micro step and step size
-  estimators restart at iterations 50, 100, 200, ... below half of warmup, so the
-  frozen values come from the final window, as Stan's doubling windows do. Adam
-  restarts from the current step at its full learning rate, so the step retunes
-  to the new mass instead of creeping toward it. A restart discards the mass
-  estimate's observations and seeds it at inverse mass min(1 / m^2, c), m the
-  smoothed gradient at the current position and c the current estimate, with
-  the draw mean at the position. The ceiling c matters: seeded from the
-  gradient alone, a coordinate whose gradient happened to be near zero got an
-  inverse mass thousands of times its posterior variance, every step was
+  component clipped at 1e6, as nuts-rs's early phase clips it; the trajectories
+  use the true gradient. Without the clip the start's gradient still collapses
+  the inverse mass along the scale, and the chain then cannot climb before the
+  window ends. After the window the estimate sees the true gradient: on data
+  precise enough that the posterior's score exceeds the clip at every draw, a
+  clip held through warmup froze the inverse mass at tens of times the
+  posterior variance.
+- `mass_matrix_switch_freq`: the mass and step size estimators restart at
+  iterations 50, 100, 200, ... below half of warmup, so the frozen mass comes
+  from the final window, as Stan's doubling windows do. Adam restarts from the
+  current step at its full learning rate, so the step retunes to the new mass
+  instead of creeping toward it. A restart discards the mass estimate's
+  observations, restarts its discount, and seeds it at inverse mass min(1 / m^2,
+  c), m the smoothed gradient at the current position and c the current
+  estimate, with the draw mean at the position. The ceiling c matters: seeded
+  from the gradient alone, a coordinate whose gradient happened to be near zero
+  got an inverse mass thousands of times its posterior variance, every step was
   rejected, and the next restart reseeded from the same point, so the chain
   stayed frozen through sampling (on a coefficient its data barely inform, 8 to
   10 of 800 chains). Warmups of 100 or fewer iterations never restart.

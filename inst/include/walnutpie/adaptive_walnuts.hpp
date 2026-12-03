@@ -40,9 +40,9 @@ class MassEstimator {
    * is the iteration number for the observation.
    *
    * The initial estimate is additively smoothed by multiplying by one
-   * minus the additive smoothing and adding the additive smoothing. In an
-   * early window with a configured gradient clip, the initial mass is capped
-   * at the clip and every gradient observed in the window is clipped to it.
+   * minus the additive smoothing and adding the additive smoothing. With a
+   * configured gradient clip, every gradient observed in the early window is
+   * clipped to it.
    *
    * The final estimate for the inverse mass matrix is given by the
    * geometric mean of the variance of the scores (the inverse
@@ -57,13 +57,11 @@ class MassEstimator {
   MassEstimator(const WarmupConfig& warmup_cfg, const InitChainConfig& init_cfg)
       : warmup_cfg_(warmup_cfg) {
     Eigen::VectorXd zero = Eigen::VectorXd::Zero(init_cfg.position().size());
-    const Eigen::VectorXd mass =
-        clips(0) ? init_cfg.mass().cwiseMin(warmup_cfg.early_gradient_clip())
-                 : init_cfg.mass();
     score_var_estimator_ =
-        OnlineMoments(warmup_cfg.mass_init_count(), zero, mass);
-    draw_var_estimator_ = OnlineMoments(warmup_cfg.mass_init_count(), zero,
-                                        mass.array().inverse().matrix());
+        OnlineMoments(warmup_cfg.mass_init_count(), zero, init_cfg.mass());
+    draw_var_estimator_ =
+        OnlineMoments(warmup_cfg.mass_init_count(), zero,
+                      init_cfg.mass().array().inverse().matrix());
   }
 
   /**
@@ -206,18 +204,9 @@ class MinMicroStepsAdaptHandler {
   MinMicroStepsAdaptHandler(double target_macro_steps,
                             std::size_t min_micro_steps)
       : target_macro_steps_(target_macro_steps),
-        min_micro_steps_(min_micro_steps) {
-    restart();
-  }
-
-  /**
-   * @brief Discard every observation, returning to the state at construction:
-   * a single observation of two macro steps.
-   */
-  void restart() noexcept {
-    total_macro_steps_ = 2.0;
-    count_ = 1.0;
-  }
+        min_micro_steps_(min_micro_steps),
+        total_macro_steps_(2.0),
+        count_(1.0) {}
 
   /**
    * @brief Observe the specified number of macro steps in a Nuts trajectory.
@@ -337,7 +326,6 @@ class AdaptiveWalnuts {
                                                              chol_mass, depth);
     if (mass_restart_due() &&
         mass_estimator_.restart(theta_, grad_, iteration_)) {
-      min_micro_estimator_.restart();
       adam_.restart();
     }
     mass_estimator_.observe(theta_, grad_, iteration_);
