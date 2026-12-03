@@ -242,6 +242,13 @@ expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ],
                     seed = 5L, bart_args = list(seed = 5L)),
              "cannot set the rng seed")
 
+# an entry without a name gives no argument and is refused, not dropped
+for (ba in list(list(5), list(n.cuts = 20L, 5)))
+  expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ],
+                      n.samples = 2L, n.burn = 1L, n.chains = 1L, n.trees = 3L,
+                      seed = 5L, bart_args = ba),
+               "every element of 'bart_args' must be named", fixed = TRUE)
+
 # the tree count reaches each equation's forest, and bart_args cannot state one
 fitTrees <- function(n.trees)
   mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ],

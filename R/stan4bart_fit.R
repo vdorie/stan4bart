@@ -39,6 +39,15 @@ resolve_n_cuts <- function(n.cuts, n.cols)
   rep_len(as.integer(n.cuts), n.cols)
 }
 
+# an entry of bart_args without a name gives no argument, and would be dropped
+# by the name checks that follow, as though it had been honored
+check_bart_args_named <- function(bart_args) {
+  if (length(bart_args) > 0L &&
+      (is.null(names(bart_args)) || !all(nzchar(names(bart_args)))))
+    stop("every element of 'bart_args' must be named for the argument it gives", call. = FALSE)
+  invisible(NULL)
+}
+
 # putting this out here so we can export it when parallelizing
 stan4bart_fit_worker <- function(chain.num, seed, control.bart, data.bart, model.bart, data.stan, control.stan, control.common, group)
 {
@@ -559,6 +568,7 @@ stan4bart_fit <-
   # work correctly
   if (is.null(bart_args)) bart_args <- list()
   if (!is.list(bart_args)) bart_args <- as.list(bart_args)
+  check_bart_args_named(bart_args)
 
   # dbarts::dbartsControl's 'rngSeed' argument was renamed to 'seed'; the old
   # name matches no current dbartsControl/dbartsSpec formal, so without this

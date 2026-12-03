@@ -175,6 +175,18 @@ local({
                "'prior' is given both")
 })
 
+# a bart_args entry without a name gives no argument and is refused, not dropped
+local({
+  bart_call <- function(bart_args)
+    stan4bart(y ~ bart(. - g.1 - g.2 - X4 - X5) + X4 + X5 + (1 + X4 | g.1) + (1 | g.2), df,
+              cores = 1, verbose = -1L, chains = 1, warmup = 3, iter = 6, seed = 7L,
+              bart_args = bart_args)
+  expect_error(bart_call(list(5)),
+               "every element of 'bart_args' must be named", fixed = TRUE)
+  expect_error(bart_call(list(n.trees = 5, 5)),
+               "every element of 'bart_args' must be named", fixed = TRUE)
+})
+
 # unknown names are refused, naming the accepted ones; the two that never
 # shipped are not accepted
 local({

@@ -121,6 +121,7 @@ mvbart <-
                                           n.burn = 0L, n.samples = 1L, updateState = FALSE,
                                           verbose = FALSE))
   ctrlFormals <- names(formals(dbarts::dbartsControl))
+  check_bart_args_named(bart_args)
   ## a bart_args name that matches no control formal used to be dropped in
   ## silence, so a typo or a renamed dbarts argument looked like it had been
   ## honored; name it instead. The rng seed is mvbart's own argument, because
