@@ -191,7 +191,8 @@ stan4bart(formula,
   \code{offset_test}, which replaces the argument's and adds to any
   \code{offset()} term.}
   \item{seed}{optional integer specifying the desired pRNG
-  \link[=set.seed]{seed}. Calling \code{\link{set.seed}} beforehand does the
+  \link[=set.seed]{seed}; \code{NULL} or \code{NA}, the default, sets none.
+  Calling \code{\link{set.seed}} beforehand does the
   same, except that a fit given \code{seed} leaves R's generator as it found
   it. See the Reproducibility section below.}
   \item{keep_fits}{Logical that, when false, prevents the sampler from

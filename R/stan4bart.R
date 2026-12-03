@@ -35,6 +35,8 @@ stan4bart <-
   call <- match.call(expand.dots = TRUE)
   # the default is NA where the cores cannot be counted, which runs one thread
   if (missing(cores) && length(cores) == 1L && is.na(cores)) cores <- 1L
+  # NULL is no seed, as NA is
+  if (is.null(seed)) seed <- NA_integer_
   store <- match.arg(store)
   bart_range <- resolve_bart_range(bart_range)
   mc <- match.call(expand.dots = FALSE)

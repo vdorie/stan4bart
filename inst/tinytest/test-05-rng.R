@@ -25,6 +25,17 @@ fit2 <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (
                   chains = 2, cores = 1)
 expect_equal(fit1$bart_train, fit2$bart_train)
 
+# seed = NULL is no seed, as NA is, so set.seed() before the call reproduces it
+set.seed(12345L)
+fit5 <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2),
+                  df,
+                  verbose = -1L, warmup = 7, iter = 13,
+                  bart_args = list(n.trees = 11),
+                  seed = NULL,
+                  chains = 2, cores = 1)
+expect_identical(fit5$bart_train, fit2$bart_train)
+expect_identical(fit5$stan, fit2$stan)
+
 # stan4bart with fixed seed is reproducible
 fit1 <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2),
                   df,

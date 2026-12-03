@@ -56,11 +56,17 @@ mvbart <-
            n.trees = 75L,
            prior = NULL,
            sigest = NULL,
-           seed = NA_integer_,
+           seed = NULL,
            verbose = FALSE,
            bart_args = list())
 {
   call <- match.call()
+
+  ## NULL runs from R's generator, so set.seed() before the call reproduces the
+  ## fit; NA is not a spelling of no seed here, as it never was in a release
+  if (!is.null(seed) &&
+      (!is.numeric(seed) || length(seed) != 1L || !is.finite(seed) || seed != round(seed)))
+    stop("'seed' must be NULL or one integer", call. = FALSE)
 
   ## ---- model frame (multivariate LHS, e.g. cbind(y1, y2) ~ x) -------------
   if (!is.null(data)) data <- as.data.frame(data)
@@ -225,7 +231,7 @@ mvbart <-
   }
 
   ## ---- chain seeds & sequential run --------------------------------------
-  haveSeed <- !is.na(seed)
+  haveSeed <- !is.null(seed)
   oldSeed <- if (exists(".Random.seed", envir = .GlobalEnv))
                get(".Random.seed", envir = .GlobalEnv) else NULL
   if (haveSeed) {

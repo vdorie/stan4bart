@@ -176,18 +176,29 @@ expect_error(mvbart(y1 ~ x1 + x2 + x3, data = df[tr, ],
                     n.samples = 10L, n.burn = 5L, n.chains = 1L),
              "multivariate")
 
-# same seed reproduces bitwise; different seed does not
-fit.a <- mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ],
-                n.samples = 40L, n.burn = 20L, n.chains = 1L, n.trees = 25L,
-                seed = 99L)
-fit.b <- mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ],
-                n.samples = 40L, n.burn = 20L, n.chains = 1L, n.trees = 25L,
-                seed = 99L)
-fit.c <- mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ],
-                n.samples = 40L, n.burn = 20L, n.chains = 1L, n.trees = 25L,
-                seed = 100L)
+# seed: one integer reproduces bitwise, two differ, and the caller's generator
+# is left where it was; NULL, the default, runs from R's generator, so
+# set.seed() before two unseeded fits gives the same fit; NA, a non-integer and
+# two numbers are refused, naming NULL
+fitSeed <- function(...)
+  mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ],
+         n.samples = 40L, n.burn = 20L, n.chains = 2L, n.trees = 25L, ...)
+fit.a <- fitSeed(seed = 99L)
+fit.b <- fitSeed(seed = 99)
+fit.c <- fitSeed(seed = 100L)
 expect_identical(fit.a$Sigma, fit.b$Sigma)
+expect_identical(fit.a$train, fit.b$train)
 expect_false(identical(fit.a$Sigma, fit.c$Sigma))
+set.seed(3L); u <- runif(1L)
+set.seed(3L); invisible(fitSeed(seed = 99L)); expect_identical(runif(1L), u)
+
+set.seed(7L); fit.d <- fitSeed()
+set.seed(7L); fit.e <- fitSeed(seed = NULL)
+expect_identical(fit.d$Sigma, fit.e$Sigma)
+expect_identical(fit.d$train, fit.e$train)
+expect_false(identical(fitSeed()$Sigma, fit.d$Sigma))
+for (bad in list(NA, NA_integer_, "a", c(1, 2), 1.5, Inf))
+  expect_error(fitSeed(seed = bad), "'seed' must be NULL or one integer", fixed = TRUE)
 
 # directional sanity: strongly positively correlated data -> positive rho
 S <- fit$Sigma
