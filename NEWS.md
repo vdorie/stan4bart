@@ -145,6 +145,13 @@
   release and are no longer settings of any argument: they are the options `stan4bart.ridge_move` and `stan4bart.save_raw_parameters`, for
   measurement and debugging.
 
+* An entry of `bart_args` without a name (`bart_args = list(5)`) is now an
+  error, in `stan4bart()` and `mvbart()`, where it was dropped silently.
+
+* A missing (`NA`) weight in `test` data now stops the fit, naming the rows
+  (a row dropped for a missing predictor does not count), where its
+  predictive draws were `NaN` with a warning.
+
 ## Deprecated
 
 * The NUTS-specific `stan_args` entries - `adapt_gamma`,

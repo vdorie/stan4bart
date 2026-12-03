@@ -162,6 +162,19 @@ stan4bart <-
                                error = function(e) e)
         if (inherits(try_result, "error"))
           warning("weights specified but not found in test data - ignoring")
+        else {
+          # a missing weight leaves its row's predictive draws NaN; refuse it
+          # as a missing training weight is, unless the row is dropped anyway
+          test_weights <- result$test$frame[["(weights)"]]
+          missing_rows <- setdiff(which(is.na(test_weights)),
+                                  as.vector(testDataFrames$na.action.all))
+          if (length(missing_rows) > 0L)
+            stop("'weights' cannot be NA in 'test' (row",
+                 if (length(missing_rows) > 1L) "s", " ",
+                 paste0(missing_rows[seq_len(min(5L, length(missing_rows)))], collapse = ", "),
+                 if (length(missing_rows) > 5L) ", ...",
+                 "); fill or drop them", call. = FALSE)
+        }
       }
     }
     

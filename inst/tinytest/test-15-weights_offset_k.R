@@ -82,6 +82,19 @@ local({
   res <- fit_with_test(quote(wt), df.test)
   expect_equal(res$caught, "weights specified but not found in test data - ignoring")
   expect_true(is.null(res$fit$test$frame[["(weights)"]]))
+
+  # a missing test weight stops the fit, naming the rows, where it left NaN
+  # predictive draws; a row dropped for a missing predictor does not count
+  df.test <- cbind(df, wt = 3 - wt.fit)
+  df.test$wt[c(2L, 5L)] <- NA
+  expect_error(fit_with_test(quote(wt), df.test),
+               "'weights' cannot be NA in 'test' (rows 2, 5); fill or drop them", fixed = TRUE)
+  df.test$wt[5L] <- 1
+  expect_error(fit_with_test(quote(wt), df.test),
+               "'weights' cannot be NA in 'test' (row 2); fill or drop them", fixed = TRUE)
+  df.test$X1[2L] <- NA
+  res <- fit_with_test(quote(wt), df.test)
+  expect_equal(res$caught, character())
 })
 
 # the test sample reports the rows no component dropped under na.omit and every
