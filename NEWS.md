@@ -148,7 +148,7 @@
   measurement and debugging.
 
 * An entry of `bart_args` without a name (`bart_args = list(5)`) is now an
-  error, in `stan4bart()` and `mvbart()`, where it was dropped silently.
+  error, where it was dropped silently.
 
 * A missing (`NA`) weight in `test` data now stops the fit, naming the rows
   (a row dropped for a missing predictor does not count), where its
@@ -253,21 +253,23 @@
   response already implies.
 
 * New `mvbart()` jointly fits BART to two or more continuous outcomes that
-  share a predictor set but have correlated residuals - the seemingly-
-  unrelated-regressions (SUR) analogue of BART. Each outcome gets its own
-  sum-of-trees mean surface; the surfaces are coupled through a residual
-  covariance matrix with a conjugate inverse-Wishart prior, sampled jointly,
-  which calibrates the joint predictive distribution better than one
-  independent BART per outcome. Composed from existing machinery - no engine
-  support was required. Results are `mvbartFit` objects with a `print`
-  method and a `summary` that prints the R-hats of each outcome's residual
-  standard deviation and in-sample fit, as values like a `stan4bart` fit's
-  (stored in `fit$mixing`); see `?mvbart`.
+  share a predictor set and have correlated errors: the seemingly unrelated
+  BART (suBART) of Esser et al. (2025). Each outcome has a forest of its own;
+  the outcomes are tied only through the errors' covariance matrix, which
+  takes Huang and Wand's (2013) prior as Esser et al. use it: each error sd
+  half-t with 2 degrees of freedom, scaled so that it lies below the
+  outcome's `sigest` with probability 0.9, as `bart()` calibrates its sigma
+  prior, and each correlation uniform. As in `bart()`, a row missing a
+  predictor is kept, `seed = NULL` runs from R's generator, and
+  `bart_args = list(keepTrees = TRUE)` keeps the trees for `predict()`.
+  Results are `mvbartFit` objects with `extract`, `fitted`, `residuals`,
+  `predict`, `print` and `summary` methods; `summary` prints the R-hats of
+  each outcome's error sd and in-sample fit. See `?mvbart`.
 
 * Tracking dbarts 1.0-0 retiring `resid.prior` onto the family object: the
   BART component's fixed unit residual variance is now set with `family =
   gaussian(sigma = fixed(1))` instead of the now-tombstoned `resid.prior =
-  fixed(1)`, in both `stan4bart_fit` and `mvbart`; no observable change.
+  fixed(1)`; no observable change.
 
 ## Breaking changes
 
@@ -467,6 +469,9 @@
 * A fit given `seed` now leaves R's generator as it found it, as the help
   said; it used to leave it advanced past the seeds the fit drew.
 
+* `seed = NULL` now runs unseeded, as `seed = NA` does; it stopped with
+  "argument is of length zero".
+
 * A coefficient prior many orders of magnitude wider than the posterior, such
   as `normal(0, 1e8, autoscale = FALSE)`, now fits as a flat prior does;
   chains could stay far from the posterior.
@@ -510,11 +515,6 @@
   and the seed was silently ignored. `rngSeed` is now mapped to `seed` (with
   a once-per-session warning naming the rename); any other unmatched name
   now errors, naming the offending argument, instead of being dropped.
-
-* `mvbart`'s `bart_args` dropped unmatched names in the same silent way, and
-  now refuses them by name too. The rng seed is `mvbart`'s own argument
-  there, since the seeds are derived per chain and per equation, so neither
-  `seed` nor `rngSeed` is accepted in `bart_args`.
 
 * Fixed `bart_args = list(n.cuts = ...)` corrupting the `dbartsControl`
   object when given a non-integer numeric: it was written into the `n.cuts`

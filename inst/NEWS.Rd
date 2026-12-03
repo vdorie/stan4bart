@@ -68,8 +68,10 @@
   }
   \subsection{NEW FEATURES}{
     \itemize{
-      \item \code{mvbart} fits multivariate BART to correlated continuous
-            outcomes with a shared predictor set.
+      \item \code{mvbart} fits BART to correlated continuous outcomes with
+            a shared predictor set, each outcome with its own forest (the
+            suBART of Esser et al.), with \code{extract}, \code{fitted},
+            \code{residuals} and \code{predict} methods.
       \item \code{store = "trees"} keeps the trees rather than the full matrix
             of BART fits, which shrinks large fit objects considerably;
             \code{extract}, \code{fitted} and \code{predict} work either way.

@@ -442,7 +442,9 @@ mean_over_draws <- function(x)
   result <- rowMeans(x)
   if (length(d) > 2L) {
     dim(result) <- d[-length(d)]
-    dimnames(result) <- dn[-length(d)]
+    dn <- dn[-length(d)]
+    if (!any(nzchar(names(dn)))) names(dn) <- NULL
+    dimnames(result) <- dn
   } else {
     names(result) <- dn[[1L]]
   }
@@ -576,9 +578,8 @@ print.mvbartFit <- function(x, ...) {
   cat("  outcomes:  ", paste(x$outcome.names, collapse = ", "), "\n", sep = "")
   cat("  draws:     ", x$n.samples, " x ", x$n.chains, " chain(s), ", x$n.burn,
       " burn-in\n", sep = "")
-  Sbar <- apply(x$Sigma, c(1L, 2L), mean)
   cat("  posterior mean residual covariance Sigma:\n")
-  print(round(Sbar, 4L))
+  print(round(fitted(x, "Sigma"), 4L))
   invisible(x)
 }
 

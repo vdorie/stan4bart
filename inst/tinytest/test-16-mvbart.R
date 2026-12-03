@@ -332,8 +332,11 @@ local({
   expect_equal(fitted(fitKept, sample = "test"), apply(fitKept$test, 1:2, mean))
   expect_equal(fitted(fitKept, "sigma"), c(y1 = mean(sqrt(fitKept$Sigma[1L, 1L, , ])),
                                            y2 = mean(sqrt(fitKept$Sigma[2L, 2L, , ]))))
-  expect_equal(fitted(fitKept, "Sigma"), apply(fitKept$Sigma, 1:2, mean))
-  expect_equal(fitted(fitKept, "cor"), apply(extract(fitKept, "cor"), 1:2, mean))
+  expect_equal(fitted(fitKept, "Sigma"), apply(fitKept$Sigma, 1:2, mean), check.attributes = FALSE)
+  expect_equal(dimnames(fitted(fitKept, "Sigma")), list(c("y1", "y2"), c("y1", "y2")))
+  expect_equal(fitted(fitKept, "cor"), apply(extract(fitKept, "cor"), 1:2, mean),
+               check.attributes = FALSE)
+  expect_equal(dimnames(fitted(fitKept, "cor")), list(c("y1", "y2"), c("y1", "y2")))
   expect_equal(fitted(fitKept, "varcount"), apply(fitKept$varcount, 1:2, mean))
   expect_equal(residuals(fitKept), fitKept$y - fitted(fitKept))
 
