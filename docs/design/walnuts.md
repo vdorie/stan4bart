@@ -175,11 +175,15 @@ collapse is frozen into sampling. The fix:
   estimators restart at iterations 50, 100, 200, ... below half of warmup, so the
   frozen values come from the final window, as Stan's doubling windows do. Adam
   restarts from the current step at its full learning rate, so the step retunes
-  to the new mass instead of creeping toward it. A restart seeds the mass
-  estimate from the gradient at the current position alone (score variance the
-  squared smoothed gradient, draw variance its inverse, draw mean the position),
-  so nothing from before it carries over. Warmups of 100 or fewer iterations
-  never restart.
+  to the new mass instead of creeping toward it. A restart discards the mass
+  estimate's observations and seeds it at inverse mass min(1 / m^2, c), m the
+  smoothed gradient at the current position and c the current estimate, with
+  the draw mean at the position. The ceiling c matters: seeded from the
+  gradient alone, a coordinate whose gradient happened to be near zero got an
+  inverse mass thousands of times its posterior variance, every step was
+  rejected, and the next restart reseeded from the same point, so the chain
+  stayed frozen through sampling (on a coefficient its data barely inform, 8 to
+  10 of 800 chains). Warmups of 100 or fewer iterations never restart.
 
 Stan's acceptance statistic is one-sided and its divergence test an energy rise
 over 1000; nuts-rs's WALNUTS has no energy bound in its early phase. Upstream

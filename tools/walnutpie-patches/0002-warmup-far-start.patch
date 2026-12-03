@@ -26,11 +26,14 @@ builds the same sampler as upstream:
     minimum micro step and step size estimators restart at iterations n, 2n,
     4n, ... below half the warmup; step size adaptation (Adam, which gains a
     restart()) restarts from the current step at its full learning rate. A
-    restarted mass estimator is seeded from the gradient
-    at the current position alone, score variance m^2 and draw variance
-    1 / m^2 with m the smoothed absolute gradient, and its draw mean at the
-    current position, so nothing observed before the restart reaches it; a
-    seed with a non-finite entry keeps the old estimator instead.
+    restarted mass estimator discards its observations and is seeded at
+    inverse mass v = min(1 / m^2, c), with m the smoothed absolute gradient at
+    the current position and c the current estimate: score variance 1 / v,
+    draw variance v and draw mean the current position. Without the ceiling
+    c, a gradient component near zero seeds an inverse mass far above the
+    posterior variance, every step is rejected, and the next restart reseeds
+    from the same point. A non-finite gradient or seed keeps the old
+    estimator instead.
 
 The option names follow nuts-rs where it has one. Upstream discusses the same failure in walnutpie
 issue #113 and clamps the mass estimate in PR #111; this patch is expected to
@@ -63,7 +66,7 @@ index 26b2082..b2b72c7 100644
     * Observe an acceptance probability in (0, 1).
     *
 diff --git a/walnutpie/adaptive_walnuts.hpp b/walnutpie/adaptive_walnuts.hpp
-index 25cb96c..8729aaf 100644
+index 25cb96c..e9460e7 100644
 --- a/walnutpie/adaptive_walnuts.hpp
 +++ b/walnutpie/adaptive_walnuts.hpp
 @@ -1,6 +1,7 @@
@@ -103,7 +106,7 @@ index 25cb96c..8729aaf 100644
    }
  
    /**
-@@ -73,10 +78,61 @@ class MassEstimator {
+@@ -73,10 +78,68 @@ class MassEstimator {
     */
    void observe(const Eigen::VectorXd& theta, const Eigen::VectorXd& grad,
                 std::size_t iteration) {
@@ -127,23 +130,27 @@ index 25cb96c..8729aaf 100644
 +   * @brief Restart the estimator at the specified position and gradient,
 +   * discarding every observation so far.
 +   *
-+   * The restarted estimator is seeded from the gradient at the current
-+   * position alone, so nothing observed before the restart reaches it. With
++   * The restarted estimator is seeded at the current inverse mass estimate
++   * `c`, lowered where the gradient at the current position is steeper. With
 +   * `m = (1 - s) |grad| + s`, `s` the configured additive smoothing, the
-+   * score moments start at mean zero and variance `m^2`, a one-draw estimate
-+   * of the score variance, and the draw moments at mean `theta` and variance
-+   * `1 / m^2`, each with the configured initial count. Centering the draws at
-+   * the current position, not at zero, keeps a posterior mean far from zero
-+   * from inflating the variance of the new window's draws. In the early
-+   * window, `|grad|` is first capped at the configured gradient clip. The
-+   * discount then runs as if `iteration` were the first iteration.
++   * seed's inverse mass is `v = min(1 / m^2, c)`: the score moments start at
++   * mean zero and variance `1 / v`, and the draw moments at mean `theta` and
++   * variance `v`, each with the configured initial count. A seed from the
++   * gradient alone would be far above the posterior variance along a
++   * component whose gradient is near zero; every step along it would be
++   * rejected, the chain would not move, and the next restart would reseed from
++   * the same gradient. Centering the draws at the current position, not at
++   * zero, keeps a posterior mean far from zero from inflating the variance of
++   * the new window's draws. In the early window, `|grad|` is first capped at
++   * the configured gradient clip. The discount then runs as if `iteration`
++   * were the first iteration.
 +   *
 +   * @param[in] theta The current position.
 +   * @param[in] grad The gradient of the log density at `theta`.
 +   * @param[in] iteration The iteration of the first observation after the
 +   * restart.
 +   * @return `true` if the estimator restarted; `false`, leaving it unchanged,
-+   * if the seed has an entry that is not finite.
++   * if the gradient or the seed has an entry that is not finite.
 +   * @pre theta.size() == grad.size(), the dimension of the estimate.
 +   */
 +  bool restart(const Eigen::VectorXd& theta, const Eigen::VectorXd& grad,
@@ -154,8 +161,11 @@ index 25cb96c..8729aaf 100644
 +      magnitude = magnitude.min(warmup_cfg_.early_gradient_clip());
 +    }
 +    const Eigen::VectorXd score_var =
-+        ((1 - smoothing) * magnitude + smoothing).square().matrix();
-+    if (!score_var.allFinite()) {
++        ((1 - smoothing) * magnitude + smoothing)
++            .square()
++            .max(inv_mass_estimate().array().inverse())
++            .matrix();
++    if (!(grad.allFinite() && score_var.allFinite())) {
 +      return false;
 +    }
 +    draw_var_estimator_ = OnlineMoments(warmup_cfg_.mass_init_count(), theta,
@@ -168,7 +178,7 @@ index 25cb96c..8729aaf 100644
    }
  
    /**
-@@ -94,6 +150,19 @@ class MassEstimator {
+@@ -94,6 +157,19 @@ class MassEstimator {
    }
  
   private:
@@ -188,7 +198,7 @@ index 25cb96c..8729aaf 100644
    /** The warmup configuration for adaptive Walnutpie. */
    WarmupConfig warmup_cfg_;
  
-@@ -102,6 +171,9 @@ class MassEstimator {
+@@ -102,6 +178,9 @@ class MassEstimator {
  
    /** The online inverse variance estimator for scores. */
    OnlineMoments score_var_estimator_;
@@ -198,7 +208,7 @@ index 25cb96c..8729aaf 100644
  };
  
  /**
-@@ -127,9 +199,18 @@ class MinMicroStepsAdaptHandler {
+@@ -127,9 +206,18 @@ class MinMicroStepsAdaptHandler {
    MinMicroStepsAdaptHandler(double target_macro_steps,
                              std::size_t min_micro_steps)
        : target_macro_steps_(target_macro_steps),
@@ -220,7 +230,7 @@ index 25cb96c..8729aaf 100644
  
    /**
     * @brief Observe the specified number of macro steps in a Nuts trajectory.
-@@ -173,7 +254,12 @@ namespace walnutpie {
+@@ -173,7 +261,12 @@ namespace walnutpie {
   * The adaptive Walnuts sampler is configured in the constructor, then
   * provides a functor method `operator()()` for returning the next
   * state in warmup. Warmup re-estimates step size and mass matrix
@@ -234,7 +244,7 @@ index 25cb96c..8729aaf 100644
   *
   * @tparam F Type of log density/gradient function.
   * @tparam RNG Type of base random number generator.
-@@ -237,13 +323,16 @@ class AdaptiveWalnuts {
+@@ -237,13 +330,16 @@ class AdaptiveWalnuts {
      Eigen::VectorXd inv_mass = mass_estimator_.inv_mass_estimate();
      Eigen::VectorXd chol_mass = inv_mass.array().inverse().sqrt().matrix();
      std::size_t depth;
@@ -258,7 +268,7 @@ index 25cb96c..8729aaf 100644
      mass_estimator_.observe(theta_, grad_, iteration_);
      min_micro_estimator_.observe(1 << depth);
      handler_.get().on_warmup(theta_, logp_, step_size(), inv_mass);
-@@ -341,6 +430,44 @@ class AdaptiveWalnuts {
+@@ -341,6 +437,44 @@ class AdaptiveWalnuts {
    std::size_t iter() const noexcept { return iteration_; }
  
   private:

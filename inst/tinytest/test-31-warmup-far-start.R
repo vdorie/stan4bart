@@ -45,6 +45,34 @@ if (at_home()) local({
 })
 
 if (at_home()) local({
+  # A coefficient its data barely inform (x4, sd 1e-9) at the default start.
+  # A mass restart seeded from the gradient alone gave a coordinate whose
+  # gradient happened to be near zero an inverse mass thousands of times its
+  # posterior variance, so every later step was rejected and a later restart
+  # reseeded from the same point: with seed 11, the second chain did not move
+  # from iteration 400 on. Every chain moves on most of its kept draws.
+  set.seed(1011)
+  n <- 200L
+  df <- data.frame(x1 = rnorm(n), x2 = rnorm(n), x3 = 0.02 * rnorm(n), xb = runif(n))
+  f <- sin(2 * pi * df$xb)
+  df$y <- f + 2 * df$x1 - 1.5 * df$x2 + 0.5 * df$x3 + rnorm(n, 0, 0.5)
+  df$x4 <- 1e-9 * rnorm(n)
+  fit <- withCallingHandlers(
+    stan4bart(y ~ x1 + x2 + x3 + x4 + bart(xb), df, offset = f, offset_type = "bart",
+              prior = student_t(1, 0, 2.5, autoscale = FALSE), chains = 2L, warmup = 1000L,
+              iter = 1100L, seed = 11L, cores = 1L, verbose = -1L,
+              bart_args = list(n.trees = 75L, n.threads = 1L)),
+    warning = function(w) {
+      if (startsWith(conditionMessage(w), "Some predictor variables are on very different scales"))
+        invokeRestart("muffleWarning")
+    })
+  draws <- as.array(fit, pars = c("fixef", "sigma"))
+  unmoved <- apply(draws, c(2L, 3L), function(v) mean(diff(v) == 0))
+  expect_true(all(unmoved < 0.5),
+              info = sprintf("share of kept draws unmoved: at most %.3g", max(unmoved)))
+})
+
+if (at_home()) local({
   # Precise data at the default start: n 2000, ten coefficients, noise sd
   # 0.02. Warmup 450 restarts the mass estimate at 50, 100 and 200. The frozen
   # inverse mass of each coefficient's coordinate is near that coordinate's

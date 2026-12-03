@@ -95,23 +95,27 @@ class MassEstimator {
    * @brief Restart the estimator at the specified position and gradient,
    * discarding every observation so far.
    *
-   * The restarted estimator is seeded from the gradient at the current
-   * position alone, so nothing observed before the restart reaches it. With
+   * The restarted estimator is seeded at the current inverse mass estimate
+   * `c`, lowered where the gradient at the current position is steeper. With
    * `m = (1 - s) |grad| + s`, `s` the configured additive smoothing, the
-   * score moments start at mean zero and variance `m^2`, a one-draw estimate
-   * of the score variance, and the draw moments at mean `theta` and variance
-   * `1 / m^2`, each with the configured initial count. Centering the draws at
-   * the current position, not at zero, keeps a posterior mean far from zero
-   * from inflating the variance of the new window's draws. In the early
-   * window, `|grad|` is first capped at the configured gradient clip. The
-   * discount then runs as if `iteration` were the first iteration.
+   * seed's inverse mass is `v = min(1 / m^2, c)`: the score moments start at
+   * mean zero and variance `1 / v`, and the draw moments at mean `theta` and
+   * variance `v`, each with the configured initial count. A seed from the
+   * gradient alone would be far above the posterior variance along a
+   * component whose gradient is near zero; every step along it would be
+   * rejected, the chain would not move, and the next restart would reseed from
+   * the same gradient. Centering the draws at the current position, not at
+   * zero, keeps a posterior mean far from zero from inflating the variance of
+   * the new window's draws. In the early window, `|grad|` is first capped at
+   * the configured gradient clip. The discount then runs as if `iteration`
+   * were the first iteration.
    *
    * @param[in] theta The current position.
    * @param[in] grad The gradient of the log density at `theta`.
    * @param[in] iteration The iteration of the first observation after the
    * restart.
    * @return `true` if the estimator restarted; `false`, leaving it unchanged,
-   * if the seed has an entry that is not finite.
+   * if the gradient or the seed has an entry that is not finite.
    * @pre theta.size() == grad.size(), the dimension of the estimate.
    */
   bool restart(const Eigen::VectorXd& theta, const Eigen::VectorXd& grad,
@@ -122,8 +126,11 @@ class MassEstimator {
       magnitude = magnitude.min(warmup_cfg_.early_gradient_clip());
     }
     const Eigen::VectorXd score_var =
-        ((1 - smoothing) * magnitude + smoothing).square().matrix();
-    if (!score_var.allFinite()) {
+        ((1 - smoothing) * magnitude + smoothing)
+            .square()
+            .max(inv_mass_estimate().array().inverse())
+            .matrix();
+    if (!(grad.allFinite() && score_var.allFinite())) {
       return false;
     }
     draw_var_estimator_ = OnlineMoments(warmup_cfg_.mass_init_count(), theta,
