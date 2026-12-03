@@ -136,3 +136,19 @@ in well under a minute.
 
 The result is written up in `docs/mixing-group-sd.md`: the bar is met in none
 of the four designs.
+
+## R/mvbart-prior-study.R - the study of mvbart's covariance prior
+
+Fits four arms to the same simulated data sets, paired by replicate: mvbart's
+prior, the inverse-Wishart it was first built with, an inverse-Wishart giving
+each variance bart()'s prior, and separate bart() fits. The two older priors
+run through a copy of mvbart's loop; `check` shows the copy reproduces
+mvbart() bit for bit under the shipped prior on three seeds and two cells, so
+neither enters the package. 22 cells: Esser et al.'s Friedman #1, their
+cost-effectiveness design on the IHDP covariates, and the project's own probe
+of where the priors part. Never on the shared laptop; see
+docs/plans/stan4bart-mvbart-shape.md, Study.
+
+    Rscript benchmarks/R/mvbart-prior-study.R check
+    Rscript benchmarks/R/mvbart-prior-study.R run all 1 10 <outdir> 4   # pilot
+    Rscript benchmarks/R/mvbart-prior-study.R summarize <outdir>
