@@ -33,7 +33,7 @@ next re-vendoring.
 
 ---
 diff --git a/walnutpie/adaptive_walnuts.hpp b/walnutpie/adaptive_walnuts.hpp
-index 25cb96c..54ab979 100644
+index 25cb96c..55c22ae 100644
 --- a/walnutpie/adaptive_walnuts.hpp
 +++ b/walnutpie/adaptive_walnuts.hpp
 @@ -1,6 +1,7 @@
@@ -144,7 +144,7 @@ index 25cb96c..54ab979 100644
   *
   * @tparam F Type of log density/gradient function.
   * @tparam RNG Type of base random number generator.
-@@ -237,13 +294,14 @@ class AdaptiveWalnuts {
+@@ -237,13 +294,15 @@ class AdaptiveWalnuts {
      Eigen::VectorXd inv_mass = mass_estimator_.inv_mass_estimate();
      Eigen::VectorXd chol_mass = inv_mass.array().inverse().sqrt().matrix();
      std::size_t depth;
@@ -160,13 +160,14 @@ index 25cb96c..54ab979 100644
 +                                                             chol_mass, depth)
 +                 : transition<detail::EnergyBound::TwoSided>(inv_mass,
 +                                                             chol_mass, depth);
-+    if (mass_restart_due() && mass_estimator_.restart(theta_, grad_, iteration_)) {
++    if (mass_restart_due() &&
++        mass_estimator_.restart(theta_, grad_, iteration_)) {
 +      min_micro_estimator_.restart();
 +    }
      mass_estimator_.observe(theta_, grad_, iteration_);
      min_micro_estimator_.observe(1 << depth);
      handler_.get().on_warmup(theta_, logp_, step_size(), inv_mass);
-@@ -341,6 +399,44 @@ class AdaptiveWalnuts {
+@@ -341,6 +400,44 @@ class AdaptiveWalnuts {
    std::size_t iter() const noexcept { return iteration_; }
  
   private:
@@ -333,7 +334,7 @@ index 72d8f0a..05eb40f 100644
   * @brief A type definition for constructing `Direction::Backward` constants.
   */
 diff --git a/walnutpie/walnuts.hpp b/walnutpie/walnuts.hpp
-index 1fdf8cd..6214a05 100644
+index 1fdf8cd..0feb945 100644
 --- a/walnutpie/walnuts.hpp
 +++ b/walnutpie/walnuts.hpp
 @@ -1,5 +1,6 @@
@@ -395,9 +396,9 @@ index 1fdf8cd..6214a05 100644
 +      if constexpr (B == EnergyBound::OneSided) {
 +        return true;
 +      } else {
-+        return reversible(logp_grad, inv_mass, step, num_steps,
-+                          min_micro_steps, max_error, logp_next, theta_next,
-+                          rho_next, grad_next);
++        return reversible(logp_grad, inv_mass, step, num_steps, min_micro_steps,
++                          max_error, logp_next, theta_next, rho_next,
++                          grad_next);
 +      }
      }
    }

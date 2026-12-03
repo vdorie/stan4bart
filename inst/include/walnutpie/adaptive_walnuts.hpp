@@ -299,7 +299,8 @@ class AdaptiveWalnuts {
                                                              chol_mass, depth)
                  : transition<detail::EnergyBound::TwoSided>(inv_mass,
                                                              chol_mass, depth);
-    if (mass_restart_due() && mass_estimator_.restart(theta_, grad_, iteration_)) {
+    if (mass_restart_due() &&
+        mass_estimator_.restart(theta_, grad_, iteration_)) {
       min_micro_estimator_.restart();
     }
     mass_estimator_.observe(theta_, grad_, iteration_);

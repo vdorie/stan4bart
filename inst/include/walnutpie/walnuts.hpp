@@ -357,9 +357,9 @@ static bool macro_step(const F& logp_grad, const Eigen::VectorXd& inv_mass,
       if constexpr (B == EnergyBound::OneSided) {
         return true;
       } else {
-        return reversible(logp_grad, inv_mass, step, num_steps,
-                          min_micro_steps, max_error, logp_next, theta_next,
-                          rho_next, grad_next);
+        return reversible(logp_grad, inv_mass, step, num_steps, min_micro_steps,
+                          max_error, logp_next, theta_next, rho_next,
+                          grad_next);
       }
     }
   }
