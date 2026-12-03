@@ -123,22 +123,30 @@ mvbart <-
                                           verbose = FALSE))
   ctrlFormals <- names(formals(dbarts::dbartsControl))
   check_bart_args_named(bart_args)
-  ## a bart_args name that matches no control formal used to be dropped in
-  ## silence, so a typo or a renamed dbarts argument looked like it had been
-  ## honored; name it instead. The rng seed is mvbart's own argument, because
-  ## the seeds have to be derived per chain and per equation, so neither
-  ## spelling of it is accepted here.
-  if (any(c("seed", "rngSeed") %in% names(bart_args)))
-    stop("bart_args cannot set the rng seed; use mvbart's own 'seed' argument")
-  if ("n.trees" %in% names(bart_args))
-    stop("bart_args cannot set 'n.trees'; use mvbart's own 'n.trees' argument")
+  ## A name mvbart sets itself is refused by name, pointing to where it is set,
+  ## rather than overridden in silence; the seeds are derived per chain and
+  ## per equation, so neither spelling of the rng seed is taken. A name that
+  ## matches no control formal is refused too, so a typo or a renamed dbarts
+  ## argument does not look honored.
+  ownArgs <- c(n.samples = "use mvbart's own 'n.samples' argument",
+               n.burn = "use mvbart's own 'n.burn' argument",
+               n.chains = "use mvbart's own 'n.chains' argument",
+               n.trees = "use mvbart's own 'n.trees' argument",
+               verbose = "use mvbart's own 'verbose' argument",
+               seed = "use mvbart's own 'seed' argument",
+               rngSeed = "use mvbart's own 'seed' argument",
+               n.threads = "mvbart runs each outcome's sampler on one thread",
+               updateState = "mvbart keeps each sampler's state itself")
+  owned <- intersect(names(bart_args), names(ownArgs))
+  if (length(owned) > 0L)
+    stop("bart_args cannot set '", owned[1L], "'; ", ownArgs[[owned[1L]]], call. = FALSE)
   unknown <- setdiff(names(bart_args), c(ctrlFormals, "k"))
   if (length(unknown) > 0L)
     stop("bart_args has unrecognized name", if (length(unknown) > 1L) "s" else "", ": ",
-         paste0("'", unknown, "'", collapse = ", "), rng_removed_hint(unknown))
+         paste0("'", unknown, "'", collapse = ", "), rng_removed_hint(unknown), call. = FALSE)
   ## the cut settings are the data's, so they go to dbarts() and not the control
   cutArgs <- c("n.cuts", "useQuantiles")
-  for (nm in intersect(names(bart_args), setdiff(ctrlFormals, c(names(ctrlCall), cutArgs))))
+  for (nm in intersect(names(bart_args), setdiff(ctrlFormals, cutArgs)))
     ctrlCall[[nm]] <- bart_args[[nm]]
   control <- eval(ctrlCall)
   ## Trees, when kept, are kept from the first sampling sweep (bart()'s

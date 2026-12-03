@@ -540,7 +540,7 @@ if (at_home()) {
 }
 
 # an unrecognized bart_args name is refused by name rather than dropped, and
-# the rng seed belongs to mvbart's own argument
+# so is one mvbart sets itself, naming where it is set
 expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ],
                     n.samples = 2L, n.burn = 1L, n.chains = 1L, n.trees = 3L,
                     seed = 5L, bart_args = list(notAnArgument = 1)),
@@ -548,7 +548,15 @@ expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ],
 expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ],
                     n.samples = 2L, n.burn = 1L, n.chains = 1L, n.trees = 3L,
                     seed = 5L, bart_args = list(seed = 5L)),
-             "cannot set the rng seed")
+             "bart_args cannot set 'seed'; use mvbart's own 'seed' argument", fixed = TRUE)
+for (nm in c("n.samples", "n.burn", "n.chains", "verbose", "n.threads", "updateState"))
+  expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ],
+                      n.samples = 2L, n.burn = 1L, n.chains = 1L, n.trees = 3L,
+                      seed = 5L, bart_args = setNames(list(TRUE), nm)),
+               paste0("bart_args cannot set '", nm, "'; ",
+                      if (nm %in% c("n.threads", "updateState")) "mvbart " else
+                        paste0("use mvbart's own '", nm, "' argument")),
+               fixed = TRUE, info = nm)
 
 # an entry without a name gives no argument and is refused, not dropped
 for (ba in list(list(5), list(n.cuts = 20L, 5)))

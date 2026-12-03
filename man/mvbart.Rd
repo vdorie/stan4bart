@@ -85,13 +85,16 @@ mvbart(formula,
   \code{verbose} sweeps.}
   \item{bart_args}{an optional named list of further arguments for each
   outcome's BART sampler. Recognized \code{\link[dbarts]{dbartsControl}}
-  arguments not set by \code{mvbart} are applied to the shared control;
+  arguments are applied to the shared control;
   \code{keepTrees = TRUE} keeps every kept draw's trees, which
   \code{predict} and \code{extract(type = "trees")} need. \code{n.cuts} and
   \code{useQuantiles} are passed to each outcome's
   \code{\link[dbarts]{dbarts}} call, and the leaf-prior scale \code{k} is also
-  honored. Any other name is an error rather than being dropped; the seed is
-  set with \code{mvbart}'s own \code{seed} argument, not here.}
+  honored. Any other name is an error rather than being dropped, as is a name
+  \code{mvbart} sets itself: \code{n.samples}, \code{n.burn},
+  \code{n.chains}, \code{n.trees}, \code{verbose} and the seed are its own
+  arguments, and each sampler runs on one thread with its state kept by
+  \code{mvbart}, so \code{n.threads} and \code{updateState} are refused too.}
 }
 \details{
   \subsection{The prior on the error covariance}{
