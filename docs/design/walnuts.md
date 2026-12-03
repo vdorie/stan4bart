@@ -145,6 +145,46 @@ correctly against the one-transition-per-sweep cadence the Gibbs loop drives
 into the functor's held `offset_`/`y_` vectors (the bairrtt
 `logp_grad.theta = ...` pattern) - no functor reconstruction between sweeps.
 
+**Warmup from a far start.** Two warmup options, carried in the vendored headers
+as tools/walnutpie-patches/0002-warmup-far-start.patch and set in the
+`WalnutsSampler` constructor, let a chain started far from the posterior reach
+it. Started with the residual scale far below its posterior (init_r draws its log
+uniformly), the log density's gradient on that coordinate is about the residual
+sum of squares over the squared scale, around 1e9 at init_r 8. Upstream's warmup
+rejects a macro step when the joint density changes by more than the maximum
+error (0.5) in either direction, so every step down that slope, which gains
+density, is rejected at every halving, the chain never moves, and Adam shrinks the
+step at its capped rate. The mass estimate discounts the past only slowly (an
+observation's final weight grows with its iteration), so the start's squared
+gradient keeps a share large enough to collapse the inverse mass, and the
+collapse is frozen into sampling. The fix:
+
+- `early_window`: the first 30% of warmup (nutpie's early phase) holds macro
+  steps to a one-sided bound: a step is rejected only if the joint density is not
+  finite or falls by more than the maximum error, Adam sees a gain as full
+  acceptance, and reversibility is not checked. The bound is a template
+  parameter of `transition_w`, so the frozen `WalnutsSampler` runs upstream's
+  two-sided code unchanged; the chain it runs is WALNUTS at fixed tuning, valid
+  whatever values warmup chose.
+- `mass_matrix_switch_freq`: the mass and minimum micro step estimators restart
+  at iterations 50, 100, 200, ... below half of warmup, so the frozen values come
+  from the final window, as Stan's doubling windows do. A restart seeds the mass
+  estimate from the gradient at the current position alone (score variance the
+  squared smoothed gradient, draw variance its inverse, draw mean the position),
+  so nothing from before it carries over. Warmups of 100 or fewer iterations
+  never restart.
+
+Stan's acceptance statistic is one-sided and its divergence test an energy rise
+over 1000; nuts-rs's WALNUTS has no energy bound in its early phase. Upstream
+walnutpie discusses the same failure (issue #113) and clamps the mass estimate
+(PR #111); the patch is named after nuts-rs's options so that an upstream
+landing reduces it to builder calls. Fits with `warmup = 0` and dbarts's draws
+do not move. Not fixed: on the same data a chain climbs the log residual scale
+by only about 0.05 to 0.1 per warmup iteration, so starts from init_r 30 up
+mostly end warmup short of the posterior, as do a few from 15; at init_r 224
+some chains stop at the freeze with an inverse mass outside (0, inf). Stan recovers
+at 100.
+
 **The non-finite throw-contract lesson** (parametric_model.hpp:558-564): WALNUTS
 assumes Stan's `log_prob` contract that a non-finite result is signaled by a
 THROW, not by silently returning `inf`/`nan`. At extreme leapfrog positions,
