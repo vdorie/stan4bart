@@ -226,7 +226,22 @@ local({
   expect_equal(dim(f$train)[1L], 79L)
   expect_inherits(f$na.action, "exclude")
   expect_equal(as.vector(f$na.action), 10L)
-  expect_equal(dim(fitRows(d80, na.action = na.exclude)$train)[1L], 74L)
+  # fitted and residuals come back on the 80 rows given, the excluded row NA
+  # in both columns, under the default as under na.exclude
+  for (f in list(f, fitRows(d80, na.action = na.exclude))) {
+    dropped <- as.vector(f$na.action)
+    expect_equal(dim(f$train)[1L], 80L - length(dropped))
+    for (x in list(fitted(f), fitted(f, "ppd"), residuals(f))) {
+      expect_equal(dim(x), c(80L, 2L))
+      expect_true(all(is.na(x[dropped, ])))
+      expect_false(anyNA(x[-dropped, ]))
+    }
+    expect_equal(unname(residuals(f)[-dropped, ]),
+                 unname(as.matrix(d80[-dropped, c("y1", "y2")]) - fitted(f)[-dropped, ]))
+  }
+  f <- fitRows(d80, na.action = na.omit)
+  expect_equal(dim(fitted(f)), c(74L, 2L))
+  expect_equal(dim(residuals(f)), c(74L, 2L))
 
   te <- d80[c(1L, 20L, 30L, 40L), c("x1", "x2")]
   f <- fitRows(d80, test = te)
@@ -270,6 +285,115 @@ local({
     counts <- vapply(1:12, function(s) tabulate(splits$var[splits$sample == s], 3L), integer(3L))
     expect_equal(unname(fitKept$varcount[, k, , chain]), counts)
   }
+
+  # predict: at the training rows it is each sampling draw's stored fit, at the
+  # test rows the fit's test draws, and the same after a reload; without kept
+  # trees it refuses, naming bart_args, and without new data it is extract
+  expect_equal(predict(fitKept, x), extract(fitKept), tolerance = 1e-10)
+  expect_equal(predict(fitKept, x, combine_chains = FALSE), fitKept$train, tolerance = 1e-10)
+  expect_equal(predict(fitKept, df[te, ]), extract(fitKept, sample = "test"), tolerance = 1e-10)
+  expect_equal(predict(reloaded, df[te, ]), extract(fitKept, sample = "test"), tolerance = 1e-10)
+  expect_error(predict(fitNot, x), "bart_args = list(keepTrees = TRUE)", fixed = TRUE)
+  expect_error(extract(fitNot, "trees"), "bart_args = list(keepTrees = TRUE)", fixed = TRUE)
+  expect_identical(predict(fitNot), extract(fitNot))
+
+  # shapes: observations x outcomes x draws, chains stacked or kept last
+  draws <- "iterations:chains"
+  for (type in c("ev", "ppd")) {
+    expect_equal(dim(extract(fitKept, type)), c(120L, 2L, 24L))
+    expect_equal(names(dimnames(extract(fitKept, type))), c("observation", "outcome", draws))
+    expect_equal(dimnames(extract(fitKept, type))$outcome, c("y1", "y2"))
+    expect_equal(dim(extract(fitKept, type, "test")), c(30L, 2L, 24L))
+    expect_equal(dim(extract(fitKept, type, combine_chains = FALSE)), c(120L, 2L, 12L, 2L))
+    expect_equal(dim(predict(fitKept, df[te, ], type)), c(30L, 2L, 24L))
+  }
+  expect_error(extract(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L,
+                              n.burn = 1L, n.chains = 1L, n.trees = 3L, seed = 5L), sample = "test"),
+               "no test rows")
+  expect_equal(dim(extract(fitKept, "sigma")), c(2L, 24L))
+  expect_equal(dimnames(extract(fitKept, "sigma"))$outcome, c("y1", "y2"))
+  expect_equal(dim(extract(fitKept, "sigma", combine_chains = FALSE)), c(2L, 12L, 2L))
+  expect_equal(extract(fitKept, "sigma")[2L, ], sqrt(as.vector(fitKept$Sigma[2L, 2L, , ])))
+  for (type in c("Sigma", "cor")) {
+    expect_equal(dim(extract(fitKept, type)), c(2L, 2L, 24L))
+    expect_equal(dim(extract(fitKept, type, combine_chains = FALSE)), c(2L, 2L, 12L, 2L))
+  }
+  expect_equal(extract(fitKept, "cor")[1L, 2L, ],
+               as.vector(fitKept$Sigma[1L, 2L, , ] /
+                         sqrt(fitKept$Sigma[1L, 1L, , ] * fitKept$Sigma[2L, 2L, , ])))
+  expect_equal(extract(fitKept, "cor")[2L, 2L, ], rep(1, 24L))
+  expect_equal(dim(extract(fitKept, "varcount")), c(3L, 2L, 24L))
+  expect_equal(dimnames(extract(fitKept, "varcount"))[1:2],
+               list(predictor = c("x1", "x2", "x3"), outcome = c("y1", "y2")))
+
+  # fitted is the mean of the matching extract, averaged last
+  expect_equal(fitted(fitKept), apply(extract(fitKept), 1:2, mean))
+  expect_equal(dimnames(fitted(fitKept))$outcome, c("y1", "y2"))
+  expect_equal(fitted(fitKept, sample = "test"), apply(fitKept$test, 1:2, mean))
+  expect_equal(fitted(fitKept, "sigma"), c(y1 = mean(sqrt(fitKept$Sigma[1L, 1L, , ])),
+                                           y2 = mean(sqrt(fitKept$Sigma[2L, 2L, , ]))))
+  expect_equal(fitted(fitKept, "Sigma"), apply(fitKept$Sigma, 1:2, mean))
+  expect_equal(fitted(fitKept, "cor"), apply(extract(fitKept, "cor"), 1:2, mean))
+  expect_equal(fitted(fitKept, "varcount"), apply(fitKept$varcount, 1:2, mean))
+  expect_equal(residuals(fitKept), fitKept$y - fitted(fitKept))
+
+  # the mean correlation is the mean of each draw's, not that of the mean Sigma
+  planted <- fitKept
+  planted$Sigma <- array(c(1, 0.9, 0.9, 1, 100, 0, 0, 1), c(2L, 2L, 2L, 1L),
+                         dimnames = dimnames(fitKept$Sigma[, , 1:2, 1L, drop = FALSE]))
+  expect_equal(fitted(planted, "cor")[1L, 2L], 0.45)
+  expect_true(abs(fitted(planted, "cor")[1L, 2L] - cov2cor(fitted(planted, "Sigma"))[1L, 2L]) > 0.3)
+
+  # trees: outcome and chain columns first, the chain always present
+  trees <- extract(fitKept, "trees")
+  expect_equal(names(trees)[1:3], c("outcome", "chain", "sample"))
+  expect_equal(levels(trees$outcome), c("y1", "y2"))
+  expect_equal(nrow(trees), sum(vapply(fitKept$samplers, function(s) nrow(s$getTrees()), 0L)))
+  expect_equal(unique(extract(fitKept, "trees", chainNums = 2L)$chain), 2L)
+  expect_equal(unique(extract(fitKept, "trees", sampleNums = 3L)$sample), 3L)
+  one <- mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 3L, n.burn = 1L,
+                n.chains = 1L, n.trees = 3L, seed = 5L, bart_args = list(keepTrees = TRUE))
+  expect_equal(names(extract(one, "trees"))[1:2], c("outcome", "chain"))
+  expect_equal(unique(extract(one, "trees")$chain), 1L)
+})
+
+# ppd: one joint N_q(0, Sigma) draw per posterior draw and row; over 4000 rows
+# of one planted draw at correlation 0.7 each sample covariance entry lies
+# within 4 standard errors, sigma_j sigma_k sqrt((1 + rho_jk^2) / 4000), of
+# that draw's
+local({
+  S <- matrix(c(1, 1.4, 1.4, 4), 2L)
+  planted <- structure(list(train = array(0.0, c(4000L, 2L, 1L, 1L)),
+                            Sigma = array(S, c(2L, 2L, 1L, 1L))),
+                       class = "mvbartFit")
+  set.seed(17L)
+  e <- extract(planted, "ppd")[, , 1L]
+  C <- crossprod(e) / 4000
+  R <- cov2cor(S)
+  se <- sqrt(outer(diag(S), diag(S)) * (1 + R^2) / 4000)
+  expect_true(all(abs(C - S) < 4 * se), info = paste(round(C, 3), collapse = " "))
+})
+
+# rows on predict: a new row missing a value in a column that had missing values
+# in training is predicted; one missing in a column that had none is refused,
+# naming the column; under na.action = na.omit that row is dropped
+local({
+  set.seed(5L)
+  d <- data.frame(x1 = rnorm(60L), x2 = rnorm(60L))
+  d$y1 <- d$x1 + rnorm(60L)
+  d$y2 <- d$x2 + rnorm(60L)
+  d$x1[1:4] <- NA
+  f <- mvbart(cbind(y1, y2) ~ x1 + x2, d, n.samples = 4L, n.burn = 2L, n.chains = 1L,
+              n.trees = 5L, seed = 1L, bart_args = list(keepTrees = TRUE))
+  new <- data.frame(x1 = c(NA, 0.5, 1), x2 = c(0, 0.2, -1))
+  expect_true(all(is.finite(predict(f, new))))
+  expect_equal(dim(predict(f, new)), c(3L, 2L, 4L))
+  new$x2[2L] <- NA
+  expect_error(predict(f, new), "'x2'")
+  # na.omit drops every row missing a value, the one taken above too
+  kept <- predict(f, new, na.action = na.omit)
+  expect_equal(dim(kept), c(1L, 2L, 4L))
+  expect_equal(kept[1L, , ], predict(f, new[3L, ])[1L, , ])
 })
 
 # directional sanity: strongly positively correlated data -> positive rho

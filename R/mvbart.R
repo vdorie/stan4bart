@@ -408,6 +408,169 @@ mvbart_frame_new <- function(terms, xlevels, newdata, na.action)
   model.frame(delete.response(terms), as.data.frame(newdata), na.action = na.action,
               xlev = xlevels)
 
+## ---- methods ----------------------------------------------------------------
+## Draws are observations x outcomes x draws, as stan4bart's methods put
+## observations first and draws last and as an mlm's fitted values are
+## observations x outcomes; combine_chains stacks the chains' draws, chain 1's
+## first, as combine_chains_f does.
+
+no_kept_trees <- function(what)
+  stop(what, " requires mvbart to be called with 'bart_args = list(keepTrees = TRUE)'",
+       call. = FALSE)
+
+check_combine_chains <- function(combine_chains)
+  if (length(combine_chains) != 1L || !is.logical(combine_chains) || is.na(combine_chains))
+    stop("'combine_chains' must be TRUE or FALSE", call. = FALSE)
+
+## Each draw's forest fits plus one joint N_q(0, Sigma) draw per row, Sigma the
+## same draw's: this model's posterior predictive distribution.
+mvbart_add_noise <- function(ev, Sigma)
+{
+  d <- dim(ev)
+  for (chain in seq_len(d[4L])) for (s in seq_len(d[3L]))
+    ev[, , s, chain] <- ev[, , s, chain] +
+      matrix(stats::rnorm(d[1L] * d[2L]), d[1L], d[2L]) %*% chol(Sigma[, , s, chain])
+  ev
+}
+
+## The posterior mean over the last dimension, the combined draws.
+mean_over_draws <- function(x)
+{
+  d <- dim(x)
+  dn <- dimnames(x)
+  dim(x) <- c(prod(d[-length(d)]), d[length(d)])
+  result <- rowMeans(x)
+  if (length(d) > 2L) {
+    dim(result) <- d[-length(d)]
+    dimnames(result) <- dn[-length(d)]
+  } else {
+    names(result) <- dn[[1L]]
+  }
+  result
+}
+
+## The trees of every kept sampler, one data frame: the outcome and the chain,
+## always present as in dbarts, then each sampler's getTrees() columns.
+## 'chainNums', 'treeNums' and 'sampleNums' select as getTrees() does.
+mvbart_trees <- function(object, chainNums = NULL, treeNums = NULL, sampleNums = NULL)
+{
+  if (is.null(object$samplers)) no_kept_trees("extracting trees")
+  n.chains <- ncol(object$samplers)
+  if (is.null(chainNums)) chainNums <- seq_len(n.chains)
+  chainNums <- as.integer(chainNums)
+  if (anyNA(chainNums) || any(chainNums < 1L | chainNums > n.chains))
+    stop("'chainNums' must be in [1, ", n.chains, "]", call. = FALSE)
+  treeArgs <- list(current = FALSE)
+  if (!is.null(treeNums)) treeArgs$treeNums <- as.integer(treeNums)
+  if (!is.null(sampleNums)) treeArgs$sampleNums <- as.integer(sampleNums)
+  outcomes <- factor(object$outcome.names, levels = object$outcome.names)
+  trees <- list()
+  for (k in seq_along(outcomes)) for (chain in chainNums) {
+    t <- do.call(object$samplers[[k, chain]]$getTrees, treeArgs)
+    trees[[length(trees) + 1L]] <- cbind(outcome = rep(outcomes[k], nrow(t)),
+                                         chain = rep(chain, nrow(t)), t)
+  }
+  trees <- do.call(rbind, trees)
+  row.names(trees) <- NULL
+  trees
+}
+
+extract.mvbartFit <-
+  function(object,
+           type = c("ev", "ppd", "sigma", "Sigma", "cor", "varcount", "trees"),
+           sample = c("train", "test"),
+           combine_chains = TRUE,
+           ...)
+{
+  type <- match_type(type, eval(formals(extract.mvbartFit)$type))
+  if (type == "trees") {
+    dots <- list(...)
+    selected <- if (is.null(names(dots))) logical(length(dots))
+                else names(dots) %in% c("chainNums", "treeNums", "sampleNums")
+    warn_unused_arguments(dots[!selected], names(formals(extract.mvbartFit)))
+    return(do.call(mvbart_trees, c(list(object), dots[selected])))
+  }
+  warn_unused_arguments(list(...), names(formals(extract.mvbartFit)))
+  sample <- match.arg(sample)
+  check_combine_chains(combine_chains)
+
+  Sigma <- object$Sigma
+  result <- switch(type,
+    ev =, ppd = {
+      ev <- if (sample == "train") object$train else object$test
+      if (is.null(ev)) stop("this fit has no test rows; give 'test' to mvbart or call predict()",
+                            call. = FALSE)
+      if (type == "ppd") mvbart_add_noise(ev, Sigma) else ev
+    },
+    sigma = {
+      d <- dim(Sigma)
+      sigma <- array(0.0, d[-1L], dimnames = c(list(outcome = dimnames(Sigma)[[1L]]),
+                                                dimnames(Sigma)[3L:4L]))
+      for (k in seq_len(d[1L])) sigma[k, , ] <- sqrt(Sigma[k, k, , ])
+      sigma
+    },
+    Sigma = Sigma,
+    cor = array(apply(Sigma, c(3L, 4L), stats::cov2cor), dim(Sigma), dimnames(Sigma)),
+    varcount = object$varcount)
+  if (combine_chains) combine_chains_f(result) else result
+}
+
+## The posterior mean of the matching extract, averaged last, so "cor" is the
+## mean of each draw's correlation matrix. "ev" and "ppd" on the training rows
+## come back on the rows of the data given, a row the na.action excluded
+## holding NA.
+fitted.mvbartFit <-
+  function(object,
+           type = c("ev", "ppd", "sigma", "Sigma", "cor", "varcount"),
+           sample = c("train", "test"),
+           ...)
+{
+  warn_unused_arguments(list(...), names(formals(fitted.mvbartFit)))
+  type <- match_type(type, eval(formals(fitted.mvbartFit)$type))
+  sample <- match.arg(sample)
+  result <- mean_over_draws(extract(object, type, sample, combine_chains = TRUE))
+  if (type %in% c("ev", "ppd") && sample == "train")
+    result <- stats::naresid(object$na.action, result)
+  result
+}
+
+## The response less the posterior mean of each outcome's forest, on the rows
+## fitted() reports.
+residuals.mvbartFit <- function(object, ...)
+{
+  warn_unused_arguments(list(...), names(formals(residuals.mvbartFit)))
+  stats::naresid(object$na.action,
+                 object$y - mean_over_draws(extract(object, "ev", combine_chains = TRUE)))
+}
+
+## New rows are framed as the training rows were and predicted by every kept
+## sampler; a missing value is taken where training had missing values in its
+## column and refused, naming the column, where it had none, unless 'na.action'
+## drops the row.
+predict.mvbartFit <-
+  function(object, newdata,
+           type = c("ev", "ppd"),
+           combine_chains = TRUE,
+           na.action = dbarts::na.keepPredictors,
+           ...)
+{
+  warn_unused_arguments(list(...), names(formals(predict.mvbartFit)))
+  type <- match_type(type, eval(formals(predict.mvbartFit)$type))
+  check_combine_chains(combine_chains)
+  if (missing(newdata) || is.null(newdata))
+    return(extract(object, type = type, combine_chains = combine_chains))
+  if (is.null(object$samplers)) no_kept_trees("predicting at new data")
+
+  X <- mvbart_frame_new(object$terms, object$xlevels, newdata, na.action)
+  d <- dim(object$train)
+  ev <- array(0.0, c(nrow(X), d[2L:4L]), dimnames = c(list(observation = NULL),
+                                                        dimnames(object$train)[2L:4L]))
+  for (chain in seq_len(d[4L])) for (k in seq_len(d[2L]))
+    ev[, k, , chain] <- object$samplers[[k, chain]]$predict(X, offset.test = rep(0.0, nrow(X)))
+  if (type == "ppd") ev <- mvbart_add_noise(ev, object$Sigma)
+  if (combine_chains) combine_chains_f(ev) else ev
+}
+
 print.mvbartFit <- function(x, ...) {
   cat("mvbart fit (multivariate BART by composition)\n")
   cat("  outcomes:  ", paste(x$outcome.names, collapse = ", "), "\n", sep = "")
