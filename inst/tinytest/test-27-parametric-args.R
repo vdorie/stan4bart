@@ -206,7 +206,8 @@ local({
     "'adapt_term_buffer', 'adapt_window', 'stepsize', 'stepsize_jitter', 'max_treedepth', ",
     "which are ignored"))
   expect_error(fit_call(stan_args = 3), "must be a named list")
-  expect_error(fit_call(stan_args = list(1)), "must be a named list")
+  expect_error(fit_call(stan_args = list(1)),
+               "every element of 'stan_args' must be named", fixed = TRUE)
 })
 
 # the dead names keep their warning; prior_intercept keeps its own

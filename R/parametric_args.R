@@ -61,9 +61,10 @@ resolve_parametric_args <- function(exprs, values) {
   if (given("stan_args")) {
     legacy <- read("stan_args")
     if (!is.null(legacy)) {
-      if (!is.list(legacy) || (length(legacy) > 0L && (is.null(names(legacy)) || any(!nzchar(names(legacy))))))
+      if (!is.list(legacy))
         stop("'stan_args' must be a named list; its entries are now arguments of stan4bart()",
              call. = FALSE)
+      check_bart_args_named(legacy, "stan_args")
       names_legacy <- names(legacy)
       if (anyDuplicated(names_legacy))
         stop("stan_args names '", names_legacy[anyDuplicated(names_legacy)], "' twice", call. = FALSE)

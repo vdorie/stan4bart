@@ -1,6 +1,6 @@
-# stan4bart honors dbarts's probit active-row mask: 0/1 weights on a binary
-# response name rows in and out of the likelihood rather than a precision, so
-# they must reach the BART sampler's active-row mask instead of being dropped.
+# stan4bart honors a binary response's 0/1 weights: they name rows in and out
+# of the likelihood rather than a precision, so they must reach the BART
+# sampler's data, where dbarts reads them, instead of being dropped.
 
 source(system.file("common", "friedmanData.R", package = "stan4bart"), local = TRUE)
 

@@ -39,12 +39,12 @@ resolve_n_cuts <- function(n.cuts, n.cols)
   rep_len(as.integer(n.cuts), n.cols)
 }
 
-# an entry of bart_args without a name gives no argument, and would be dropped
+# an entry of bart_args or stan_args without a name gives no argument, and would be dropped
 # by the name checks that follow, as though it had been honored
-check_bart_args_named <- function(bart_args) {
+check_bart_args_named <- function(bart_args, arg = "bart_args") {
   if (length(bart_args) > 0L &&
       (is.null(names(bart_args)) || !all(nzchar(names(bart_args)))))
-    stop("every element of 'bart_args' must be named for the argument it gives", call. = FALSE)
+    stop("every element of '", arg, "' must be named for the argument it gives", call. = FALSE)
   invisible(NULL)
 }
 

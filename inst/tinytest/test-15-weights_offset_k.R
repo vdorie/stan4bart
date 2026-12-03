@@ -88,10 +88,14 @@ local({
   df.test <- cbind(df, wt = 3 - wt.fit)
   df.test$wt[c(2L, 5L)] <- NA
   expect_error(fit_with_test(quote(wt), df.test),
-               "'weights' cannot be NA in 'test' (rows 2, 5); fill or drop them", fixed = TRUE)
+               "the weights of the test rows 2, 5 are missing; fill them or drop those rows from 'test'", fixed = TRUE)
   df.test$wt[5L] <- 1
   expect_error(fit_with_test(quote(wt), df.test),
-               "'weights' cannot be NA in 'test' (row 2); fill or drop them", fixed = TRUE)
+               "the weights of the test rows 2 are missing; fill them or drop those rows from 'test'", fixed = TRUE)
+  df.test$wt[c(2L, 5L, 7L, 9L, 11L, 13L, 15L)] <- NA
+  expect_error(fit_with_test(quote(wt), df.test),
+               "the weights of the test rows 2, 5, 7, 9, 11 and 2 more are missing", fixed = TRUE)
+  df.test$wt[c(5L, 7L, 9L, 11L, 13L, 15L)] <- 1
   df.test$X1[2L] <- NA
   res <- fit_with_test(quote(wt), df.test)
   expect_equal(res$caught, character())
