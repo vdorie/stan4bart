@@ -48,7 +48,7 @@ mvbart <-
   function(formula,
            data = NULL,
            subset,
-           na.action = getOption("na.action", "na.omit"),
+           na.action = dbarts::na.keepPredictors,
            test = NULL,
            n.samples = 1000L,
            n.burn = 1000L,
@@ -73,6 +73,11 @@ mvbart <-
   mfCall <- match.call(expand.dots = FALSE)
   keep <- match(c("formula", "data", "subset", "na.action"), names(mfCall), 0L)
   mfCall <- mfCall[c(1L, keep)]
+  ## match.call() leaves out a defaulted na.action, which model.frame would
+  ## then take from getOption("na.action"). The default keeps a row missing a
+  ## predictor, as bart() does, and drops one missing any outcome, recorded
+  ## as "exclude".
+  mfCall$na.action <- na.action
   mfCall$drop.unused.levels <- TRUE
   mfCall[[1L]] <- quote(stats::model.frame)
   mf <- eval(mfCall, parent.frame())
@@ -93,16 +98,15 @@ mvbart <-
   Xdf <- mf[-attr(mt, "response")]
   if (ncol(Xdf) == 0L) stop("model has no predictors")
 
+  factorCols <- vapply(Xdf, is.factor, logical(1L))
+  xlevels <- if (any(factorCols)) lapply(Xdf[factorCols], levels)
+
   ## ---- test predictors ---------------------------------------------------
   hasTest <- !is.null(test)
   Xtest <- NULL
   nTest <- 0L
   if (hasTest) {
-    factorCols <- vapply(Xdf, is.factor, logical(1L))
-    xlev <- lapply(Xdf[factorCols], levels)
-    Xtest <- model.frame(delete.response(mt), as.data.frame(test),
-                         na.action = na.action,
-                         xlev = if (length(xlev)) xlev else NULL)
+    Xtest <- mvbart_frame_new(mt, xlevels, test, na.action)
     nTest <- nrow(Xtest)
   }
 
@@ -283,7 +287,8 @@ mvbart <-
             "warmup-only response rescale.", call. = FALSE)
 
   result <- list(Sigma = Sigma, train = train, test = test, mMax = mMax,
-                 y = Y, outcome.names = outcome.names,
+                 y = Y, outcome.names = outcome.names, na.action = attr(mf, "na.action"),
+                 xlevels = xlevels,
                  n.samples = n.samples, n.burn = n.burn, n.chains = n.chains,
                  prior = prior,
                  mixing = mvbart_mixing(Sigma, train, Y, outcome.names),
@@ -357,6 +362,14 @@ mvbart_draw_covariance <- function(E, a, prior)
                          rate = prior$df * base::diag(precision) + 1 / prior$A^2)
   list(Sigma = solve(precision), a = a)
 }
+
+## New or test rows framed as the fit's training rows: its terms with the
+## response deleted, its factor levels, and 'na.action' applied to the
+## predictors. A missing value is left for each sampler to take or refuse
+## under dbarts's rule (taken in a column that had missing values in training).
+mvbart_frame_new <- function(terms, xlevels, newdata, na.action)
+  model.frame(delete.response(terms), as.data.frame(newdata), na.action = na.action,
+              xlev = xlevels)
 
 print.mvbartFit <- function(x, ...) {
   cat("mvbart fit (multivariate BART by composition)\n")

@@ -200,6 +200,43 @@ expect_false(identical(fitSeed()$Sigma, fit.d$Sigma))
 for (bad in list(NA, NA_integer_, "a", c(1, 2), 1.5, Inf))
   expect_error(fitSeed(seed = bad), "'seed' must be NULL or one integer", fixed = TRUE)
 
+# rows: a row missing a predictor is kept, as bart() keeps it, and one missing
+# an outcome is dropped and recorded as "exclude"; na.omit drops both. A test
+# row missing a value is predicted in a column that had missing values in
+# training and refused, naming the column, in one that had none, unless the
+# na.action drops it
+local({
+  set.seed(4L)
+  d80 <- data.frame(x1 = rnorm(80L), x2 = rnorm(80L))
+  d80$y1 <- d80$x1 + rnorm(80L)
+  d80$y2 <- d80$x2 + 0.5 * d80$y1 + rnorm(80L)
+  d80$x1[1:5] <- NA
+  fitRows <- function(data, ...)
+    mvbart(cbind(y1, y2) ~ x1 + x2, data, n.samples = 3L, n.burn = 2L, n.chains = 1L,
+           n.trees = 5L, seed = 1L, ...)
+  f <- fitRows(d80)
+  expect_equal(dim(f$train)[1L], 80L)
+  expect_null(f$na.action)
+  f <- fitRows(d80, na.action = na.omit)
+  expect_equal(dim(f$train)[1L], 75L)
+  expect_inherits(f$na.action, "omit")
+
+  d80$y2[10L] <- NA
+  f <- fitRows(d80)
+  expect_equal(dim(f$train)[1L], 79L)
+  expect_inherits(f$na.action, "exclude")
+  expect_equal(as.vector(f$na.action), 10L)
+  expect_equal(dim(fitRows(d80, na.action = na.exclude)$train)[1L], 74L)
+
+  te <- d80[c(1L, 20L, 30L, 40L), c("x1", "x2")]
+  f <- fitRows(d80, test = te)
+  expect_equal(dim(f$test)[1L], 4L)
+  expect_true(all(is.finite(f$test)))
+  te$x2[3L] <- NA
+  expect_error(fitRows(d80, test = te), "'x2'")
+  expect_equal(dim(fitRows(d80, test = te, na.action = na.omit)$test)[1L], 2L)
+})
+
 # directional sanity: strongly positively correlated data -> positive rho
 S <- fit$Sigma
 rho.draws <- S[1L, 2L, , ] / sqrt(S[1L, 1L, , ] * S[2L, 2L, , ])
