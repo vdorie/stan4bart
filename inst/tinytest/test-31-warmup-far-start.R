@@ -1,0 +1,64 @@
+# Warmup recovers from a start far from the posterior. A chain whose residual
+# scale starts far below its posterior faces a gradient on the log scale of
+# about the residual sum of squares over the squared scale; held to the
+# two-sided energy bound it rejected every step and froze where it started,
+# and the mass estimate kept the start's squared gradient, freezing an inverse
+# mass far below the posterior variance into sampling. The first 30% of warmup
+# now takes a one-sided bound, and the mass estimate restarts at 50, 100, 200,
+# ... below half of warmup.
+
+if (at_home()) local({
+  # the data of test-28: the posterior sd of each coefficient is about its
+  # least-squares standard error
+  set.seed(31)
+  n <- 200L
+  df <- data.frame(x1 = rnorm(n), x2 = rnorm(n), xb = runif(n))
+  df$y <- 1 + 2 * df$x1 - 1.5 * df$x2 + rnorm(n, 0, 0.5)
+  ols <- lm(y ~ x1 + x2, df)
+  b <- coef(ols)[c("x1", "x2")]
+  se <- sqrt(diag(vcov(ols)))[c("x1", "x2")]
+
+  # every chain's mean within four standard errors of least squares and its sd
+  # within half to twice the standard error. Seed 1 started a chain so far down
+  # the scale that without the one-sided bound it does not move; seed 4 started
+  # one that, with the mass estimate never restarted, samples with a sd under
+  # a third of the standard error.
+  for (seed in c(1L, 4L)) {
+    fit <- stan4bart(y ~ x1 + x2 + bart(xb), df, init_r = 8, seed = seed,
+                     cores = 1L, verbose = -1L,
+                     bart_args = list(n.trees = 20L, n.threads = 1L))
+    fixef <- extract(fit, "fixef", combine_chains = FALSE)[names(b), , , drop = FALSE]
+    z <- abs(apply(fixef, c(1L, 3L), mean) - b) / se
+    sd_ratio <- apply(fixef, c(1L, 3L), sd) / se
+    expect_true(all(z < 4), info = sprintf("init_r 8, seed %d: max |chain mean - lm| / se = %.3g", seed, max(z)))
+    expect_true(all(sd_ratio > 0.5 & sd_ratio < 2),
+                info = sprintf("init_r 8, seed %d: chain sd / se in %.3g to %.3g", seed,
+                               min(sd_ratio), max(sd_ratio)))
+  }
+})
+
+if (at_home()) local({
+  # Precise data at the default start: n 2000, ten coefficients, noise sd
+  # 0.02. Warmup 450 restarts the mass estimate at 50, 100 and 200. The frozen
+  # inverse mass of each coefficient's coordinate is near that coordinate's
+  # posterior variance. An estimate that keeps the start freezes it at tens to
+  # hundreds of times that variance.
+  set.seed(7)
+  n <- 2000L
+  K <- 10L
+  x <- matrix(rnorm(n * K), n, K, dimnames = list(NULL, paste0("x", seq_len(K))))
+  df <- data.frame(x, xb = runif(n))
+  df$y <- c(x %*% rep(c(1, -1), length.out = K) + sin(2 * pi * df$xb) + rnorm(n, 0, 0.02))
+  fit <- stan4bart(as.formula(paste("y ~", paste(colnames(x), collapse = " + "), "+ bart(xb)")), df,
+                   chains = 2L, warmup = 450L, iter = 900L, seed = 3L, cores = 1L, verbose = -1L,
+                   bart_args = list(n.trees = 20L, n.threads = 1L))
+  # The sampler measures a coefficient in units of its default prior's scale,
+  # 2.5 sd(y) / sd(x), and its coordinates lead the parameter vector.
+  coord_scale <- 2.5 * sd(df$y) / apply(x, 2L, sd)
+  fixef <- extract(fit, "fixef", combine_chains = FALSE)[colnames(x), , , drop = FALSE]
+  posterior_var <- apply(fixef, 1L, function(draws) var(c(draws))) / coord_scale^2
+  ratio <- fit$adaptation$inv_mass[seq_len(K), , drop = FALSE] / posterior_var
+  expect_true(median(ratio) > 0.5 && median(ratio) < 2,
+              info = sprintf("frozen inverse mass / posterior variance: median %.3g, range %.3g to %.3g",
+                             median(ratio), min(ratio), max(ratio)))
+})
