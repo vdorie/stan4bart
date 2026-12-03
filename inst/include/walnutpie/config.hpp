@@ -574,6 +574,14 @@ class WarmupConfig {
   }
 
   /**
+   * @brief Return the bound on the magnitude of each gradient component the
+   * mass matrix estimator observes in the early window.
+   *
+   * @return The bound; zero for none.
+   */
+  double early_gradient_clip() const { return early_gradient_clip_; }
+
+  /**
    * @brief Return the target number of macro steps.
    *
    * @return The target number of macro steps.
@@ -649,6 +657,7 @@ class WarmupConfig {
   double mass_additive_smoothing_ = 1e-5;
   std::size_t early_window_ = 0;
   std::size_t mass_matrix_switch_freq_ = 0;
+  double early_gradient_clip_ = 0.0;
   double max_macro_steps_target_ = 15.0;
   double step_accept_rate_target_ = 0.8;
   double step_learning_rate_ = 0.05;
@@ -766,7 +775,9 @@ class WarmupConfigBuilder {
    * estimators restart at iterations `n`, `2 n`, `4 n`, ... below half the
    * maximum number of warmup iterations, each discarding its observations so
    * that the estimate at the end of warmup reflects only the final window and
-   * not the draws far from the posterior early in warmup.
+   * not the draws far from the posterior early in warmup. Step size
+   * adaptation restarts with them, from the current step size, so that it
+   * retunes to the new mass matrix at its full learning rate.
    *
    * @param[in] v The first restart iteration; zero, the default, for no
    * restarts.
@@ -774,6 +785,26 @@ class WarmupConfigBuilder {
    */
   WarmupConfigBuilder& mass_matrix_switch_freq(std::size_t v) {
     cfg_.mass_matrix_switch_freq_ = v;
+    return *this;
+  }
+
+  /**
+   * @brief Set the bound on the magnitude of each gradient component the mass
+   * matrix estimator observes in the early window.
+   *
+   * In the early window, including the initial mass matrix, the estimator
+   * sees each gradient component clipped to `[-v, v]`, so that a start where
+   * the log density is very steep does not collapse the inverse mass matrix
+   * along that direction. Gradients outside the early window and the
+   * gradients that drive the trajectories are never clipped.
+   *
+   * @param[in] v The bound; zero, the default, for none.
+   * @return This builder for chaining.
+   * @throw std::invalid_argument If the bound is not finite and >= 0.
+   */
+  WarmupConfigBuilder& early_gradient_clip(double v) {
+    detail::validate_finite_nonnegative(v, "early_gradient_clip");
+    cfg_.early_gradient_clip_ = v;
     return *this;
   }
 
@@ -929,6 +960,7 @@ inline std::ostream& operator<<(std::ostream& out, const WarmupConfig& cfg) {
       << "  early_window             = " << cfg.early_window() << "\n"
       << "  mass_matrix_switch_freq  = " << cfg.mass_matrix_switch_freq()
       << "\n"
+      << "  early_gradient_clip      = " << cfg.early_gradient_clip() << "\n"
       << "  max_macro_steps_target   = " << cfg.max_macro_steps_target() << "\n"
       << "  step_accept_rate_target  = " << cfg.step_accept_rate_target()
       << "\n"

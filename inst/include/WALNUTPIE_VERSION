@@ -28,7 +28,8 @@ two local edits, and only these:
      package's own accuracy tests. The method costs one evaluation and
      touches nothing else. It is an upstream ask.
 
-  2. Added two warmup options, WarmupConfigBuilder::early_window and
+  2. Added three warmup options, WarmupConfigBuilder::early_window,
+     WarmupConfigBuilder::early_gradient_clip and
      WarmupConfigBuilder::mass_matrix_switch_freq, carried as
      tools/walnutpie-patches/0002-warmup-far-start.patch. From a start
      where the residual scale is far below its posterior the gradient is
@@ -37,9 +38,11 @@ two local edits, and only these:
      squared gradient and collapses. The first option holds the early
      warmup iterations to a one-sided bound (a gain in joint density is
      accepted, a non-finite one is not, and reversibility is not checked);
-     the second restarts the mass and minimum micro step estimators in
-     doubling windows, each restart seeded from the gradient at the
-     current position alone. Both default to
+     the second clips the gradients the mass estimator observes in that
+     window; the third restarts the mass, minimum micro step and step size
+     estimators in doubling windows, each mass restart seeded from the
+     gradient at the current position alone (Adam gains a restart()).
+     All default to
      off, which builds upstream's sampler; src/walnuts_sampler.cpp turns
      them on. Sampling always uses the two-sided bound. Upstream is on the
      same failure (walnutpie issue #113, and PR #111 for the mass

@@ -9,7 +9,7 @@ whose discount gives the start a small but fixed share of the final estimate,
 keeps the start's squared gradient, so the inverse mass collapses and is frozen
 into sampling.
 
-This adds two warmup options, both off by default, so a default configuration
+This adds three warmup options, all off by default, so a default configuration
 builds the same sampler as upstream:
 
   - WarmupConfigBuilder::early_window(n): for the first n warmup iterations a
@@ -18,22 +18,52 @@ builds the same sampler as upstream:
     acceptance, and reversibility is not checked. The bound is a template
     parameter (EnergyBound) of transition_w and the functions below it, so
     WalnutsSampler instantiates the two-sided code with no runtime branch.
-  - WarmupConfigBuilder::mass_matrix_switch_freq(n): the mass matrix and
-    minimum micro step estimators restart at iterations n, 2n, 4n, ... below
-    half the warmup. A restarted mass estimator is seeded from the gradient
+  - WarmupConfigBuilder::early_gradient_clip(c): in the early window, the
+    initial mass is capped at c and every gradient the mass matrix estimator
+    observes is clipped to [-c, c], so a steep start does not collapse the
+    inverse mass; the trajectories always use the true gradient.
+  - WarmupConfigBuilder::mass_matrix_switch_freq(n): the mass matrix,
+    minimum micro step and step size estimators restart at iterations n, 2n,
+    4n, ... below half the warmup; step size adaptation (Adam, which gains a
+    restart()) restarts from the current step at its full learning rate. A
+    restarted mass estimator is seeded from the gradient
     at the current position alone, score variance m^2 and draw variance
     1 / m^2 with m the smoothed absolute gradient, and its draw mean at the
     current position, so nothing observed before the restart reaches it; a
     seed with a non-finite entry keeps the old estimator instead.
 
-The names follow nuts-rs. Upstream discusses the same failure in walnutpie
+The option names follow nuts-rs where it has one. Upstream discusses the same failure in walnutpie
 issue #113 and clamps the mass estimate in PR #111; this patch is expected to
 conflict with either and to be re-derived, or replaced by builder calls, at the
 next re-vendoring.
 
 ---
+diff --git a/walnutpie/adam.hpp b/walnutpie/adam.hpp
+index 26b2082..b2b72c7 100644
+--- a/walnutpie/adam.hpp
++++ b/walnutpie/adam.hpp
+@@ -61,6 +61,19 @@ class Adam {
+         stabilization_(stabilization),
+         learn_rate_decay_(learn_rate_decay) {}
+ 
++  /**
++   * Restart the optimizer at the current step size, discarding the moment
++   * estimates and restarting the learning rate schedule, so that the step
++   * size adapts at the full learning rate again.
++   */
++  void restart() noexcept {
++    m_ = 0;
++    v_ = 0;
++    t_ = 0;
++    gradient_decay_pow_ = 1;
++    sq_gradient_decay_pow_ = 1;
++  }
++
+   /**
+    * Observe an acceptance probability in (0, 1).
+    *
 diff --git a/walnutpie/adaptive_walnuts.hpp b/walnutpie/adaptive_walnuts.hpp
-index 25cb96c..55c22ae 100644
+index 25cb96c..8729aaf 100644
 --- a/walnutpie/adaptive_walnuts.hpp
 +++ b/walnutpie/adaptive_walnuts.hpp
 @@ -1,6 +1,7 @@
@@ -44,7 +74,36 @@ index 25cb96c..55c22ae 100644
  #include <cmath>
  #include <cstddef>
  #include <functional>
-@@ -73,12 +74,52 @@ class MassEstimator {
+@@ -39,7 +40,9 @@ class MassEstimator {
+    * is the iteration number for the observation.
+    *
+    * The initial estimate is additively smoothed by multiplying by one
+-   * minus the additive smoothing and adding the additive smoothing.
++   * minus the additive smoothing and adding the additive smoothing. In an
++   * early window with a configured gradient clip, the initial mass is capped
++   * at the clip and every gradient observed in the window is clipped to it.
+    *
+    * The final estimate for the inverse mass matrix is given by the
+    * geometric mean of the variance of the scores (the inverse
+@@ -54,11 +57,13 @@ class MassEstimator {
+   MassEstimator(const WarmupConfig& warmup_cfg, const InitChainConfig& init_cfg)
+       : warmup_cfg_(warmup_cfg) {
+     Eigen::VectorXd zero = Eigen::VectorXd::Zero(init_cfg.position().size());
++    const Eigen::VectorXd mass =
++        clips(0) ? init_cfg.mass().cwiseMin(warmup_cfg.early_gradient_clip())
++                 : init_cfg.mass();
+     score_var_estimator_ =
+-        OnlineMoments(warmup_cfg.mass_init_count(), zero, init_cfg.mass());
+-    draw_var_estimator_ =
+-        OnlineMoments(warmup_cfg.mass_init_count(), zero,
+-                      init_cfg.mass().array().inverse().matrix());
++        OnlineMoments(warmup_cfg.mass_init_count(), zero, mass);
++    draw_var_estimator_ = OnlineMoments(warmup_cfg.mass_init_count(), zero,
++                                        mass.array().inverse().matrix());
+   }
+ 
+   /**
+@@ -73,10 +78,61 @@ class MassEstimator {
     */
    void observe(const Eigen::VectorXd& theta, const Eigen::VectorXd& grad,
                 std::size_t iteration) {
@@ -54,9 +113,16 @@ index 25cb96c..55c22ae 100644
 +        1.0 - 1.0 / (warmup_cfg_.mass_init_count() +
 +                     static_cast<double>(iteration - start_iteration_));
      draw_var_estimator_.discount_observe(discount_factor, theta);
-     score_var_estimator_.discount_observe(discount_factor, grad);
-   }
- 
+-    score_var_estimator_.discount_observe(discount_factor, grad);
++    if (clips(iteration)) {
++      const double clip = warmup_cfg_.early_gradient_clip();
++      score_var_estimator_.discount_observe(
++          discount_factor, grad.cwiseMax(-clip).cwiseMin(clip));
++    } else {
++      score_var_estimator_.discount_observe(discount_factor, grad);
++    }
++  }
++
 +  /**
 +   * @brief Restart the estimator at the specified position and gradient,
 +   * discarding every observation so far.
@@ -68,8 +134,9 @@ index 25cb96c..55c22ae 100644
 +   * of the score variance, and the draw moments at mean `theta` and variance
 +   * `1 / m^2`, each with the configured initial count. Centering the draws at
 +   * the current position, not at zero, keeps a posterior mean far from zero
-+   * from inflating the variance of the new window's draws. The discount then
-+   * runs as if `iteration` were the first iteration.
++   * from inflating the variance of the new window's draws. In the early
++   * window, `|grad|` is first capped at the configured gradient clip. The
++   * discount then runs as if `iteration` were the first iteration.
 +   *
 +   * @param[in] theta The current position.
 +   * @param[in] grad The gradient of the log density at `theta`.
@@ -82,8 +149,12 @@ index 25cb96c..55c22ae 100644
 +  bool restart(const Eigen::VectorXd& theta, const Eigen::VectorXd& grad,
 +               std::size_t iteration) {
 +    const double smoothing = warmup_cfg_.mass_additive_smoothing();
++    Eigen::ArrayXd magnitude = grad.array().abs();
++    if (clips(iteration)) {
++      magnitude = magnitude.min(warmup_cfg_.early_gradient_clip());
++    }
 +    const Eigen::VectorXd score_var =
-+        ((1 - smoothing) * grad.array().abs() + smoothing).square().matrix();
++        ((1 - smoothing) * magnitude + smoothing).square().matrix();
 +    if (!score_var.allFinite()) {
 +      return false;
 +    }
@@ -94,12 +165,30 @@ index 25cb96c..55c22ae 100644
 +                      Eigen::VectorXd::Zero(theta.size()), score_var);
 +    start_iteration_ = iteration;
 +    return true;
+   }
+ 
+   /**
+@@ -94,6 +150,19 @@ class MassEstimator {
+   }
+ 
+  private:
++  /**
++   * @brief Return `true` if the gradients observed at the specified iteration
++   * are clipped: a gradient clip is configured and the iteration is in the
++   * early window.
++   *
++   * @param[in] iteration The iteration of the observation.
++   * @return `true` if the observation's gradient is clipped.
++   */
++  bool clips(std::size_t iteration) const noexcept {
++    return warmup_cfg_.early_gradient_clip() > 0 &&
++           iteration < warmup_cfg_.early_window();
 +  }
 +
-   /**
-    * @brief Return an estimate of the inverse mass matrix. The result
-    * is the geometric average of the variance of the draws and the
-@@ -102,6 +143,9 @@ class MassEstimator {
+   /** The warmup configuration for adaptive Walnutpie. */
+   WarmupConfig warmup_cfg_;
+ 
+@@ -102,6 +171,9 @@ class MassEstimator {
  
    /** The online inverse variance estimator for scores. */
    OnlineMoments score_var_estimator_;
@@ -109,7 +198,7 @@ index 25cb96c..55c22ae 100644
  };
  
  /**
-@@ -127,9 +171,18 @@ class MinMicroStepsAdaptHandler {
+@@ -127,9 +199,18 @@ class MinMicroStepsAdaptHandler {
    MinMicroStepsAdaptHandler(double target_macro_steps,
                              std::size_t min_micro_steps)
        : target_macro_steps_(target_macro_steps),
@@ -131,20 +220,21 @@ index 25cb96c..55c22ae 100644
  
    /**
     * @brief Observe the specified number of macro steps in a Nuts trajectory.
-@@ -173,7 +226,11 @@ namespace walnutpie {
+@@ -173,7 +254,12 @@ namespace walnutpie {
   * The adaptive Walnuts sampler is configured in the constructor, then
   * provides a functor method `operator()()` for returning the next
   * state in warmup. Warmup re-estimates step size and mass matrix
 - * each iteration, exponentially discounting the past.
 + * each iteration, exponentially discounting the past. The warmup
 + * configuration can hold the first iterations to a one-sided energy bound
-+ * (`WarmupConfigBuilder::early_window()`) and restart the mass matrix
-+ * estimate in doubling windows
++ * (`WarmupConfigBuilder::early_window()`), clip the gradients the mass matrix
++ * estimator observes there (`WarmupConfigBuilder::early_gradient_clip()`),
++ * and restart the mass matrix and step size estimates in doubling windows
 + * (`WarmupConfigBuilder::mass_matrix_switch_freq()`).
   *
   * @tparam F Type of log density/gradient function.
   * @tparam RNG Type of base random number generator.
-@@ -237,13 +294,15 @@ class AdaptiveWalnuts {
+@@ -237,13 +323,16 @@ class AdaptiveWalnuts {
      Eigen::VectorXd inv_mass = mass_estimator_.inv_mass_estimate();
      Eigen::VectorXd chol_mass = inv_mass.array().inverse().sqrt().matrix();
      std::size_t depth;
@@ -163,11 +253,12 @@ index 25cb96c..55c22ae 100644
 +    if (mass_restart_due() &&
 +        mass_estimator_.restart(theta_, grad_, iteration_)) {
 +      min_micro_estimator_.restart();
++      adam_.restart();
 +    }
      mass_estimator_.observe(theta_, grad_, iteration_);
      min_micro_estimator_.observe(1 << depth);
      handler_.get().on_warmup(theta_, logp_, step_size(), inv_mass);
-@@ -341,6 +400,44 @@ class AdaptiveWalnuts {
+@@ -341,6 +430,44 @@ class AdaptiveWalnuts {
    std::size_t iter() const noexcept { return iteration_; }
  
   private:
@@ -213,10 +304,10 @@ index 25cb96c..55c22ae 100644
    std::reference_wrapper<const WarmupConfig> warmup_cfg_;
  
 diff --git a/walnutpie/config.hpp b/walnutpie/config.hpp
-index 3d7f51c..e3440ca 100644
+index 3d7f51c..6d56e0f 100644
 --- a/walnutpie/config.hpp
 +++ b/walnutpie/config.hpp
-@@ -555,6 +555,24 @@ class WarmupConfig {
+@@ -555,6 +555,32 @@ class WarmupConfig {
     */
    double mass_additive_smoothing() const { return mass_additive_smoothing_; }
  
@@ -238,19 +329,28 @@ index 3d7f51c..e3440ca 100644
 +    return mass_matrix_switch_freq_;
 +  }
 +
++  /**
++   * @brief Return the bound on the magnitude of each gradient component the
++   * mass matrix estimator observes in the early window.
++   *
++   * @return The bound; zero for none.
++   */
++  double early_gradient_clip() const { return early_gradient_clip_; }
++
    /**
     * @brief Return the target number of macro steps.
     *
-@@ -629,6 +647,8 @@ class WarmupConfig {
+@@ -629,6 +655,9 @@ class WarmupConfig {
    double mass_converge_tol_ = 1.0;
    double mass_init_count_ = 4.0;
    double mass_additive_smoothing_ = 1e-5;
 +  std::size_t early_window_ = 0;
 +  std::size_t mass_matrix_switch_freq_ = 0;
++  double early_gradient_clip_ = 0.0;
    double max_macro_steps_target_ = 15.0;
    double step_accept_rate_target_ = 0.8;
    double step_learning_rate_ = 0.05;
-@@ -717,6 +737,46 @@ class WarmupConfigBuilder {
+@@ -717,6 +746,68 @@ class WarmupConfigBuilder {
      return *this;
    }
  
@@ -283,7 +383,9 @@ index 3d7f51c..e3440ca 100644
 +   * estimators restart at iterations `n`, `2 n`, `4 n`, ... below half the
 +   * maximum number of warmup iterations, each discarding its observations so
 +   * that the estimate at the end of warmup reflects only the final window and
-+   * not the draws far from the posterior early in warmup.
++   * not the draws far from the posterior early in warmup. Step size
++   * adaptation restarts with them, from the current step size, so that it
++   * retunes to the new mass matrix at its full learning rate.
 +   *
 +   * @param[in] v The first restart iteration; zero, the default, for no
 +   * restarts.
@@ -294,16 +396,37 @@ index 3d7f51c..e3440ca 100644
 +    return *this;
 +  }
 +
++  /**
++   * @brief Set the bound on the magnitude of each gradient component the mass
++   * matrix estimator observes in the early window.
++   *
++   * In the early window, including the initial mass matrix, the estimator
++   * sees each gradient component clipped to `[-v, v]`, so that a start where
++   * the log density is very steep does not collapse the inverse mass matrix
++   * along that direction. Gradients outside the early window and the
++   * gradients that drive the trajectories are never clipped.
++   *
++   * @param[in] v The bound; zero, the default, for none.
++   * @return This builder for chaining.
++   * @throw std::invalid_argument If the bound is not finite and >= 0.
++   */
++  WarmupConfigBuilder& early_gradient_clip(double v) {
++    detail::validate_finite_nonnegative(v, "early_gradient_clip");
++    cfg_.early_gradient_clip_ = v;
++    return *this;
++  }
++
    /**
     * @brief Set the target number of macro steps.
     *
-@@ -866,6 +926,9 @@ inline std::ostream& operator<<(std::ostream& out, const WarmupConfig& cfg) {
+@@ -866,6 +957,10 @@ inline std::ostream& operator<<(std::ostream& out, const WarmupConfig& cfg) {
        << "  mass_init_count          = " << cfg.mass_init_count() << "\n"
        << "  mass_additive_smoothing  = " << cfg.mass_additive_smoothing()
        << "\n"
 +      << "  early_window             = " << cfg.early_window() << "\n"
 +      << "  mass_matrix_switch_freq  = " << cfg.mass_matrix_switch_freq()
 +      << "\n"
++      << "  early_gradient_clip      = " << cfg.early_gradient_clip() << "\n"
        << "  max_macro_steps_target   = " << cfg.max_macro_steps_target() << "\n"
        << "  step_accept_rate_target  = " << cfg.step_accept_rate_target()
        << "\n"
@@ -333,6 +456,33 @@ index 72d8f0a..05eb40f 100644
  /**
   * @brief A type definition for constructing `Direction::Backward` constants.
   */
+diff --git a/walnutpie/validate.hpp b/walnutpie/validate.hpp
+index 5e2efcf..c86dc5f 100644
+--- a/walnutpie/validate.hpp
++++ b/walnutpie/validate.hpp
+@@ -91,6 +91,22 @@ inline void validate_finite_gt1(T x, const std::string& var) {
+   throw std::invalid_argument(var + " must be finite and > 1");
+ }
+ 
++/**
++ * @brief Throw an exception if the value is not finite and >= 0.
++ *
++ * @tparam T The type of value.
++ * @param[in] x The value.
++ * @param[in] var The name of the value.
++ * @throw std::invalid_argument If the value is not finite and >= 0.
++ */
++template <std::floating_point T>
++inline void validate_finite_nonnegative(T x, const std::string& var) {
++  if (std::isfinite(x) && x >= 0) {
++    return;
++  }
++  throw std::invalid_argument(var + " must be finite and >= 0");
++}
++
+ /**
+  * @brief Throw an exception if the value is not finite and > 0.
+  *
 diff --git a/walnutpie/walnuts.hpp b/walnutpie/walnuts.hpp
 index 1fdf8cd..0feb945 100644
 --- a/walnutpie/walnuts.hpp

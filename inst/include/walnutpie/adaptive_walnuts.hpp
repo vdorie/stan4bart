@@ -40,7 +40,9 @@ class MassEstimator {
    * is the iteration number for the observation.
    *
    * The initial estimate is additively smoothed by multiplying by one
-   * minus the additive smoothing and adding the additive smoothing.
+   * minus the additive smoothing and adding the additive smoothing. In an
+   * early window with a configured gradient clip, the initial mass is capped
+   * at the clip and every gradient observed in the window is clipped to it.
    *
    * The final estimate for the inverse mass matrix is given by the
    * geometric mean of the variance of the scores (the inverse
@@ -55,11 +57,13 @@ class MassEstimator {
   MassEstimator(const WarmupConfig& warmup_cfg, const InitChainConfig& init_cfg)
       : warmup_cfg_(warmup_cfg) {
     Eigen::VectorXd zero = Eigen::VectorXd::Zero(init_cfg.position().size());
+    const Eigen::VectorXd mass =
+        clips(0) ? init_cfg.mass().cwiseMin(warmup_cfg.early_gradient_clip())
+                 : init_cfg.mass();
     score_var_estimator_ =
-        OnlineMoments(warmup_cfg.mass_init_count(), zero, init_cfg.mass());
-    draw_var_estimator_ =
-        OnlineMoments(warmup_cfg.mass_init_count(), zero,
-                      init_cfg.mass().array().inverse().matrix());
+        OnlineMoments(warmup_cfg.mass_init_count(), zero, mass);
+    draw_var_estimator_ = OnlineMoments(warmup_cfg.mass_init_count(), zero,
+                                        mass.array().inverse().matrix());
   }
 
   /**
@@ -78,7 +82,13 @@ class MassEstimator {
         1.0 - 1.0 / (warmup_cfg_.mass_init_count() +
                      static_cast<double>(iteration - start_iteration_));
     draw_var_estimator_.discount_observe(discount_factor, theta);
-    score_var_estimator_.discount_observe(discount_factor, grad);
+    if (clips(iteration)) {
+      const double clip = warmup_cfg_.early_gradient_clip();
+      score_var_estimator_.discount_observe(
+          discount_factor, grad.cwiseMax(-clip).cwiseMin(clip));
+    } else {
+      score_var_estimator_.discount_observe(discount_factor, grad);
+    }
   }
 
   /**
@@ -92,8 +102,9 @@ class MassEstimator {
    * of the score variance, and the draw moments at mean `theta` and variance
    * `1 / m^2`, each with the configured initial count. Centering the draws at
    * the current position, not at zero, keeps a posterior mean far from zero
-   * from inflating the variance of the new window's draws. The discount then
-   * runs as if `iteration` were the first iteration.
+   * from inflating the variance of the new window's draws. In the early
+   * window, `|grad|` is first capped at the configured gradient clip. The
+   * discount then runs as if `iteration` were the first iteration.
    *
    * @param[in] theta The current position.
    * @param[in] grad The gradient of the log density at `theta`.
@@ -106,8 +117,12 @@ class MassEstimator {
   bool restart(const Eigen::VectorXd& theta, const Eigen::VectorXd& grad,
                std::size_t iteration) {
     const double smoothing = warmup_cfg_.mass_additive_smoothing();
+    Eigen::ArrayXd magnitude = grad.array().abs();
+    if (clips(iteration)) {
+      magnitude = magnitude.min(warmup_cfg_.early_gradient_clip());
+    }
     const Eigen::VectorXd score_var =
-        ((1 - smoothing) * grad.array().abs() + smoothing).square().matrix();
+        ((1 - smoothing) * magnitude + smoothing).square().matrix();
     if (!score_var.allFinite()) {
       return false;
     }
@@ -135,6 +150,19 @@ class MassEstimator {
   }
 
  private:
+  /**
+   * @brief Return `true` if the gradients observed at the specified iteration
+   * are clipped: a gradient clip is configured and the iteration is in the
+   * early window.
+   *
+   * @param[in] iteration The iteration of the observation.
+   * @return `true` if the observation's gradient is clipped.
+   */
+  bool clips(std::size_t iteration) const noexcept {
+    return warmup_cfg_.early_gradient_clip() > 0 &&
+           iteration < warmup_cfg_.early_window();
+  }
+
   /** The warmup configuration for adaptive Walnutpie. */
   WarmupConfig warmup_cfg_;
 
@@ -228,8 +256,9 @@ namespace walnutpie {
  * state in warmup. Warmup re-estimates step size and mass matrix
  * each iteration, exponentially discounting the past. The warmup
  * configuration can hold the first iterations to a one-sided energy bound
- * (`WarmupConfigBuilder::early_window()`) and restart the mass matrix
- * estimate in doubling windows
+ * (`WarmupConfigBuilder::early_window()`), clip the gradients the mass matrix
+ * estimator observes there (`WarmupConfigBuilder::early_gradient_clip()`),
+ * and restart the mass matrix and step size estimates in doubling windows
  * (`WarmupConfigBuilder::mass_matrix_switch_freq()`).
  *
  * @tparam F Type of log density/gradient function.
@@ -302,6 +331,7 @@ class AdaptiveWalnuts {
     if (mass_restart_due() &&
         mass_estimator_.restart(theta_, grad_, iteration_)) {
       min_micro_estimator_.restart();
+      adam_.restart();
     }
     mass_estimator_.observe(theta_, grad_, iteration_);
     min_micro_estimator_.observe(1 << depth);

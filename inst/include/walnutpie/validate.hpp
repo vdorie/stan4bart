@@ -92,6 +92,22 @@ inline void validate_finite_gt1(T x, const std::string& var) {
 }
 
 /**
+ * @brief Throw an exception if the value is not finite and >= 0.
+ *
+ * @tparam T The type of value.
+ * @param[in] x The value.
+ * @param[in] var The name of the value.
+ * @throw std::invalid_argument If the value is not finite and >= 0.
+ */
+template <std::floating_point T>
+inline void validate_finite_nonnegative(T x, const std::string& var) {
+  if (std::isfinite(x) && x >= 0) {
+    return;
+  }
+  throw std::invalid_argument(var + " must be finite and >= 0");
+}
+
+/**
  * @brief Throw an exception if the value is not finite and > 0.
  *
  * @tparam T The type of value.

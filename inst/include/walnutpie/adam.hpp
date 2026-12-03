@@ -62,6 +62,19 @@ class Adam {
         learn_rate_decay_(learn_rate_decay) {}
 
   /**
+   * Restart the optimizer at the current step size, discarding the moment
+   * estimates and restarting the learning rate schedule, so that the step
+   * size adapts at the full learning rate again.
+   */
+  void restart() noexcept {
+    m_ = 0;
+    v_ = 0;
+    t_ = 0;
+    gradient_decay_pow_ = 1;
+    sq_gradient_decay_pow_ = 1;
+  }
+
+  /**
    * Observe an acceptance probability in (0, 1).
    *
    * @param[in] alpha The acceptance probability.
