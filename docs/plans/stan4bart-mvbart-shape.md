@@ -3,8 +3,8 @@
 Status: plan, revised 2026-12-03 after a blind critique (dbarts scratch/s4b-mvbart/critique.md). Ruled: dbarts
 dec-B863 (ship once the shape is settled), dec-B865 (Huang-Wand prior, nu 2, scales at sigest with quantile
 0.9, with a study), dec-B866 (the name stays mvbart; the help names suBART; a later shared-tree model would be an
-argument), dec-B867 (rows with a missing predictor kept). Design note: docs/design/mvbart.md. The study's design
-goes to the maintainer before any of it runs ([Study](#study)); nothing else waits on him.
+argument), dec-B867 (rows with a missing predictor kept), dec-B869 (the study at 200 replicates per cell). Design note:
+docs/design/mvbart.md.
 
 agent: one opus implementer in this worktree (branch mvbart-shape), library under dbarts
 scratch/libs/s4b-mvbart-*; one opus reviewer who runs the mutants under [Verification](#verification). The study
@@ -177,7 +177,7 @@ bitwise fixed-seed check stands for stan4bart().
 
 The ruling (dec-B865) took the prior with a study; the maintainer designs studies with the agents before any
 effort is spent (memory docs-vd-reads), so this design goes to him first, as the message draft in dbarts
-scratch/s4b-mvbart/study-design-message.md. Nothing below runs until he approves or changes it. The report form
+scratch/s4b-mvbart/study-design-message.md; he took it at 200 replicates per cell (dec-B869). The report form
 is dec-B559's: at most 5 pages, rendered PDF, two referees on a neutral brief, contents taken from the published
 studies it follows. The report reaches him whatever it shows; a recommendation in it is a recommendation, never
 an automatic flip.
@@ -214,16 +214,17 @@ Readings, each arm against nominal with its Monte Carlo standard error, and no b
   percent intervals (their Tables 5 to 7);
 - split R-hat of each sd and correlation, read as a mixing check.
 
-Size: 500 replicates per cell, from Morris, White and Crowther (2019, section 5.3, equation 1; read): a
-coverage near 95 percent then has a Monte Carlo standard error of 1.0 point, and near 50 percent 2.2 points, the
+Size: 200 replicates per cell (dec-B869). By Morris, White and Crowther (2019, section 5.3, equation 1; read), a
+coverage near 95 percent then has a Monte Carlo standard error of 1.5 points, and near 50 percent 3.5 points, the
 worst case. Esser et al. ran 100 (section 5) and 1000 (section 6.1). Replicates are paired across arms (one data
 set, four fits), as Morris et al. section 5.4 advises for comparisons. A pilot of 10 replicates per cell measures
 time first.
 
 Cost: the critique's laptop timing (c4) is 1.1 to 1.5 ms per sweep per chain at q = 2 and 75 trees, so a
 default mvbart fit (8000 sweeps) takes about 9 to 12 seconds, 1.5 times that at q = 3; with bart()'s arm about
-36 seconds per replicate and cell. 22 cells x 500 replicates is about 110 CPU-hours, about 28 hours on
-dbarts-x86's 4 cores (x86 speed unmeasured; the pilot measures it). Never on the shared laptop. Harness about 350
+36 seconds per replicate and cell. 22 cells x 200 replicates is about 45 CPU-hours, about 11 hours on
+dbarts-x86's 4 cores (x86 speed unmeasured; the pilot measures it). The harness's laptop smoke run, one
+replicate of three q = 2 cells at n 140 and 250, took 18 to 26 seconds per replicate and cell. Never on the shared laptop. Harness about 350
 lines in benchmarks/R/mvbart-prior-study.R, a gate-only slice.
 
 ## Size
@@ -231,7 +232,7 @@ lines in benchmarks/R/mvbart-prior-study.R, a gate-only slice.
 - Package R: about 260 lines (seed 10, rows 15, prior 35, burn-in and samplers 20, varcount 5, extract 70, fitted
   25, predict 55, residuals 8, trees 20).
 - Help about 120 Rd lines; tests about 200; NEWS about 20; this plan and docs/design/mvbart.md.
-- Study: harness about 350 lines; about 110 CPU-hours on dbarts-x86; a report of at most 5 pages; two referees.
+- Study: harness about 350 lines; about 45 CPU-hours on dbarts-x86; a report of at most 5 pages; two referees.
 - Process: the draw-changing tier (this plan's critique, done; an implementer; one opus review with the mutants);
   the harness on the gate-only tier.
 
