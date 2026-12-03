@@ -294,10 +294,6 @@
 
 ## Bug fixes
 
-* A binary fit whose parametric part is a single coefficient, as in
-  `stan4bart(z ~ x2 + bart(x), ...)`, no longer stops with "'dimnames'
-  applied to non-array" while packaging its draws.
-
 * A coefficient prior many orders of magnitude wider than the posterior, such
   as `normal(0, 1e8, autoscale = FALSE)`, now fits as a flat prior does;
   chains could stay far from the posterior.
