@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <functional>
@@ -283,7 +284,13 @@ static bool reversible(const F& logp_grad, const Eigen::VectorXd& inv_mass,
  * density/gradient, tuning parameters and adaptation handler and
  * return whether it conserves the Hamiltonian and is reversible.
  *
+ * The adaptation handler receives `exp(-error)` for the first attempt, where
+ * `error` is the energy error under the bound `B`: the absolute change in
+ * joint log density for `TwoSided`; for `OneSided`, the fall in joint log
+ * density, zero for a gain and infinite for a non-finite joint density.
+ *
  * @tparam D The time direction of Hamiltonian simulation.
+ * @tparam B The bound on the energy error.
  * @tparam F The type of the log density/gradient function.
  * @tparam A The type of the adaptation handler.
  * @param[in] logp_grad The target log density/gradient function.
@@ -302,9 +309,10 @@ static bool reversible(const F& logp_grad, const Eigen::VectorXd& inv_mass,
  * @param[out] logp_next The log density of the position and momentum after the
  * macro step.
  * @param[in,out] adapt_handler The step-size adaptation handler.
- * @return `true` if the Hamiltonian is conserved reversibly.
+ * @return `true` if the macro step meets the bound `B`, which for `TwoSided`
+ * includes reversibility.
  */
-template <Direction D, LogpGrad F, StepSizeAdapter A>
+template <Direction D, EnergyBound B, LogpGrad F, StepSizeAdapter A>
 static bool macro_step(const F& logp_grad, const Eigen::VectorXd& inv_mass,
                        double step, std::size_t max_step_halvings,
                        std::size_t min_micro_steps, double max_error,
@@ -332,14 +340,27 @@ static bool macro_step(const F& logp_grad, const Eigen::VectorXd& inv_mass,
       rho_next += half_step * grad_next;
     }
     logp_next = logp_pos_next + logp_momentum(rho_next, inv_mass);
+    double error = logp - logp_next;
+    if constexpr (B == EnergyBound::TwoSided) {
+      error = std::fabs(error);
+    } else {  // EnergyBound::OneSided
+      error = std::isfinite(logp_next)
+                  ? std::max(error, 0.0)
+                  : std::numeric_limits<double>::infinity();
+    }
     if (num_steps == min_micro_steps) {
-      double min_accept = std::exp(-std::fabs(logp - logp_next));
+      double min_accept = std::exp(-error);
       // Treat invalid energy changes as rejection for step-size adaptation.
       adapt_handler(std::isfinite(min_accept) ? min_accept : 0.0);
     }
-    if (std::fabs(logp - logp_next) <= max_error) {
-      return reversible(logp_grad, inv_mass, step, num_steps, min_micro_steps,
-                        max_error, logp_next, theta_next, rho_next, grad_next);
+    if (error <= max_error) {
+      if constexpr (B == EnergyBound::OneSided) {
+        return true;
+      } else {
+        return reversible(logp_grad, inv_mass, step, num_steps,
+                          min_micro_steps, max_error, logp_next, theta_next,
+                          rho_next, grad_next);
+      }
     }
   }
   return false;
@@ -405,6 +426,7 @@ inline SpanW combine(Random<RNG>& rng, SpanW&& span_old, SpanW&& span_new) {
  * specified span could not be extended reversibly within the error threshold.
  *
  * @tparam D The direction in time to extend.
+ * @tparam B The bound on the energy error of the macro step.
  * @tparam F The type of the log density/gradient function.
  * @tparam A The type of the adaptation handler.
  * @param[in] logp_grad The log density/gradient function.
@@ -418,7 +440,7 @@ inline SpanW combine(Random<RNG>& rng, SpanW&& span_old, SpanW&& span_new) {
  * @return The span resulting from extending the specified span or
  * `std::nullopt` if that could not be done reversibly within threshold.
  */
-template <Direction D, LogpGrad F, StepSizeAdapter A>
+template <Direction D, EnergyBound B, LogpGrad F, StepSizeAdapter A>
 static std::optional<SpanW> build_leaf(const F& logp_grad, const SpanW& span,
                                        const Eigen::VectorXd& inv_mass,
                                        double step,
@@ -431,10 +453,10 @@ static std::optional<SpanW> build_leaf(const F& logp_grad, const SpanW& span,
   // values are dummies; will be reset by macro step
   double logp_pos_next = -std::numeric_limits<double>::infinity();
   double logp_next = -std::numeric_limits<double>::infinity();
-  if (!macro_step<D>(logp_grad, inv_mass, step, max_step_halvings,
-                     min_micro_steps, max_error, span, theta_next, rho_next,
-                     grad_theta_next, logp_pos_next, logp_next,
-                     adapt_handler)) {
+  if (!macro_step<D, B>(logp_grad, inv_mass, step, max_step_halvings,
+                        min_micro_steps, max_error, span, theta_next, rho_next,
+                        grad_theta_next, logp_pos_next, logp_next,
+                        adapt_handler)) {
     return std::nullopt;
   }
   return SpanW::from_initial_point(std::move(theta_next), std::move(rho_next),
@@ -447,6 +469,7 @@ static std::optional<SpanW> build_leaf(const F& logp_grad, const SpanW& span,
  * the specified span, returning `nullopt` if there is a U-turn at any point.
  *
  * @tparam D The direction in time to extend.
+ * @tparam B The bound on the energy error of each macro step.
  * @tparam F The type of the log density/gradient function.
  * @tparam Rand The type for the source of randomness.
  * @tparam A The type of the step-size adaptation callback function.
@@ -462,8 +485,8 @@ static std::optional<SpanW> build_leaf(const F& logp_grad, const SpanW& span,
  * @param[in,out] adapt_handler The step-size adaptation handler.
  * @return The new span or `std::nullopt` if it could not be constructed.
  */
-template <Direction D, LogpGrad F, std::uniform_random_bit_generator RNG,
-          StepSizeAdapter A>
+template <Direction D, EnergyBound B, LogpGrad F,
+          std::uniform_random_bit_generator RNG, StepSizeAdapter A>
 static std::optional<SpanW> build_span(Random<RNG>& rng, const F& logp_grad,
                                        const Eigen::VectorXd& inv_mass,
                                        double step, std::size_t depth,
@@ -472,17 +495,17 @@ static std::optional<SpanW> build_span(Random<RNG>& rng, const F& logp_grad,
                                        double max_error, const SpanW& last_span,
                                        A& adapt_handler) {
   if (depth == 0) {
-    return build_leaf<D>(logp_grad, last_span, inv_mass, step,
-                         max_step_halvings, min_micro_steps, max_error,
-                         adapt_handler);
+    return build_leaf<D, B>(logp_grad, last_span, inv_mass, step,
+                            max_step_halvings, min_micro_steps, max_error,
+                            adapt_handler);
   }
-  auto maybe_subspan1 = build_span<D>(rng, logp_grad, inv_mass, step, depth - 1,
-                                      max_step_halvings, min_micro_steps,
-                                      max_error, last_span, adapt_handler);
+  auto maybe_subspan1 = build_span<D, B>(
+      rng, logp_grad, inv_mass, step, depth - 1, max_step_halvings,
+      min_micro_steps, max_error, last_span, adapt_handler);
   if (!maybe_subspan1) {
     return std::nullopt;
   }
-  auto maybe_subspan2 = build_span<D>(
+  auto maybe_subspan2 = build_span<D, B>(
       rng, logp_grad, inv_mass, step, depth - 1, max_step_halvings,
       min_micro_steps, max_error, *maybe_subspan1, adapt_handler);
   if (!maybe_subspan2) {
@@ -498,6 +521,10 @@ static std::optional<SpanW> build_span(Random<RNG>& rng, const F& logp_grad,
 /**
  * @brief Return the next state in the Markov chain given the previous state.
  *
+ * The result is a draw from a Markov chain that leaves the target invariant
+ * only under the bound `EnergyBound::TwoSided`.
+ *
+ * @tparam B The bound on the energy error of each macro step.
  * @tparam F The type of the log density/gradient function.
  * @tparam Rand The type for the source of randomness.
  * @tparam A The type of the step-size adaptation callback function.
@@ -521,7 +548,7 @@ static std::optional<SpanW> build_span(Random<RNG>& rng, const F& logp_grad,
  * @param[in,out] step_size_adapter The step-size adaptation handler.
  * @return The next position in the Markov chain.
  */
-template <LogpGrad F, class Rand, StepSizeAdapter A>
+template <EnergyBound B, LogpGrad F, class Rand, StepSizeAdapter A>
 inline Eigen::VectorXd transition_w(
     Rand& rand, const F& logp_grad, const Eigen::VectorXd& inv_mass,
     const Eigen::VectorXd& chol_mass, double step, std::size_t max_depth,
@@ -539,7 +566,7 @@ inline Eigen::VectorXd transition_w(
   while (depth < max_depth) {
     auto expand_in_direction = [&](auto direction) -> bool {
       constexpr Direction D = direction;
-      auto maybe_next_span = build_span<D>(
+      auto maybe_next_span = build_span<D, B>(
           rand, logp_grad, inv_mass, step, depth, max_step_halvings,
           min_micro_steps, max_error, span_accum, step_size_adapter);
       if (!maybe_next_span) {
@@ -685,10 +712,10 @@ class WalnutsSampler {
    */
   double operator()() {
     std::size_t depth;
-    theta_ = transition_w(rand_, logp_grad_, inv_mass_, cholesky_mass_,
-                          macro_time_, max_nuts_depth_, max_step_halvings_,
-                          min_micro_steps_, max_error_, std::move(theta_),
-                          depth, grad_, logp_, no_op_step_size_adapter_);
+    theta_ = detail::transition_w<detail::EnergyBound::TwoSided>(
+        rand_, logp_grad_, inv_mass_, cholesky_mass_, macro_time_,
+        max_nuts_depth_, max_step_halvings_, min_micro_steps_, max_error_,
+        std::move(theta_), depth, grad_, logp_, no_op_step_size_adapter_);
     sample_handler_.get().on_sample(theta_, logp_);
     return logp_;
   }

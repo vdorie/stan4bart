@@ -1,0 +1,518 @@
+Subject: [PATCH] Warmup options for a start far from the posterior
+
+From a start where a scale parameter is far below its posterior, the log
+density's gradient is huge and every macro step raises the joint density by
+more than the maximum error. The two-sided energy bound scores that gain as an
+error, every step-size halving fails, the chain does not move, and the step
+size adaptation shrinks the step at its capped rate. The mass matrix estimate,
+whose discount gives the start a small but fixed share of the final estimate,
+keeps the start's squared gradient, so the inverse mass collapses and is frozen
+into sampling.
+
+This adds two warmup options, both off by default, so a default configuration
+builds the same sampler as upstream:
+
+  - WarmupConfigBuilder::early_window(n): for the first n warmup iterations a
+    macro step is rejected only if the joint density is not finite or falls by
+    more than the maximum error, step size adaptation sees a gain as full
+    acceptance, and reversibility is not checked. The bound is a template
+    parameter (EnergyBound) of transition_w and the functions below it, so
+    WalnutsSampler instantiates the two-sided code with no runtime branch.
+  - WarmupConfigBuilder::mass_matrix_switch_freq(n): the mass matrix and
+    minimum micro step estimators restart at iterations n, 2n, 4n, ... below
+    half the warmup. A restarted mass estimator is seeded with the current
+    estimate and its draw mean at the current position, so the metric is
+    continuous at the restart; an estimate with a non-finite or non-positive
+    entry is kept instead.
+
+The names follow nuts-rs. Upstream discusses the same failure in walnutpie
+issue #113 and clamps the mass estimate in PR #111; this patch is expected to
+conflict with either and to be re-derived, or replaced by builder calls, at the
+next re-vendoring.
+
+---
+diff --git a/walnutpie/adaptive_walnuts.hpp b/walnutpie/adaptive_walnuts.hpp
+index 25cb96c..e61d7d1 100644
+--- a/walnutpie/adaptive_walnuts.hpp
++++ b/walnutpie/adaptive_walnuts.hpp
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <algorithm>
++#include <bit>
+ #include <cmath>
+ #include <cstddef>
+ #include <functional>
+@@ -73,12 +74,47 @@ class MassEstimator {
+    */
+   void observe(const Eigen::VectorXd& theta, const Eigen::VectorXd& grad,
+                std::size_t iteration) {
+-    double discount_factor = 1.0 - 1.0 / (warmup_cfg_.mass_init_count() +
+-                                          static_cast<double>(iteration));
++    double discount_factor =
++        1.0 - 1.0 / (warmup_cfg_.mass_init_count() +
++                     static_cast<double>(iteration - start_iteration_));
+     draw_var_estimator_.discount_observe(discount_factor, theta);
+     score_var_estimator_.discount_observe(discount_factor, grad);
+   }
+ 
++  /**
++   * @brief Restart the estimator at the specified position, discarding every
++   * observation so far.
++   *
++   * The restarted estimator returns the current estimate, up to rounding,
++   * until its next observation. Its draw moments start at mean `theta` and variance the
++   * current inverse mass estimate, and its score moments at mean zero and the
++   * inverse of that variance, each with the configured initial count. The
++   * discount then runs as if `iteration` were the first iteration. Centering
++   * the draws at the current position, not at zero, keeps a posterior mean
++   * far from zero from inflating the variance of the new window's draws.
++   *
++   * @param[in] theta The current position.
++   * @param[in] iteration The iteration of the first observation after the
++   * restart.
++   * @return `true` if the estimator restarted; `false`, leaving it unchanged,
++   * if an entry of the current estimate is not finite and positive.
++   * @pre theta.size() equals the dimension of the estimate.
++   */
++  bool restart(const Eigen::VectorXd& theta, std::size_t iteration) {
++    const Eigen::VectorXd inv_mass = inv_mass_estimate();
++    if (!inv_mass.allFinite() || !(inv_mass.array() > 0.0).all()) {
++      return false;
++    }
++    draw_var_estimator_ =
++        OnlineMoments(warmup_cfg_.mass_init_count(), theta, inv_mass);
++    score_var_estimator_ =
++        OnlineMoments(warmup_cfg_.mass_init_count(),
++                      Eigen::VectorXd::Zero(theta.size()),
++                      inv_mass.array().inverse().matrix());
++    start_iteration_ = iteration;
++    return true;
++  }
++
+   /**
+    * @brief Return an estimate of the inverse mass matrix. The result
+    * is the geometric average of the variance of the draws and the
+@@ -102,6 +138,9 @@ class MassEstimator {
+ 
+   /** The online inverse variance estimator for scores. */
+   OnlineMoments score_var_estimator_;
++
++  /** The iteration the discount counts from: zero, or the last restart. */
++  std::size_t start_iteration_ = 0;
+ };
+ 
+ /**
+@@ -127,9 +166,18 @@ class MinMicroStepsAdaptHandler {
+   MinMicroStepsAdaptHandler(double target_macro_steps,
+                             std::size_t min_micro_steps)
+       : target_macro_steps_(target_macro_steps),
+-        min_micro_steps_(min_micro_steps),
+-        total_macro_steps_(2.0),
+-        count_(1.0) {}
++        min_micro_steps_(min_micro_steps) {
++    restart();
++  }
++
++  /**
++   * @brief Discard every observation, returning to the state at construction:
++   * a single observation of two macro steps.
++   */
++  void restart() noexcept {
++    total_macro_steps_ = 2.0;
++    count_ = 1.0;
++  }
+ 
+   /**
+    * @brief Observe the specified number of macro steps in a Nuts trajectory.
+@@ -173,7 +221,11 @@ namespace walnutpie {
+  * The adaptive Walnuts sampler is configured in the constructor, then
+  * provides a functor method `operator()()` for returning the next
+  * state in warmup. Warmup re-estimates step size and mass matrix
+- * each iteration, exponentially discounting the past.
++ * each iteration, exponentially discounting the past. The warmup
++ * configuration can hold the first iterations to a one-sided energy bound
++ * (`WarmupConfigBuilder::early_window()`) and restart the mass matrix
++ * estimate in doubling windows
++ * (`WarmupConfigBuilder::mass_matrix_switch_freq()`).
+  *
+  * @tparam F Type of log density/gradient function.
+  * @tparam RNG Type of base random number generator.
+@@ -237,13 +289,14 @@ class AdaptiveWalnuts {
+     Eigen::VectorXd inv_mass = mass_estimator_.inv_mass_estimate();
+     Eigen::VectorXd chol_mass = inv_mass.array().inverse().sqrt().matrix();
+     std::size_t depth;
+-    theta_ =
+-        transition_w(rand_, logp_grad_, inv_mass, chol_mass, adam_.step_size(),
+-                     sampling_cfg_.get().max_trajectory_doublings(),
+-                     sampling_cfg_.get().max_step_halvings(),
+-                     min_micro_estimator_.min_micro_steps(),
+-                     sampling_cfg_.get().max_hamiltonian_error(),
+-                     std::move(theta_), depth, grad_, logp_, adam_);
++    theta_ = iteration_ < warmup_cfg_.get().early_window()
++                 ? transition<detail::EnergyBound::OneSided>(inv_mass,
++                                                             chol_mass, depth)
++                 : transition<detail::EnergyBound::TwoSided>(inv_mass,
++                                                             chol_mass, depth);
++    if (mass_restart_due() && mass_estimator_.restart(theta_, iteration_)) {
++      min_micro_estimator_.restart();
++    }
+     mass_estimator_.observe(theta_, grad_, iteration_);
+     min_micro_estimator_.observe(1 << depth);
+     handler_.get().on_warmup(theta_, logp_, step_size(), inv_mass);
+@@ -341,6 +394,44 @@ class AdaptiveWalnuts {
+   std::size_t iter() const noexcept { return iteration_; }
+ 
+  private:
++  /**
++   * @brief Return the next warmup state, its macro steps held to the bound
++   * `B`, and set the depth of its trajectory.
++   *
++   * @tparam B The bound on the energy error of each macro step.
++   * @param[in] inv_mass The diagonal of the diagonal inverse mass matrix.
++   * @param[in] chol_mass The diagonal of the diagonal Cholesky factor of the
++   * mass matrix.
++   * @param[out] depth The number of doublings in the final trajectory.
++   * @return The next state.
++   */
++  template <detail::EnergyBound B>
++  Eigen::VectorXd transition(const Eigen::VectorXd& inv_mass,
++                             const Eigen::VectorXd& chol_mass,
++                             std::size_t& depth) {
++    return detail::transition_w<B>(
++        rand_, logp_grad_, inv_mass, chol_mass, adam_.step_size(),
++        sampling_cfg_.get().max_trajectory_doublings(),
++        sampling_cfg_.get().max_step_halvings(),
++        min_micro_estimator_.min_micro_steps(),
++        sampling_cfg_.get().max_hamiltonian_error(), std::move(theta_), depth,
++        grad_, logp_, adam_);
++  }
++
++  /**
++   * @brief Return `true` if the mass matrix estimate restarts at the current
++   * iteration: the configured first restart iteration times a power of two,
++   * below half the maximum number of warmup iterations.
++   *
++   * @return `true` if the estimate restarts at this iteration.
++   */
++  bool mass_restart_due() const noexcept {
++    const std::size_t first = warmup_cfg_.get().mass_matrix_switch_freq();
++    return first > 0 && iteration_ % first == 0 &&
++           std::has_single_bit(iteration_ / first) &&
++           2 * iteration_ < warmup_cfg_.get().max_iter();
++  }
++
+   /** The warmup configuration. */
+   std::reference_wrapper<const WarmupConfig> warmup_cfg_;
+ 
+diff --git a/walnutpie/config.hpp b/walnutpie/config.hpp
+index 3d7f51c..e3440ca 100644
+--- a/walnutpie/config.hpp
++++ b/walnutpie/config.hpp
+@@ -555,6 +555,24 @@ class WarmupConfig {
+    */
+   double mass_additive_smoothing() const { return mass_additive_smoothing_; }
+ 
++  /**
++   * @brief Return the number of initial warmup iterations whose macro steps
++   * are held to the one-sided energy bound.
++   *
++   * @return The length of the early window; zero for none.
++   */
++  std::size_t early_window() const { return early_window_; }
++
++  /**
++   * @brief Return the first iteration at which the mass matrix estimator
++   * restarts.
++   *
++   * @return The first restart iteration; zero for no restarts.
++   */
++  std::size_t mass_matrix_switch_freq() const {
++    return mass_matrix_switch_freq_;
++  }
++
+   /**
+    * @brief Return the target number of macro steps.
+    *
+@@ -629,6 +647,8 @@ class WarmupConfig {
+   double mass_converge_tol_ = 1.0;
+   double mass_init_count_ = 4.0;
+   double mass_additive_smoothing_ = 1e-5;
++  std::size_t early_window_ = 0;
++  std::size_t mass_matrix_switch_freq_ = 0;
+   double max_macro_steps_target_ = 15.0;
+   double step_accept_rate_target_ = 0.8;
+   double step_learning_rate_ = 0.05;
+@@ -717,6 +737,46 @@ class WarmupConfigBuilder {
+     return *this;
+   }
+ 
++  /**
++   * @brief Set the number of initial warmup iterations whose macro steps are
++   * held to the one-sided energy bound.
++   *
++   * In the early window a macro step is rejected only if the joint density
++   * is not finite or falls by more than the maximum Hamiltonian error, step
++   * size adaptation sees any gain as full acceptance, and reversibility is not
++   * checked. A chain started where the log density is very steep, such as a
++   * scale parameter far below its posterior, then climbs out instead of
++   * rejecting every step. The two-sided bound applies after the window and
++   * always in sampling.
++   *
++   * @param[in] v The length of the early window in iterations; zero, the
++   * default, for none.
++   * @return This builder for chaining.
++   */
++  WarmupConfigBuilder& early_window(std::size_t v) {
++    cfg_.early_window_ = v;
++    return *this;
++  }
++
++  /**
++   * @brief Set the first iteration at which the mass matrix estimator
++   * restarts.
++   *
++   * With a value `n` greater than zero, the mass matrix and minimum micro step
++   * estimators restart at iterations `n`, `2 n`, `4 n`, ... below half the
++   * maximum number of warmup iterations, each discarding its observations so
++   * that the estimate at the end of warmup reflects only the final window and
++   * not the draws far from the posterior early in warmup.
++   *
++   * @param[in] v The first restart iteration; zero, the default, for no
++   * restarts.
++   * @return This builder for chaining.
++   */
++  WarmupConfigBuilder& mass_matrix_switch_freq(std::size_t v) {
++    cfg_.mass_matrix_switch_freq_ = v;
++    return *this;
++  }
++
+   /**
+    * @brief Set the target number of macro steps.
+    *
+@@ -866,6 +926,9 @@ inline std::ostream& operator<<(std::ostream& out, const WarmupConfig& cfg) {
+       << "  mass_init_count          = " << cfg.mass_init_count() << "\n"
+       << "  mass_additive_smoothing  = " << cfg.mass_additive_smoothing()
+       << "\n"
++      << "  early_window             = " << cfg.early_window() << "\n"
++      << "  mass_matrix_switch_freq  = " << cfg.mass_matrix_switch_freq()
++      << "\n"
+       << "  max_macro_steps_target   = " << cfg.max_macro_steps_target() << "\n"
+       << "  step_accept_rate_target  = " << cfg.step_accept_rate_target()
+       << "\n"
+diff --git a/walnutpie/util.hpp b/walnutpie/util.hpp
+index 72d8f0a..05eb40f 100644
+--- a/walnutpie/util.hpp
++++ b/walnutpie/util.hpp
+@@ -59,6 +59,21 @@ enum class Direction {
+   Forward   /**< Step forward in time. */
+ };
+ 
++/**
++ * @brief The bound on the energy error of a macro step.
++ *
++ * Only `TwoSided` leaves the target distribution invariant. `OneSided` is for
++ * early warmup: a chain started far in a tail can face a slope so steep that
++ * every step raises the joint density by more than the maximum error, which
++ * the two-sided bound rejects at every step size.
++ */
++enum class EnergyBound {
++  TwoSided, /**< The joint density changes by at most the maximum error in
++               either direction, and the step size choice is reversible. */
++  OneSided  /**< The joint density is finite and falls by at most the maximum
++               error; any gain is accepted and reversibility is not checked. */
++};
++
+ /**
+  * @brief A type definition for constructing `Direction::Backward` constants.
+  */
+diff --git a/walnutpie/walnuts.hpp b/walnutpie/walnuts.hpp
+index 1fdf8cd..6214a05 100644
+--- a/walnutpie/walnuts.hpp
++++ b/walnutpie/walnuts.hpp
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include <algorithm>
+ #include <cmath>
+ #include <cstdlib>
+ #include <functional>
+@@ -283,7 +284,13 @@ static bool reversible(const F& logp_grad, const Eigen::VectorXd& inv_mass,
+  * density/gradient, tuning parameters and adaptation handler and
+  * return whether it conserves the Hamiltonian and is reversible.
+  *
++ * The adaptation handler receives `exp(-error)` for the first attempt, where
++ * `error` is the energy error under the bound `B`: the absolute change in
++ * joint log density for `TwoSided`; for `OneSided`, the fall in joint log
++ * density, zero for a gain and infinite for a non-finite joint density.
++ *
+  * @tparam D The time direction of Hamiltonian simulation.
++ * @tparam B The bound on the energy error.
+  * @tparam F The type of the log density/gradient function.
+  * @tparam A The type of the adaptation handler.
+  * @param[in] logp_grad The target log density/gradient function.
+@@ -302,9 +309,10 @@ static bool reversible(const F& logp_grad, const Eigen::VectorXd& inv_mass,
+  * @param[out] logp_next The log density of the position and momentum after the
+  * macro step.
+  * @param[in,out] adapt_handler The step-size adaptation handler.
+- * @return `true` if the Hamiltonian is conserved reversibly.
++ * @return `true` if the macro step meets the bound `B`, which for `TwoSided`
++ * includes reversibility.
+  */
+-template <Direction D, LogpGrad F, StepSizeAdapter A>
++template <Direction D, EnergyBound B, LogpGrad F, StepSizeAdapter A>
+ static bool macro_step(const F& logp_grad, const Eigen::VectorXd& inv_mass,
+                        double step, std::size_t max_step_halvings,
+                        std::size_t min_micro_steps, double max_error,
+@@ -332,14 +340,27 @@ static bool macro_step(const F& logp_grad, const Eigen::VectorXd& inv_mass,
+       rho_next += half_step * grad_next;
+     }
+     logp_next = logp_pos_next + logp_momentum(rho_next, inv_mass);
++    double error = logp - logp_next;
++    if constexpr (B == EnergyBound::TwoSided) {
++      error = std::fabs(error);
++    } else {  // EnergyBound::OneSided
++      error = std::isfinite(logp_next)
++                  ? std::max(error, 0.0)
++                  : std::numeric_limits<double>::infinity();
++    }
+     if (num_steps == min_micro_steps) {
+-      double min_accept = std::exp(-std::fabs(logp - logp_next));
++      double min_accept = std::exp(-error);
+       // Treat invalid energy changes as rejection for step-size adaptation.
+       adapt_handler(std::isfinite(min_accept) ? min_accept : 0.0);
+     }
+-    if (std::fabs(logp - logp_next) <= max_error) {
+-      return reversible(logp_grad, inv_mass, step, num_steps, min_micro_steps,
+-                        max_error, logp_next, theta_next, rho_next, grad_next);
++    if (error <= max_error) {
++      if constexpr (B == EnergyBound::OneSided) {
++        return true;
++      } else {
++        return reversible(logp_grad, inv_mass, step, num_steps,
++                          min_micro_steps, max_error, logp_next, theta_next,
++                          rho_next, grad_next);
++      }
+     }
+   }
+   return false;
+@@ -405,6 +426,7 @@ inline SpanW combine(Random<RNG>& rng, SpanW&& span_old, SpanW&& span_new) {
+  * specified span could not be extended reversibly within the error threshold.
+  *
+  * @tparam D The direction in time to extend.
++ * @tparam B The bound on the energy error of the macro step.
+  * @tparam F The type of the log density/gradient function.
+  * @tparam A The type of the adaptation handler.
+  * @param[in] logp_grad The log density/gradient function.
+@@ -418,7 +440,7 @@ inline SpanW combine(Random<RNG>& rng, SpanW&& span_old, SpanW&& span_new) {
+  * @return The span resulting from extending the specified span or
+  * `std::nullopt` if that could not be done reversibly within threshold.
+  */
+-template <Direction D, LogpGrad F, StepSizeAdapter A>
++template <Direction D, EnergyBound B, LogpGrad F, StepSizeAdapter A>
+ static std::optional<SpanW> build_leaf(const F& logp_grad, const SpanW& span,
+                                        const Eigen::VectorXd& inv_mass,
+                                        double step,
+@@ -431,10 +453,10 @@ static std::optional<SpanW> build_leaf(const F& logp_grad, const SpanW& span,
+   // values are dummies; will be reset by macro step
+   double logp_pos_next = -std::numeric_limits<double>::infinity();
+   double logp_next = -std::numeric_limits<double>::infinity();
+-  if (!macro_step<D>(logp_grad, inv_mass, step, max_step_halvings,
+-                     min_micro_steps, max_error, span, theta_next, rho_next,
+-                     grad_theta_next, logp_pos_next, logp_next,
+-                     adapt_handler)) {
++  if (!macro_step<D, B>(logp_grad, inv_mass, step, max_step_halvings,
++                        min_micro_steps, max_error, span, theta_next, rho_next,
++                        grad_theta_next, logp_pos_next, logp_next,
++                        adapt_handler)) {
+     return std::nullopt;
+   }
+   return SpanW::from_initial_point(std::move(theta_next), std::move(rho_next),
+@@ -447,6 +469,7 @@ static std::optional<SpanW> build_leaf(const F& logp_grad, const SpanW& span,
+  * the specified span, returning `nullopt` if there is a U-turn at any point.
+  *
+  * @tparam D The direction in time to extend.
++ * @tparam B The bound on the energy error of each macro step.
+  * @tparam F The type of the log density/gradient function.
+  * @tparam Rand The type for the source of randomness.
+  * @tparam A The type of the step-size adaptation callback function.
+@@ -462,8 +485,8 @@ static std::optional<SpanW> build_leaf(const F& logp_grad, const SpanW& span,
+  * @param[in,out] adapt_handler The step-size adaptation handler.
+  * @return The new span or `std::nullopt` if it could not be constructed.
+  */
+-template <Direction D, LogpGrad F, std::uniform_random_bit_generator RNG,
+-          StepSizeAdapter A>
++template <Direction D, EnergyBound B, LogpGrad F,
++          std::uniform_random_bit_generator RNG, StepSizeAdapter A>
+ static std::optional<SpanW> build_span(Random<RNG>& rng, const F& logp_grad,
+                                        const Eigen::VectorXd& inv_mass,
+                                        double step, std::size_t depth,
+@@ -472,17 +495,17 @@ static std::optional<SpanW> build_span(Random<RNG>& rng, const F& logp_grad,
+                                        double max_error, const SpanW& last_span,
+                                        A& adapt_handler) {
+   if (depth == 0) {
+-    return build_leaf<D>(logp_grad, last_span, inv_mass, step,
+-                         max_step_halvings, min_micro_steps, max_error,
+-                         adapt_handler);
++    return build_leaf<D, B>(logp_grad, last_span, inv_mass, step,
++                            max_step_halvings, min_micro_steps, max_error,
++                            adapt_handler);
+   }
+-  auto maybe_subspan1 = build_span<D>(rng, logp_grad, inv_mass, step, depth - 1,
+-                                      max_step_halvings, min_micro_steps,
+-                                      max_error, last_span, adapt_handler);
++  auto maybe_subspan1 = build_span<D, B>(
++      rng, logp_grad, inv_mass, step, depth - 1, max_step_halvings,
++      min_micro_steps, max_error, last_span, adapt_handler);
+   if (!maybe_subspan1) {
+     return std::nullopt;
+   }
+-  auto maybe_subspan2 = build_span<D>(
++  auto maybe_subspan2 = build_span<D, B>(
+       rng, logp_grad, inv_mass, step, depth - 1, max_step_halvings,
+       min_micro_steps, max_error, *maybe_subspan1, adapt_handler);
+   if (!maybe_subspan2) {
+@@ -498,6 +521,10 @@ static std::optional<SpanW> build_span(Random<RNG>& rng, const F& logp_grad,
+ /**
+  * @brief Return the next state in the Markov chain given the previous state.
+  *
++ * The result is a draw from a Markov chain that leaves the target invariant
++ * only under the bound `EnergyBound::TwoSided`.
++ *
++ * @tparam B The bound on the energy error of each macro step.
+  * @tparam F The type of the log density/gradient function.
+  * @tparam Rand The type for the source of randomness.
+  * @tparam A The type of the step-size adaptation callback function.
+@@ -521,7 +548,7 @@ static std::optional<SpanW> build_span(Random<RNG>& rng, const F& logp_grad,
+  * @param[in,out] step_size_adapter The step-size adaptation handler.
+  * @return The next position in the Markov chain.
+  */
+-template <LogpGrad F, class Rand, StepSizeAdapter A>
++template <EnergyBound B, LogpGrad F, class Rand, StepSizeAdapter A>
+ inline Eigen::VectorXd transition_w(
+     Rand& rand, const F& logp_grad, const Eigen::VectorXd& inv_mass,
+     const Eigen::VectorXd& chol_mass, double step, std::size_t max_depth,
+@@ -539,7 +566,7 @@ inline Eigen::VectorXd transition_w(
+   while (depth < max_depth) {
+     auto expand_in_direction = [&](auto direction) -> bool {
+       constexpr Direction D = direction;
+-      auto maybe_next_span = build_span<D>(
++      auto maybe_next_span = build_span<D, B>(
+           rand, logp_grad, inv_mass, step, depth, max_step_halvings,
+           min_micro_steps, max_error, span_accum, step_size_adapter);
+       if (!maybe_next_span) {
+@@ -685,10 +712,10 @@ class WalnutsSampler {
+    */
+   double operator()() {
+     std::size_t depth;
+-    theta_ = transition_w(rand_, logp_grad_, inv_mass_, cholesky_mass_,
+-                          macro_time_, max_nuts_depth_, max_step_halvings_,
+-                          min_micro_steps_, max_error_, std::move(theta_),
+-                          depth, grad_, logp_, no_op_step_size_adapter_);
++    theta_ = detail::transition_w<detail::EnergyBound::TwoSided>(
++        rand_, logp_grad_, inv_mass_, cholesky_mass_, macro_time_,
++        max_nuts_depth_, max_step_halvings_, min_micro_steps_, max_error_,
++        std::move(theta_), depth, grad_, logp_, no_op_step_size_adapter_);
+     sample_handler_.get().on_sample(theta_, logp_);
+     return logp_;
+   }

@@ -91,14 +91,15 @@ awk -v keep="$(echo $files)" '
 
 cp "$(dirname "$up")/../LICENSE" "$dest/WALNUTPIE_LICENSE"
 
-# Reapply the local patches, in name order.
+# Reapply the local patches, in name order. Neither path fuzzes: a patch whose
+# context moved upstream fails here and is re-derived against the new sha.
 for p in "$patch_dir"/*.patch; do
   [ -f "$p" ] || continue
   echo "applying $(basename "$p")"
   if command -v git > /dev/null 2>&1; then
     (cd "$dest" && git apply -p1 "$p")
   else
-    (cd "$dest" && patch -p1 --quiet < "$p")
+    (cd "$dest" && patch -p1 -F0 --quiet < "$p")
   fi
 done
 

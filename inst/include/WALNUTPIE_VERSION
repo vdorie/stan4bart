@@ -13,9 +13,9 @@ Upstream was formerly named walnuts; this package now vendors it under upstream'
 own paths - walnutpie/*.hpp under umbrella walnutpie.hpp, whose relative
 includes resolve from inst/include - and under upstream's namespace, so src/
 spells the sampler walnutpie::. The headers are upstream verbatim except for
-one local edit, and the only one:
+two local edits, and only these:
 
-  Added method refresh_logp_grad() on AdaptiveWalnuts and on
+  1. Added method refresh_logp_grad() on AdaptiveWalnuts and on
      WalnutsSampler, carried as
      tools/walnutpie-patches/0001-refresh-logp-grad.patch. Both classes now
      cache the log density and gradient at their current position from one
@@ -27,6 +27,24 @@ one local edit, and the only one:
      sweep's target. That is a bias, not a slowdown: it fails this
      package's own accuracy tests. The method costs one evaluation and
      touches nothing else. It is an upstream ask.
+
+  2. Added two warmup options, WarmupConfigBuilder::early_window and
+     WarmupConfigBuilder::mass_matrix_switch_freq, carried as
+     tools/walnutpie-patches/0002-warmup-far-start.patch. From a start
+     where the residual scale is far below its posterior the gradient is
+     huge; the two-sided energy bound rejects every step that climbs it,
+     so the chain never moves, and the mass estimate keeps the start's
+     squared gradient and collapses. The first option holds the early
+     warmup iterations to a one-sided bound (a gain in joint density is
+     accepted, a non-finite one is not, and reversibility is not checked);
+     the second restarts the mass and minimum micro step estimators in
+     doubling windows, seeded with the current estimate. Both default to
+     off, which builds upstream's sampler; src/walnuts_sampler.cpp turns
+     them on. Sampling always uses the two-sided bound. Upstream is on the
+     same failure (walnutpie issue #113, and PR #111 for the mass
+     estimate), so this patch is expected to conflict at the next
+     re-vendoring and to be re-derived, or replaced by builder calls
+     where upstream's options cover it.
 
 Vendored set: the transitive closure of what src/ reaches (adaptive_walnuts,
 config, walnuts, and below them adam, concepts, online_moments, util,

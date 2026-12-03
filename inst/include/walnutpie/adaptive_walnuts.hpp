@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <functional>
@@ -73,10 +74,45 @@ class MassEstimator {
    */
   void observe(const Eigen::VectorXd& theta, const Eigen::VectorXd& grad,
                std::size_t iteration) {
-    double discount_factor = 1.0 - 1.0 / (warmup_cfg_.mass_init_count() +
-                                          static_cast<double>(iteration));
+    double discount_factor =
+        1.0 - 1.0 / (warmup_cfg_.mass_init_count() +
+                     static_cast<double>(iteration - start_iteration_));
     draw_var_estimator_.discount_observe(discount_factor, theta);
     score_var_estimator_.discount_observe(discount_factor, grad);
+  }
+
+  /**
+   * @brief Restart the estimator at the specified position, discarding every
+   * observation so far.
+   *
+   * The restarted estimator returns the current estimate, up to rounding,
+   * until its next observation. Its draw moments start at mean `theta` and variance the
+   * current inverse mass estimate, and its score moments at mean zero and the
+   * inverse of that variance, each with the configured initial count. The
+   * discount then runs as if `iteration` were the first iteration. Centering
+   * the draws at the current position, not at zero, keeps a posterior mean
+   * far from zero from inflating the variance of the new window's draws.
+   *
+   * @param[in] theta The current position.
+   * @param[in] iteration The iteration of the first observation after the
+   * restart.
+   * @return `true` if the estimator restarted; `false`, leaving it unchanged,
+   * if an entry of the current estimate is not finite and positive.
+   * @pre theta.size() equals the dimension of the estimate.
+   */
+  bool restart(const Eigen::VectorXd& theta, std::size_t iteration) {
+    const Eigen::VectorXd inv_mass = inv_mass_estimate();
+    if (!inv_mass.allFinite() || !(inv_mass.array() > 0.0).all()) {
+      return false;
+    }
+    draw_var_estimator_ =
+        OnlineMoments(warmup_cfg_.mass_init_count(), theta, inv_mass);
+    score_var_estimator_ =
+        OnlineMoments(warmup_cfg_.mass_init_count(),
+                      Eigen::VectorXd::Zero(theta.size()),
+                      inv_mass.array().inverse().matrix());
+    start_iteration_ = iteration;
+    return true;
   }
 
   /**
@@ -102,6 +138,9 @@ class MassEstimator {
 
   /** The online inverse variance estimator for scores. */
   OnlineMoments score_var_estimator_;
+
+  /** The iteration the discount counts from: zero, or the last restart. */
+  std::size_t start_iteration_ = 0;
 };
 
 /**
@@ -127,9 +166,18 @@ class MinMicroStepsAdaptHandler {
   MinMicroStepsAdaptHandler(double target_macro_steps,
                             std::size_t min_micro_steps)
       : target_macro_steps_(target_macro_steps),
-        min_micro_steps_(min_micro_steps),
-        total_macro_steps_(2.0),
-        count_(1.0) {}
+        min_micro_steps_(min_micro_steps) {
+    restart();
+  }
+
+  /**
+   * @brief Discard every observation, returning to the state at construction:
+   * a single observation of two macro steps.
+   */
+  void restart() noexcept {
+    total_macro_steps_ = 2.0;
+    count_ = 1.0;
+  }
 
   /**
    * @brief Observe the specified number of macro steps in a Nuts trajectory.
@@ -173,7 +221,11 @@ namespace walnutpie {
  * The adaptive Walnuts sampler is configured in the constructor, then
  * provides a functor method `operator()()` for returning the next
  * state in warmup. Warmup re-estimates step size and mass matrix
- * each iteration, exponentially discounting the past.
+ * each iteration, exponentially discounting the past. The warmup
+ * configuration can hold the first iterations to a one-sided energy bound
+ * (`WarmupConfigBuilder::early_window()`) and restart the mass matrix
+ * estimate in doubling windows
+ * (`WarmupConfigBuilder::mass_matrix_switch_freq()`).
  *
  * @tparam F Type of log density/gradient function.
  * @tparam RNG Type of base random number generator.
@@ -237,13 +289,14 @@ class AdaptiveWalnuts {
     Eigen::VectorXd inv_mass = mass_estimator_.inv_mass_estimate();
     Eigen::VectorXd chol_mass = inv_mass.array().inverse().sqrt().matrix();
     std::size_t depth;
-    theta_ =
-        transition_w(rand_, logp_grad_, inv_mass, chol_mass, adam_.step_size(),
-                     sampling_cfg_.get().max_trajectory_doublings(),
-                     sampling_cfg_.get().max_step_halvings(),
-                     min_micro_estimator_.min_micro_steps(),
-                     sampling_cfg_.get().max_hamiltonian_error(),
-                     std::move(theta_), depth, grad_, logp_, adam_);
+    theta_ = iteration_ < warmup_cfg_.get().early_window()
+                 ? transition<detail::EnergyBound::OneSided>(inv_mass,
+                                                             chol_mass, depth)
+                 : transition<detail::EnergyBound::TwoSided>(inv_mass,
+                                                             chol_mass, depth);
+    if (mass_restart_due() && mass_estimator_.restart(theta_, iteration_)) {
+      min_micro_estimator_.restart();
+    }
     mass_estimator_.observe(theta_, grad_, iteration_);
     min_micro_estimator_.observe(1 << depth);
     handler_.get().on_warmup(theta_, logp_, step_size(), inv_mass);
@@ -341,6 +394,44 @@ class AdaptiveWalnuts {
   std::size_t iter() const noexcept { return iteration_; }
 
  private:
+  /**
+   * @brief Return the next warmup state, its macro steps held to the bound
+   * `B`, and set the depth of its trajectory.
+   *
+   * @tparam B The bound on the energy error of each macro step.
+   * @param[in] inv_mass The diagonal of the diagonal inverse mass matrix.
+   * @param[in] chol_mass The diagonal of the diagonal Cholesky factor of the
+   * mass matrix.
+   * @param[out] depth The number of doublings in the final trajectory.
+   * @return The next state.
+   */
+  template <detail::EnergyBound B>
+  Eigen::VectorXd transition(const Eigen::VectorXd& inv_mass,
+                             const Eigen::VectorXd& chol_mass,
+                             std::size_t& depth) {
+    return detail::transition_w<B>(
+        rand_, logp_grad_, inv_mass, chol_mass, adam_.step_size(),
+        sampling_cfg_.get().max_trajectory_doublings(),
+        sampling_cfg_.get().max_step_halvings(),
+        min_micro_estimator_.min_micro_steps(),
+        sampling_cfg_.get().max_hamiltonian_error(), std::move(theta_), depth,
+        grad_, logp_, adam_);
+  }
+
+  /**
+   * @brief Return `true` if the mass matrix estimate restarts at the current
+   * iteration: the configured first restart iteration times a power of two,
+   * below half the maximum number of warmup iterations.
+   *
+   * @return `true` if the estimate restarts at this iteration.
+   */
+  bool mass_restart_due() const noexcept {
+    const std::size_t first = warmup_cfg_.get().mass_matrix_switch_freq();
+    return first > 0 && iteration_ % first == 0 &&
+           std::has_single_bit(iteration_ / first) &&
+           2 * iteration_ < warmup_cfg_.get().max_iter();
+  }
+
   /** The warmup configuration. */
   std::reference_wrapper<const WarmupConfig> warmup_cfg_;
 

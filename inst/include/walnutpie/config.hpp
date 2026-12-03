@@ -556,6 +556,24 @@ class WarmupConfig {
   double mass_additive_smoothing() const { return mass_additive_smoothing_; }
 
   /**
+   * @brief Return the number of initial warmup iterations whose macro steps
+   * are held to the one-sided energy bound.
+   *
+   * @return The length of the early window; zero for none.
+   */
+  std::size_t early_window() const { return early_window_; }
+
+  /**
+   * @brief Return the first iteration at which the mass matrix estimator
+   * restarts.
+   *
+   * @return The first restart iteration; zero for no restarts.
+   */
+  std::size_t mass_matrix_switch_freq() const {
+    return mass_matrix_switch_freq_;
+  }
+
+  /**
    * @brief Return the target number of macro steps.
    *
    * @return The target number of macro steps.
@@ -629,6 +647,8 @@ class WarmupConfig {
   double mass_converge_tol_ = 1.0;
   double mass_init_count_ = 4.0;
   double mass_additive_smoothing_ = 1e-5;
+  std::size_t early_window_ = 0;
+  std::size_t mass_matrix_switch_freq_ = 0;
   double max_macro_steps_target_ = 15.0;
   double step_accept_rate_target_ = 0.8;
   double step_learning_rate_ = 0.05;
@@ -714,6 +734,46 @@ class WarmupConfigBuilder {
   WarmupConfigBuilder& mass_additive_smoothing(double v) {
     detail::validate_finite_positive(v, "mass_additive_smoothing");
     cfg_.mass_additive_smoothing_ = v;
+    return *this;
+  }
+
+  /**
+   * @brief Set the number of initial warmup iterations whose macro steps are
+   * held to the one-sided energy bound.
+   *
+   * In the early window a macro step is rejected only if the joint density
+   * is not finite or falls by more than the maximum Hamiltonian error, step
+   * size adaptation sees any gain as full acceptance, and reversibility is not
+   * checked. A chain started where the log density is very steep, such as a
+   * scale parameter far below its posterior, then climbs out instead of
+   * rejecting every step. The two-sided bound applies after the window and
+   * always in sampling.
+   *
+   * @param[in] v The length of the early window in iterations; zero, the
+   * default, for none.
+   * @return This builder for chaining.
+   */
+  WarmupConfigBuilder& early_window(std::size_t v) {
+    cfg_.early_window_ = v;
+    return *this;
+  }
+
+  /**
+   * @brief Set the first iteration at which the mass matrix estimator
+   * restarts.
+   *
+   * With a value `n` greater than zero, the mass matrix and minimum micro step
+   * estimators restart at iterations `n`, `2 n`, `4 n`, ... below half the
+   * maximum number of warmup iterations, each discarding its observations so
+   * that the estimate at the end of warmup reflects only the final window and
+   * not the draws far from the posterior early in warmup.
+   *
+   * @param[in] v The first restart iteration; zero, the default, for no
+   * restarts.
+   * @return This builder for chaining.
+   */
+  WarmupConfigBuilder& mass_matrix_switch_freq(std::size_t v) {
+    cfg_.mass_matrix_switch_freq_ = v;
     return *this;
   }
 
@@ -865,6 +925,9 @@ inline std::ostream& operator<<(std::ostream& out, const WarmupConfig& cfg) {
       << "  mass_converge_tol        = " << cfg.mass_converge_tol() << "\n"
       << "  mass_init_count          = " << cfg.mass_init_count() << "\n"
       << "  mass_additive_smoothing  = " << cfg.mass_additive_smoothing()
+      << "\n"
+      << "  early_window             = " << cfg.early_window() << "\n"
+      << "  mass_matrix_switch_freq  = " << cfg.mass_matrix_switch_freq()
       << "\n"
       << "  max_macro_steps_target   = " << cfg.max_macro_steps_target() << "\n"
       << "  step_accept_rate_target  = " << cfg.step_accept_rate_target()

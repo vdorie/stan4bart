@@ -60,6 +60,21 @@ enum class Direction {
 };
 
 /**
+ * @brief The bound on the energy error of a macro step.
+ *
+ * Only `TwoSided` leaves the target distribution invariant. `OneSided` is for
+ * early warmup: a chain started far in a tail can face a slope so steep that
+ * every step raises the joint density by more than the maximum error, which
+ * the two-sided bound rejects at every step size.
+ */
+enum class EnergyBound {
+  TwoSided, /**< The joint density changes by at most the maximum error in
+               either direction, and the step size choice is reversible. */
+  OneSided  /**< The joint density is finite and falls by at most the maximum
+               error; any gain is accepted and reversibility is not checked. */
+};
+
+/**
  * @brief A type definition for constructing `Direction::Backward` constants.
  */
 using Backward_t = std::integral_constant<Direction, Direction::Backward>;
