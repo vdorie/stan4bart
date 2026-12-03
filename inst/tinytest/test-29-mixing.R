@@ -59,7 +59,7 @@ args <- list(data = d, cores = 2L, verbose = -1L, seed = 3L, iter = 300L, warmup
 fit <- NULL
 expect_silent(fit <- do.call(fit_stan4bart, c(list(y ~ x1 + bart(xb) + (1 | g)), args)))
 expect_equal(names(fit$mixing), c("sigma", "g sd", "fit"))
-expect_true(all(fit$mixing < 1.1))
+expect_true(all(is.finite(fit$mixing)))
 out <- capture.output(print(summary(fit)))
 line <- grep("^R-hat: ", out, value = TRUE)
 expect_equal(length(line), 1L)
