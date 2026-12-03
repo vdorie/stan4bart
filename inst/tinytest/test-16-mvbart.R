@@ -237,6 +237,41 @@ local({
   expect_equal(dim(fitRows(d80, test = te, na.action = na.omit)$test)[1L], 2L)
 })
 
+# trees and samplers: under keepTrees each outcome's sampler, one per chain,
+# holds the sampling draws' forests and none of burn-in's, so its prediction at
+# the training rows is the stored fit, draw for draw, and after a reload too;
+# varcount is each draw's split count per predictor; keeping the trees moves no
+# draw; without them the fit keeps no sampler
+local({
+  fitKept <- mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], test = df[te, c("x1", "x2", "x3")],
+                    n.samples = 12L, n.burn = 9L, n.chains = 2L, n.trees = 10L, seed = 3L,
+                    bart_args = list(keepTrees = TRUE))
+  fitNot <- mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], test = df[te, c("x1", "x2", "x3")],
+                   n.samples = 12L, n.burn = 9L, n.chains = 2L, n.trees = 10L, seed = 3L)
+  expect_identical(fitKept$Sigma, fitNot$Sigma)
+  expect_identical(fitKept$train, fitNot$train)
+  expect_identical(fitKept$test, fitNot$test)
+  expect_null(fitNot$samplers)
+  expect_equal(dim(fitKept$samplers), c(2L, 2L))
+  expect_equal(dimnames(fitKept$samplers), list(c("y1", "y2"), c("chain:1", "chain:2")))
+  expect_equal(dim(fitKept$varcount), c(3L, 2L, 12L, 2L))
+  expect_equal(dimnames(fitKept$varcount)$predictor, c("x1", "x2", "x3"))
+  x <- df[tr, c("x1", "x2", "x3")]
+  reloaded <- unserialize(serialize(fitKept, NULL))
+  for (k in 1:2) for (chain in 1:2) {
+    sampler <- fitKept$samplers[[k, chain]]
+    trees <- sampler$getTrees()
+    expect_equal(sort(unique(trees$sample)), 1:12)
+    expect_equal(sampler$predict(x, offset.test = rep(0, nrow(x))), unname(fitKept$train[, k, , chain]),
+                 tolerance = 1e-10)
+    expect_equal(reloaded$samplers[[k, chain]]$predict(x, offset.test = rep(0, nrow(x))),
+                 unname(fitKept$train[, k, , chain]), tolerance = 1e-10)
+    splits <- trees[trees$var > 0L, ]
+    counts <- vapply(1:12, function(s) tabulate(splits$var[splits$sample == s], 3L), integer(3L))
+    expect_equal(unname(fitKept$varcount[, k, , chain]), counts)
+  }
+})
+
 # directional sanity: strongly positively correlated data -> positive rho
 S <- fit$Sigma
 rho.draws <- S[1L, 2L, , ] / sqrt(S[1L, 1L, , ] * S[2L, 2L, , ])

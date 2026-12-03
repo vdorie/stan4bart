@@ -141,8 +141,15 @@ mvbart <-
   for (nm in intersect(names(bart_args), setdiff(ctrlFormals, c(names(ctrlCall), cutArgs))))
     ctrlCall[[nm]] <- bart_args[[nm]]
   control <- eval(ctrlCall)
+  ## Trees, when kept, are kept from the first sampling sweep (bart()'s
+  ## pattern): every sweep is run(0, 1), so burn-in stores nothing and moves no
+  ## draw, and the store is sized to n.samples when the control is switched.
+  keepTrees <- control@keepTrees
+  control@keepTrees <- FALSE
 
-  nIter <- as.integer(n.burn) + as.integer(n.samples)
+  n.burn <- as.integer(n.burn)
+  n.samples <- as.integer(n.samples)
+  nIter <- n.burn + n.samples
 
   ## ---- one coupled Gibbs chain ------------------------------------------
   run_chain <- function(chainSeed) {
@@ -172,6 +179,9 @@ mvbart <-
       if (!is.null(bart_args[["k"]]))
         dbCall$leaf.prior <- bquote(normal(.(bart_args[["k"]])))
       samplers[[k]] <- eval(dbCall)
+      ## burn-in predicts no test row; the rows were checked at creation
+      if (hasTest && n.burn > 0L)
+        samplers[[k]]$setTestPredictorAndOffset(NULL, NULL)
     }
 
     ## Initialise structural residuals with one uncoupled sweep per equation,
@@ -188,11 +198,24 @@ mvbart <-
     SigmaDraws <- array(0.0, c(q, q, n.samples))
     fTrain <- array(0.0, c(n, q, n.samples))
     fTest <- if (hasTest) array(0.0, c(nTest, q, n.samples)) else NULL
+    predictors <- colnames(samplers[[1L]]$data@x)
+    varcount <- array(0L, c(length(predictors), q, n.samples))
     mMax <- numeric(n.samples)
     driftMax <- 0.0
 
     for (it in seq_len(nIter)) {
       drift <- 0.0
+
+      if (it == n.burn + 1L) for (k in seq_len(q)) {
+        if (keepTrees) {
+          samplingControl <- samplers[[k]]$control
+          samplingControl@keepTrees <- TRUE
+          samplingControl@n.samples <- n.samples
+          samplers[[k]]$setControl(samplingControl)
+        }
+        if (hasTest && n.burn > 0L)
+          samplers[[k]]$setTestPredictorAndOffset(Xtest, rep(0.0, nTest))
+      }
 
       ## Forest sweep: update each equation against fresh residuals.
       Sigma <- covariance$Sigma
@@ -215,6 +238,7 @@ mvbart <-
           s <- it - n.burn
           fTrain[, k, s] <- fk
           if (hasTest) fTest[, k, s] <- res$test[, 1L]      # offset.test == 0
+          varcount[, k, s] <- res$varcount[, 1L]
         }
       }
       driftMax <- max(driftMax, drift)
@@ -230,8 +254,11 @@ mvbart <-
         cat(sprintf("  sweep %4d/%4d  drift = %.3f\n", it, nIter, drift))
     }
 
-    list(Sigma = SigmaDraws, train = fTrain, test = fTest,
-         mMax = mMax, driftMax = driftMax)
+    ## a kept sampler stores its state, so a reloaded fit predicts
+    if (keepTrees) for (k in seq_len(q)) samplers[[k]]$storeState()
+
+    list(Sigma = SigmaDraws, train = fTrain, test = fTest, varcount = varcount, predictors = predictors,
+         mMax = mMax, driftMax = driftMax, samplers = if (keepTrees) samplers)
   }
 
   ## ---- chain seeds & sequential run --------------------------------------
@@ -276,6 +303,15 @@ mvbart <-
                   dim = c(nTest, q, n.samples, n.chains),
                   dimnames = list(observation = NULL, outcome = outcome.names,
                                   iterations = NULL, chain = chainNames))
+  predictorNames <- chainResults[[1L]]$predictors
+  varcount <- array(unlist(lapply(chainResults, `[[`, "varcount")),
+                    dim = c(length(predictorNames), q, n.samples, n.chains),
+                    dimnames = list(predictor = predictorNames, outcome = outcome.names,
+                                    iterations = NULL, chain = chainNames))
+  samplers <- NULL
+  if (keepTrees)
+    samplers <- matrix(unlist(lapply(chainResults, `[[`, "samplers"), recursive = FALSE),
+                       q, n.chains, dimnames = list(outcome.names, chainNames))
   mMax <- matrix(unlist(lapply(chainResults, `[[`, "mMax")), n.samples, n.chains,
                  dimnames = list(iterations = NULL, chain = chainNames))
   driftMax <- max(vapply(chainResults, `[[`, numeric(1L), "driftMax"))
@@ -286,7 +322,8 @@ mvbart <-
             "response scale may be mis-anchored. Consider a longer warmup or a ",
             "warmup-only response rescale.", call. = FALSE)
 
-  result <- list(Sigma = Sigma, train = train, test = test, mMax = mMax,
+  result <- list(Sigma = Sigma, train = train, test = test, varcount = varcount,
+                 samplers = samplers, mMax = mMax,
                  y = Y, outcome.names = outcome.names, na.action = attr(mf, "na.action"),
                  xlevels = xlevels,
                  n.samples = n.samples, n.burn = n.burn, n.chains = n.chains,
