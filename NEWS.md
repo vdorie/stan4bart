@@ -469,8 +469,8 @@
 * A fit given `seed` now leaves R's generator as it found it, as the help
   said; it used to leave it advanced past the seeds the fit drew.
 
-* `seed = NULL` now runs unseeded, as `seed = NA` does; it stopped with
-  "argument is of length zero".
+* `stan4bart(seed = NULL)` now runs unseeded, as `seed = NA` does; it stopped
+  with "argument is of length zero".
 
 * A coefficient prior many orders of magnitude wider than the posterior, such
   as `normal(0, 1e8, autoscale = FALSE)`, now fits as a flat prior does;

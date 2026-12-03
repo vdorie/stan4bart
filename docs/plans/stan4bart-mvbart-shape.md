@@ -195,8 +195,8 @@ Designs (22 cells):
 - Esser et al.'s cost-effectiveness design (their section 6.1): their outcome, effect and propensity functions,
   with targeted selection, on a public covariate set, since their trauma-care data are not public: the IHDP
   covariates (Hill 2011; the file stan4bart's ihdp/ scripts read), each of their covariates mapped to one of the
-  same kind (continuous to continuous, binary to binary, their three-level education to the mother's three
-  education indicators), named in the report as this project's adaptation. n = 140 (theirs) at error correlation
+  same kind (continuous to continuous, binary to binary, their three-level education to the mother's
+  education coded 1 to 3, momed3), named in the report as this project's adaptation. n = 140 (theirs) at error correlation
   -0.25, 0 and -0.5 (their main value and their Appendix A's), and the 747 rows the ihdp/ scripts use at -0.25. 4 cells. Every arm,
   as their ps-suBART, adds the posterior-mean propensity score from a probit bart() fit as a predictor.
 - The project's own probe of where the priors part (named as such): Esser et al.'s two Friedman #1 functions

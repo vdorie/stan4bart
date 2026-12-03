@@ -194,7 +194,7 @@ mvbart <-
 
     ## Initialise structural residuals with one uncoupled sweep per equation,
     ## then draw Sigma and a from their conditionals given those residuals,
-    ## a started at the prior mean of 1 / a.
+    ## a started at 2 / A^2, so 1 / a starts at its prior mean, A^2 / 2.
     E <- matrix(0.0, n, q)
     for (k in seq_len(q)) {
       samplers[[k]]$setSigma(sd(Y[, k]))
@@ -490,9 +490,9 @@ mvbart_trees <- function(object, chainNums = NULL, treeNums = NULL, sampleNums =
   outcomes <- factor(object$outcome.names, levels = object$outcome.names)
   trees <- list()
   for (k in seq_along(outcomes)) for (chain in chainNums) {
-    t <- do.call(object$samplers[[k, chain]]$getTrees, treeArgs)
-    trees[[length(trees) + 1L]] <- cbind(outcome = rep(outcomes[k], nrow(t)),
-                                         chain = rep(chain, nrow(t)), t)
+    chainTrees <- do.call(object$samplers[[k, chain]]$getTrees, treeArgs)
+    trees[[length(trees) + 1L]] <- cbind(outcome = rep(outcomes[k], nrow(chainTrees)),
+                                         chain = rep(chain, nrow(chainTrees)), chainTrees)
   }
   trees <- do.call(rbind, trees)
   row.names(trees) <- NULL

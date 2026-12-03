@@ -142,8 +142,7 @@ mvbart(formula,
     The outcomes' trees are fit to the same rows, so where they miss the
     truth they tend to miss it together, and the errors they leave correlate
     beyond the true errors. This moves the estimated correlation, most where
-    the predictors explain nearly all of each outcome; it shrinks as the
-    number of rows grows.
+    the predictors explain nearly all of each outcome.
   }
   \subsection{Not built}{
     \code{mvbart} has no random-effect component, no weights or offsets, and
