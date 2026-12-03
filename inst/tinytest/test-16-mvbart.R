@@ -360,21 +360,27 @@ local({
   expect_equal(unique(extract(one, "trees")$chain), 1L)
 })
 
-# ppd: one joint N_q(0, Sigma) draw per posterior draw and row; over 4000 rows
-# of one planted draw at correlation 0.7 each sample covariance entry lies
-# within 4 standard errors, sigma_j sigma_k sqrt((1 + rho_jk^2) / 4000), of
-# that draw's
+# ppd: one joint N_q(0, Sigma) draw per posterior draw and row, Sigma that
+# draw's own, chain by chain. Four planted draws, two per chain, with distinct
+# covariances; over 4000 rows each draw's sample covariance entry lies within 4
+# standard errors, sigma_j sigma_k sqrt((1 + rho_jk^2) / 4000), of its own
+# draw's, so noise taken from another draw or chain, or without the
+# correlation, fails
 local({
-  S <- matrix(c(1, 1.4, 1.4, 4), 2L)
-  planted <- structure(list(train = array(0.0, c(4000L, 2L, 1L, 1L)),
-                            Sigma = array(S, c(2L, 2L, 1L, 1L))),
+  S <- list(matrix(c(1, 0.9, 0.9, 1), 2L), matrix(c(1, -0.9, -0.9, 1), 2L),
+            matrix(c(25, 0, 0, 0.04), 2L), matrix(c(4, 1.9, 1.9, 1), 2L))
+  planted <- structure(list(train = array(0.0, c(4000L, 2L, 2L, 2L)),
+                            Sigma = array(unlist(S), c(2L, 2L, 2L, 2L))),
                        class = "mvbartFit")
-  set.seed(17L)
-  e <- extract(planted, "ppd")[, , 1L]
-  C <- crossprod(e) / 4000
-  R <- cov2cor(S)
-  se <- sqrt(outer(diag(S), diag(S)) * (1 + R^2) / 4000)
-  expect_true(all(abs(C - S) < 4 * se), info = paste(round(C, 3), collapse = " "))
+  set.seed(18L)
+  e <- extract(planted, "ppd", combine_chains = FALSE)
+  for (chain in 1:2) for (s in 1:2) {
+    Ss <- S[[2L * (chain - 1L) + s]]
+    C <- crossprod(e[, , s, chain]) / 4000
+    se <- sqrt(outer(diag(Ss), diag(Ss)) * (1 + cov2cor(Ss)^2) / 4000)
+    expect_true(all(abs(C - Ss) < 4 * se),
+                info = sprintf("draw %d chain %d: %s", s, chain, paste(round(C, 3), collapse = " ")))
+  }
 })
 
 # rows on predict: a new row missing a value in a column that had missing values
