@@ -478,7 +478,8 @@ package_samples <- function(chain_results, bart_var_names, store = "fits") {
   # docs/design/walnuts.md (storage policy).
   if (!is.null(chain_results[[1L]]$adaptation)) {
     step_size <- vapply(chain_results, function(cr) cr$adaptation$step_size, numeric(1L))
-    inv_mass  <- sapply(chain_results, function(cr) cr$adaptation$inv_mass)
+    # one parameter makes sapply() return a vector, which has no dimnames
+    inv_mass  <- do.call(cbind, lapply(chain_results, function(cr) cr$adaptation$inv_mass))
     dimnames(inv_mass) <- list(parameter = NULL, chain = chain_names)
     adaptation <- list(step_size = setNames(step_size, chain_names), inv_mass = inv_mass)
 
@@ -494,7 +495,7 @@ package_samples <- function(chain_results, bart_var_names, store = "fits") {
     }
 
     if (!is.null(chain_results[[1L]]$snapshot)) {
-      snapshot <- sapply(chain_results, function(cr) cr$snapshot)
+      snapshot <- do.call(cbind, lapply(chain_results, function(cr) cr$snapshot))
       dimnames(snapshot) <- list(parameters = names(chain_results[[1L]]$snapshot),
                                  chain = chain_names)
       adaptation$snapshot <- snapshot
