@@ -48,7 +48,9 @@
   default, \code{\link[dbarts]{na.keepPredictors}}, keeps every row: a missing
   value is predicted in a column that had missing values in the training rows,
   and refused, naming the column, in one that had none. \code{\link{na.omit}}
-  drops every row with a missing value.}
+  drops every row with a missing value; \code{\link{na.exclude}} drops it for
+  prediction and returns it as a row of \code{NA}, as \code{predict} does for
+  \code{\link[dbarts]{bart}} fits.}
   \item{\dots}{for \code{extract(type = "trees")}, \code{chainNums},
   \code{sampleNums} and \code{treeNums} select chains, draws and trees, as in
   \code{\link[dbarts:dbartsSampler-class]{getTrees}}; otherwise unused, and

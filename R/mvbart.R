@@ -307,10 +307,11 @@ mvbart <-
                                  iterations = NULL, chain = chainNames))
   test <- NULL
   if (hasTest)
-    test <- array(unlist(lapply(chainResults, `[[`, "test")),
-                  dim = c(nTest, q, n.samples, n.chains),
-                  dimnames = list(observation = NULL, outcome = outcome.names,
-                                  iterations = NULL, chain = chainNames))
+    test <- mvbart_pad_rows(attr(Xtest, "na.action"),
+                            array(unlist(lapply(chainResults, `[[`, "test")),
+                                  dim = c(nTest, q, n.samples, n.chains),
+                                  dimnames = list(observation = NULL, outcome = outcome.names,
+                                                  iterations = NULL, chain = chainNames)))
   predictorNames <- chainResults[[1L]]$predictors
   varcount <- array(unlist(lapply(chainResults, `[[`, "varcount")),
                     dim = c(length(predictorNames), q, n.samples, n.chains),
@@ -415,6 +416,19 @@ mvbart_draw_covariance <- function(E, a, prior)
 mvbart_frame_new <- function(terms, xlevels, newdata, na.action)
   model.frame(delete.response(terms), as.data.frame(newdata), na.action = na.action,
               xlev = xlevels)
+
+## Rows of 'x' along its first dimension on the rows given, as stats::naresid
+## returns them for a matrix: a row 'omit' records as "exclude" holds NA.
+mvbart_pad_rows <- function(omit, x)
+{
+  d <- dim(x)
+  dn <- dimnames(x)
+  dim(x) <- c(d[1L], prod(d[-1L]))
+  x <- stats::naresid(omit, x)
+  dim(x) <- c(nrow(x), d[-1L])
+  dimnames(x) <- dn
+  x
+}
 
 ## ---- methods ----------------------------------------------------------------
 ## Draws are observations x outcomes x draws, as stan4bart's methods put
@@ -556,7 +570,8 @@ residuals.mvbartFit <- function(object, ...)
 ## New rows are framed as the training rows were and predicted by every kept
 ## sampler; a missing value is taken where training had missing values in its
 ## column and refused, naming the column, where it had none, unless 'na.action'
-## drops the row.
+## drops the row. A row na.exclude drops comes back as NA, as predict.bart
+## returns it.
 predict.mvbartFit <-
   function(object, newdata,
            type = c("ev", "ppd"),
@@ -578,6 +593,7 @@ predict.mvbartFit <-
   for (chain in seq_len(d[4L])) for (k in seq_len(d[2L]))
     ev[, k, , chain] <- object$samplers[[k, chain]]$predict(X, offset.test = rep(0.0, nrow(X)))
   if (type == "ppd") ev <- mvbart_add_noise(ev, object$Sigma)
+  ev <- mvbart_pad_rows(attr(X, "na.action"), ev)
   if (combine_chains) combine_chains_f(ev) else ev
 }
 

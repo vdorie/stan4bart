@@ -52,7 +52,8 @@ mvbart(formula,
   value. A row missing any outcome is dropped, and recorded so that
   \code{fitted} and \code{residuals} return a row of \code{NA} for it.
   \code{\link{na.omit}} and \code{\link{na.exclude}} drop every row with a
-  missing value. The same function frames \code{test}.}
+  missing value. The same function frames \code{test}; a test row
+  \code{na.exclude} drops is returned as a row of \code{NA}.}
   \item{test}{an optional data frame of predictors at which each outcome's
   trees are evaluated for every kept draw. A missing value is predicted in a
   column that had missing values in the training rows, and refused, naming

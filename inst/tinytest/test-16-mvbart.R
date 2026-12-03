@@ -249,7 +249,15 @@ local({
   expect_true(all(is.finite(f$test)))
   te$x2[3L] <- NA
   expect_error(fitRows(d80, test = te), "'x2'")
-  expect_equal(dim(fitRows(d80, test = te, na.action = na.omit)$test)[1L], 2L)
+  omitted <- fitRows(d80, test = te, na.action = na.omit)
+  expect_equal(dim(omitted$test)[1L], 2L)
+  # na.exclude drops the same rows and returns each as a row of NA
+  excluded <- fitRows(d80, test = te, na.action = na.exclude)
+  expect_equal(dim(excluded$test)[1L], 4L)
+  expect_true(all(is.na(excluded$test[c(1L, 3L), , , ])))
+  expect_identical(excluded$test[c(2L, 4L), , , , drop = FALSE], omitted$test)
+  expect_equal(dim(fitted(excluded, sample = "test")), c(4L, 2L))
+  expect_true(all(is.na(fitted(excluded, sample = "test")[c(1L, 3L), ])))
 })
 
 # trees and samplers: under keepTrees each outcome's sampler, one per chain,
@@ -403,6 +411,17 @@ local({
   kept <- predict(f, new, na.action = na.omit)
   expect_equal(dim(kept), c(1L, 2L, 4L))
   expect_equal(kept[1L, , ], predict(f, new[3L, ])[1L, , ])
+  # na.exclude drops them too and returns each as a row of NA, as predict.bart
+  # does, in every type and chain layout
+  excluded <- predict(f, new, na.action = na.exclude)
+  expect_equal(dim(excluded), c(3L, 2L, 4L))
+  expect_true(all(is.na(excluded[1:2, , ])))
+  expect_equal(excluded[3L, , ], kept[1L, , ])
+  set.seed(6L)
+  ppd <- predict(f, new, type = "ppd", combine_chains = FALSE, na.action = na.exclude)
+  expect_equal(dim(ppd), c(3L, 2L, 4L, 1L))
+  expect_true(all(is.na(ppd[1:2, , , ])))
+  expect_false(anyNA(ppd[3L, , , ]))
 })
 
 # directional sanity: strongly positively correlated data -> positive rho
