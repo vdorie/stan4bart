@@ -321,14 +321,17 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
   // A start whose residual scale is far below its posterior (init_r draws the
   // log scale uniformly) faces a gradient too steep for the two-sided energy
   // bound, and its squared gradient swamps the mass estimate. The first 30%
-  // of warmup, nutpie's early phase, takes the one-sided bound; the mass
-  // estimate restarts at 50, 100, 200, ... below half of warmup, so it is
-  // frozen from the final window alone, as Stan's windows are.
+  // of warmup, nutpie's early phase, takes the one-sided bound, and there the
+  // mass estimate sees gradients clipped at 1e6, as nutpie's early phase
+  // clips them; the mass and step size estimates restart at 50, 100, 200, ...
+  // below half of warmup, so they are frozen from the final window alone, as
+  // Stan's windows are.
   const std::size_t warmup_iter = num_warmup > 0 ? static_cast<std::size_t>(num_warmup) : 1;
   impl_->warmup_cfg = walnutpie::WarmupConfigBuilder()
                           .min_max_iter(warmup_iter, warmup_iter)
                           .step_accept_rate_target(step_accept_rate_target)
                           .early_window(3 * warmup_iter / 10)
+                          .early_gradient_clip(1e6)
                           .mass_matrix_switch_freq(50)
                           .build();
   impl_->sampling_cfg = walnutpie::SamplingConfigBuilder().build();
