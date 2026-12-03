@@ -93,11 +93,15 @@ cp "$(dirname "$up")/../LICENSE" "$dest/WALNUTPIE_LICENSE"
 
 # Reapply the local patches, in name order. Neither path fuzzes: a patch whose
 # context moved upstream fails here and is re-derived against the new sha.
+# Inside a git repository, as inst/include is, git apply reads the patch's
+# paths from the repository's top and skips, with exit status 0, every path
+# outside the current directory; the ceiling stops it from finding the
+# repository, so it applies against $dest as patch does.
 for p in "$patch_dir"/*.patch; do
   [ -f "$p" ] || continue
   echo "applying $(basename "$p")"
   if command -v git > /dev/null 2>&1; then
-    (cd "$dest" && git apply -p1 "$p")
+    (cd "$dest" && GIT_CEILING_DIRECTORIES="$(dirname "$PWD")" git apply -p1 "$p")
   else
     (cd "$dest" && patch -p1 -F0 --quiet < "$p")
   fi
