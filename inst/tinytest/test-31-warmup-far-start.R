@@ -20,10 +20,10 @@ if (at_home()) local({
   se <- sqrt(diag(vcov(ols)))[c("x1", "x2")]
 
   # every chain's mean within four standard errors of least squares and its sd
-  # within half to twice the standard error. At init_r 8, seed 1 started a
-  # chain so far down the scale that without the one-sided bound it does not
-  # move; seed 4 started one that, with the mass estimate never restarted,
-  # samples with a sd under a third of the standard error. At init_r 15, seed
+  # within half to twice the standard error. At init_r 8, seeds 1 and 4 each
+  # started a chain so far down the scale that, held to the two-sided bound in
+  # early warmup, it does not reach the posterior: seed 1's is over ten
+  # standard errors off, and seed 4's does not move at all. At init_r 15, seed
   # 12 started one that, with the step size not restarted with the mass, is
   # hundreds of standard errors off; seed 21 one that, with the early gradients
   # unclipped, keeps a collapsed inverse mass and does not move.
