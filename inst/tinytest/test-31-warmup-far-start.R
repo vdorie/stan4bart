@@ -34,7 +34,7 @@ if (at_home()) local({
   for (seed in c(1L, 4L)) {
     fit <- stan4bart(y ~ x1 + x2 + bart(xb), df, init_r = init_r, seed = seed,
                      cores = 1L, verbose = -1L,
-                     bart_args = list(n.trees = 20L, n.threads = 1L))
+                     bart_args = list(n.trees = 20L))
     fixef <- extract(fit, "fixef", combine_chains = FALSE)[names(b), , , drop = FALSE]
     z <- abs(apply(fixef, c(1L, 3L), mean) - b) / se
     sd_ratio <- apply(fixef, c(1L, 3L), sd) / se
@@ -58,7 +58,7 @@ if (at_home()) local({
   # fails this case.
   fit <- stan4bart(y ~ x1 + x2 + bart(xb), df, init_r = 30, seed = 4L, chains = 2L,
                    warmup = 0L, iter = 20L, cores = 1L, verbose = -1L,
-                   bart_args = list(n.trees = 20L, n.threads = 1L))
+                   bart_args = list(n.trees = 20L))
   draws <- as.array(fit, pars = c("fixef", "sigma"))
   z <- abs(draws[, , "x1"] - b[["x1"]]) / se[["x1"]]
   expect_true(all(z > 1000) && all(apply(draws, c(2L, 3L), function(v) all(v == v[1L]))),
@@ -84,7 +84,7 @@ if (at_home() && requireNamespace("lme4", quietly = TRUE)) local({
   se <- sqrt(diag(as.matrix(vcov(ref))))[c("x1", "x2")]
   for (seed in c(1L, 16L)) {
     fit <- stan4bart(y ~ x1 + x2 + (1 + x1 | g) + bart(xb), df, init_r = 10, seed = seed, cores = 1L,
-                     verbose = -1L, bart_args = list(n.trees = 20L, n.threads = 1L))
+                     verbose = -1L, bart_args = list(n.trees = 20L))
     fixef <- extract(fit, "fixef", combine_chains = FALSE)[names(b), , , drop = FALSE]
     z <- abs(apply(fixef, c(1L, 3L), mean) - b) / se
     sigma_ratio <- colMeans(extract(fit, "sigma", combine_chains = FALSE)) / sigma(ref)
@@ -123,7 +123,7 @@ if (at_home()) local({
       NULL
     }
     stan4bart(y ~ x1 + x2 + bart(xb), df, init_r = 30, chains = 4L, warmup = 10L, iter = 11L, seed = seed,
-              cores = 1L, verbose = -1L, bart_args = list(n.trees = 20L, n.threads = 1L),
+              cores = 1L, verbose = -1L, bart_args = list(n.trees = 20L),
               callback = record_first)
     expect_true(length(first) == 8L && all(abs(first) < 15),
                 info = sprintf("binary, init_r 30, seed %d: coordinates after the first sweep %s", seed,
@@ -134,7 +134,7 @@ if (at_home()) local({
   se <- sqrt(diag(vcov(ref)))[c("x1", "x2")]
   for (seed in c(1L, 3L)) {
     fit <- stan4bart(y ~ x1 + x2 + bart(xb), df, init_r = 30, seed = seed, cores = 1L, verbose = -1L,
-                     bart_args = list(n.trees = 20L, n.threads = 1L))
+                     bart_args = list(n.trees = 20L))
     fixef <- extract(fit, "fixef", combine_chains = FALSE)[names(b), , , drop = FALSE]
     z <- abs(apply(fixef, c(1L, 3L), mean) - b) / se
     expect_true(all(z < 4),
@@ -162,7 +162,7 @@ if (at_home()) local({
   searched <- 2^-ceiling(log2(sqrt(L) / 2))
   fit_warmup <- function(warmup, ...)
     stan4bart(y ~ x1 + x2 + bart(xb), df, init_r = 30, chains = 2L, warmup = warmup, iter = warmup + 1L,
-              seed = 1L, cores = 1L, verbose = -1L, bart_args = list(n.trees = 20L, n.threads = 1L), ...)
+              seed = 1L, cores = 1L, verbose = -1L, bart_args = list(n.trees = 20L), ...)
   fit <- fit_warmup(1L, save_warmup = TRUE)
   first_step <- fit$warmup$stan["stepsize__", 1L, ]
   expect_true(all(first_step == searched),
@@ -194,7 +194,7 @@ if (at_home()) local({
     stan4bart(y ~ x1 + x2 + x3 + x4 + bart(xb), df, offset = f, offset_type = "bart",
               prior = student_t(1, 0, 2.5, autoscale = FALSE), chains = 2L, warmup = 1000L,
               iter = 1100L, seed = 19L, cores = 1L, verbose = -1L,
-              bart_args = list(n.trees = 75L, n.threads = 1L)),
+              bart_args = list(n.trees = 75L)),
     warning = function(w) {
       if (startsWith(conditionMessage(w), "Some predictor variables are on very different scales"))
         invokeRestart("muffleWarning")
@@ -232,7 +232,7 @@ if (at_home()) local({
     df$y <- c(x %*% rep(c(1, -1), length.out = K) + cell$signal * sin(2 * pi * df$xb) + rnorm(n, 0, cell$noise))
     fit <- stan4bart(as.formula(paste("y ~", paste(colnames(x), collapse = " + "), "+ bart(xb)")), df,
                      chains = 2L, warmup = 450L, iter = 900L, seed = cell$seed, cores = 1L, verbose = -1L,
-                     bart_args = list(n.trees = 20L, n.threads = 1L))
+                     bart_args = list(n.trees = 20L))
     coord_scale <- 2.5 * sd(df$y) / apply(x, 2L, sd)
     fixef <- extract(fit, "fixef", combine_chains = FALSE)[colnames(x), , , drop = FALSE]
     posterior_var <- apply(fixef, 1L, function(draws) var(c(draws))) / coord_scale^2
@@ -270,7 +270,7 @@ if (at_home()) local({
       NULL
     }
     stan4bart(y ~ x1 + x2 + (1 | g) + bart(xb), df, chains = 4L, warmup = 10L, iter = 11L, seed = seed,
-              cores = 1L, verbose = -1L, bart_args = list(n.trees = 25L, n.threads = 1L),
+              cores = 1L, verbose = -1L, bart_args = list(n.trees = 25L),
               callback = record_first)
     expect_true(length(level) == 4L && all(abs(level) < 4),
                 info = sprintf("seed %d: mean of the intercepts after the first sweep %s", seed,

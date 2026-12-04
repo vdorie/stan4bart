@@ -55,6 +55,35 @@ check_bart_args_named <- function(bart_args, arg = "bart_args") {
   invisible(NULL)
 }
 
+# The dbartsControl names both stan4bart() and mvbart() refuse in bart_args, each with
+# the reason it cannot apply, 'who' naming the function. Each function sets the rest
+# of its own names in a table passed as 'own', a named character vector of reasons,
+# which takes precedence. The first name given that is refused stops the call, naming
+# where the setting lives, rather than being overridden or dropped without a word.
+# keepTrainingFits and keepFits are refused because neither function can run without
+# the fits it reads; the three cutoffs and the grow-from-root cap are settings of
+# paths neither function takes.
+refuse_bart_args <- function(bart_args, who, own = character())
+{
+  shared <- c(
+    updateState = paste0(who, " keeps each sampler's state itself"),
+    keepTrainingFits = paste0(who, " reads each sampler's fits, so they are always kept"),
+    keepFits = paste0(who, " reads each sampler's fits, so they are always kept"),
+    categoricalExhaustiveCap = paste0("only the grow-from-root scan reads it, and ",
+                                      who, " never runs one"),
+    testFitParallelCutoff = paste0("it routes work to spare threads, and ", who,
+                                   " runs each sampler on one thread"),
+    predictParallelCutoff = paste0("it routes work to spare threads, and ", who,
+                                   " runs each sampler on one thread"),
+    sparseDensityThreshold = paste0("it lays out a sparse design, and ", who,
+                                    " builds dense ones"))
+  reasons <- c(own, shared[setdiff(names(shared), names(own))])
+  refused <- intersect(names(bart_args), names(reasons))
+  if (length(refused) > 0L)
+    stop("bart_args cannot set '", refused[1L], "'; ", reasons[[refused[1L]]], call. = FALSE)
+  invisible(NULL)
+}
+
 # A fit's chains, every one in one dbarts sampler that runs them on its own
 # threads: the parametric step and the hand-off run on the chain's thread,
 # inside the sampler's run (init.cpp). Returns one list per chain.
@@ -629,6 +658,20 @@ stan4bart_fit <-
   # unrecognized
   if ("node.prior" %in% names(bart_args))
     stop("bart_args: 'node.prior' is now 'leaf.prior'", call. = FALSE)
+
+  # a name stan4bart sets itself, or whose value could not apply, is refused by
+  # name, pointing to where it is set, rather than dropped in silence: the
+  # control below fixes the counts, the thinning and the thread, and the C++
+  # resets the sampler's printing to quiet after creation
+  refuse_bart_args(bart_args, "stan4bart",
+    own = c(n.samples = "use stan4bart's own 'iter' and 'warmup' arguments",
+            n.burn = "use stan4bart's own 'warmup' argument",
+            n.chains = "use stan4bart's own 'chains' argument",
+            n.thin = "use stan4bart's own 'skip' argument",
+            verbose = "use stan4bart's own 'verbose' argument",
+            printEvery = "stan4bart prints its own progress; see its 'verbose' argument",
+            printCutoffs = "stan4bart prints its own progress; see its 'verbose' argument",
+            n.threads = "stan4bart runs each chain's BART sampler on one thread; 'cores' sets how many chains run at once"))
 
   # every bart_args name has to be consumed by something below - either a
   # dbartsControl/dbartsSpec formal, one of the k/power/base/split.probs

@@ -575,13 +575,31 @@ expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ],
                     n.samples = 2L, n.burn = 1L, n.chains = 1L, n.trees = 3L,
                     seed = 5L, bart_args = list(seed = 5L)),
              "bart_args cannot set 'seed'; use mvbart's own 'seed' argument", fixed = TRUE)
-for (nm in c("n.samples", "n.burn", "n.chains", "verbose", "n.threads", "updateState"))
+# each refusal's text is pinned, the shared ones as the sibling stan4bart() words them
+mvRefusals <- c(
+  n.samples = "use mvbart's own 'n.samples' argument",
+  n.burn = "use mvbart's own 'n.burn' argument",
+  n.chains = "use mvbart's own 'n.chains' argument",
+  n.trees = "use mvbart's own 'n.trees' argument",
+  verbose = "use mvbart's own 'verbose' argument",
+  seed = "use mvbart's own 'seed' argument",
+  rngSeed = "use mvbart's own 'seed' argument",
+  n.thin = "mvbart advances each forest by one sweep per covariance draw; 'n.burn' and 'n.samples' count those sweeps",
+  printEvery = "mvbart prints its own progress; see its 'verbose' argument",
+  printCutoffs = "mvbart prints its own progress; see its 'verbose' argument",
+  n.threads = "mvbart runs each outcome's sampler on one thread",
+  updateState = "mvbart keeps each sampler's state itself",
+  keepTrainingFits = "mvbart reads each sampler's fits, so they are always kept",
+  keepFits = "mvbart reads each sampler's fits, so they are always kept",
+  categoricalExhaustiveCap = "only the grow-from-root scan reads it, and mvbart never runs one",
+  testFitParallelCutoff = "it routes work to spare threads, and mvbart runs each sampler on one thread",
+  predictParallelCutoff = "it routes work to spare threads, and mvbart runs each sampler on one thread",
+  sparseDensityThreshold = "it lays out a sparse design, and mvbart builds dense ones")
+for (nm in names(mvRefusals))
   expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ],
                       n.samples = 2L, n.burn = 1L, n.chains = 1L, n.trees = 3L,
-                      seed = 5L, bart_args = setNames(list(TRUE), nm)),
-               paste0("bart_args cannot set '", nm, "'; ",
-                      if (nm %in% c("n.threads", "updateState")) "mvbart " else
-                        paste0("use mvbart's own '", nm, "' argument")),
+                      seed = 5L, bart_args = setNames(list(3L), nm)),
+               paste0("bart_args cannot set '", nm, "'; ", mvRefusals[[nm]]),
                fixed = TRUE, info = nm)
 
 # an entry without a name gives no argument and is refused, not dropped

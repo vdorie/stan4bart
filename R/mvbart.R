@@ -123,23 +123,26 @@ mvbart <-
                                           verbose = FALSE))
   ctrlFormals <- names(formals(dbarts::dbartsControl))
   check_bart_args_named(bart_args)
-  ## A name mvbart sets itself is refused by name, pointing to where it is set,
-  ## rather than overridden in silence; the seeds are derived per chain and
-  ## per equation, so neither spelling of the rng seed is taken. A name that
+  ## A name mvbart sets itself, or whose value could not apply or would change
+  ## what a sweep does, is refused by name, pointing to where it is set, rather
+  ## than overridden or dropped in silence; the seeds are derived per chain and
+  ## per equation, so neither spelling of the rng seed is taken. n.thin would
+  ## run several forest sweeps per covariance draw, and printEvery and
+  ## printCutoffs read a verbose control that mvbart never sets. A name that
   ## matches no control formal is refused too, so a typo or a renamed dbarts
   ## argument does not look honored.
-  ownArgs <- c(n.samples = "use mvbart's own 'n.samples' argument",
-               n.burn = "use mvbart's own 'n.burn' argument",
-               n.chains = "use mvbart's own 'n.chains' argument",
-               n.trees = "use mvbart's own 'n.trees' argument",
-               verbose = "use mvbart's own 'verbose' argument",
-               seed = "use mvbart's own 'seed' argument",
-               rngSeed = "use mvbart's own 'seed' argument",
-               n.threads = "mvbart runs each outcome's sampler on one thread",
-               updateState = "mvbart keeps each sampler's state itself")
-  owned <- intersect(names(bart_args), names(ownArgs))
-  if (length(owned) > 0L)
-    stop("bart_args cannot set '", owned[1L], "'; ", ownArgs[[owned[1L]]], call. = FALSE)
+  refuse_bart_args(bart_args, "mvbart",
+    own = c(n.samples = "use mvbart's own 'n.samples' argument",
+            n.burn = "use mvbart's own 'n.burn' argument",
+            n.chains = "use mvbart's own 'n.chains' argument",
+            n.trees = "use mvbart's own 'n.trees' argument",
+            verbose = "use mvbart's own 'verbose' argument",
+            seed = "use mvbart's own 'seed' argument",
+            rngSeed = "use mvbart's own 'seed' argument",
+            n.thin = "mvbart advances each forest by one sweep per covariance draw; 'n.burn' and 'n.samples' count those sweeps",
+            printEvery = "mvbart prints its own progress; see its 'verbose' argument",
+            printCutoffs = "mvbart prints its own progress; see its 'verbose' argument",
+            n.threads = "mvbart runs each outcome's sampler on one thread"))
   unknown <- setdiff(names(bart_args), c(ctrlFormals, "k"))
   if (length(unknown) > 0L)
     stop("bart_args has unrecognized name", if (length(unknown) > 1L) "s" else "", ": ",

@@ -25,6 +25,13 @@
             model arguments (\code{sigma}, \code{resid.prior},
             \code{resid.dist}) are refused. A name in \code{bart_args} that
             nothing recognizes is now an error; before it was silently ignored.
+            So is one \code{stan4bart} sets itself or that could not apply
+            (\code{n.samples}, \code{n.burn}, \code{n.chains},
+            \code{n.thin}, \code{n.threads}, \code{updateState},
+            \code{verbose}, \code{printEvery}, \code{printCutoffs},
+            \code{keepTrainingFits}, \code{keepFits} and the cutoff and
+            sparse-layout settings), with the message naming where to set it;
+            such an entry used to be dropped without a word.
       \item \code{prior = student_t(df)} now needs \code{df} of at least 1.
             A smaller \code{df}, including one passed through \code{stan_args} as in 0.0-13
             (\code{stan_args = list(prior = student_t(0.5))}), stops with

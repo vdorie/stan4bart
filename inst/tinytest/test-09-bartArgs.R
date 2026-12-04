@@ -201,6 +201,29 @@ expect_silent(fitWith(list(n.trees = 3, rngSeed = 909L)))
 expect_error(fitWith(list(n.trees = 3, seed = 1L, rngSeed = 1L)),
              "cannot set both 'rngSeed' and 'seed'")
 
+# a name stan4bart sets itself, or whose value could not apply, is refused by
+# name with where it is set, rather than dropped; each text is pinned
+s4bRefusals <- c(
+  n.samples = "use stan4bart's own 'iter' and 'warmup' arguments",
+  n.burn = "use stan4bart's own 'warmup' argument",
+  n.chains = "use stan4bart's own 'chains' argument",
+  n.thin = "use stan4bart's own 'skip' argument",
+  verbose = "use stan4bart's own 'verbose' argument",
+  printEvery = "stan4bart prints its own progress; see its 'verbose' argument",
+  printCutoffs = "stan4bart prints its own progress; see its 'verbose' argument",
+  n.threads = "stan4bart runs each chain's BART sampler on one thread; 'cores' sets how many chains run at once",
+  updateState = "stan4bart keeps each sampler's state itself",
+  keepTrainingFits = "stan4bart reads each sampler's fits, so they are always kept",
+  keepFits = "stan4bart reads each sampler's fits, so they are always kept",
+  categoricalExhaustiveCap = "only the grow-from-root scan reads it, and stan4bart never runs one",
+  testFitParallelCutoff = "it routes work to spare threads, and stan4bart runs each sampler on one thread",
+  predictParallelCutoff = "it routes work to spare threads, and stan4bart runs each sampler on one thread",
+  sparseDensityThreshold = "it lays out a sparse design, and stan4bart builds dense ones")
+for (nm in names(s4bRefusals))
+  expect_error(fitWith(setNames(list(3L, 3L), c("n.trees", nm))),
+               paste0("bart_args cannot set '", nm, "'; ", s4bRefusals[[nm]]),
+               fixed = TRUE, info = nm)
+
 # a bart_args name matching no dbartsControl/dbartsSpec formal errors by name
 # instead of being silently dropped
 expect_error(fitWith(list(n.trees = 3, notAnArgument = 1)),

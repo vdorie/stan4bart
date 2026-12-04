@@ -91,11 +91,20 @@ mvbart(formula,
   \code{predict} and \code{extract(type = "trees")} need. \code{n.cuts} and
   \code{useQuantiles} are passed to each outcome's
   \code{\link[dbarts]{dbarts}} call, and the leaf-prior scale \code{k} is also
-  honored. Any other name is an error rather than being dropped, as is a name
-  \code{mvbart} sets itself: \code{n.samples}, \code{n.burn},
+  honored. Any other name is an error rather than being dropped, as is a
+  name \code{mvbart} sets itself or that could not apply, the message naming
+  where the setting is made: \code{n.samples}, \code{n.burn},
   \code{n.chains}, \code{n.trees}, \code{verbose} and the seed are its own
-  arguments, and each sampler runs on one thread with its state kept by
-  \code{mvbart}, so \code{n.threads} and \code{updateState} are refused too.}
+  arguments; \code{n.thin} would run several forest sweeps per covariance
+  draw, where \code{mvbart} runs one; \code{printEvery} and
+  \code{printCutoffs} read a verbose control that \code{mvbart} never sets;
+  each sampler runs on one thread with its state kept by \code{mvbart}, so
+  \code{n.threads}, \code{updateState}, \code{testFitParallelCutoff} and
+  \code{predictParallelCutoff} are refused; \code{keepTrainingFits} and
+  \code{keepFits} are refused because \code{mvbart} reads every fit; and
+  \code{categoricalExhaustiveCap} and \code{sparseDensityThreshold} are
+  refused because they belong to a grow-from-root scan and sparse designs, which
+  \code{mvbart} does not use.}
 }
 \details{
   \subsection{The prior on the error covariance}{

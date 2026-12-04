@@ -22,7 +22,7 @@ local({
     fit <- withCallingHandlers(
       stan4bart(y ~ x1 + x2 + bart(xb), data, ...,
                 chains = 2L, cores = 1L, iter = 400L, warmup = 200L, seed = 7L, verbose = -1L,
-                bart_args = list(n.trees = 20L, n.threads = 1L)),
+                bart_args = list(n.trees = 20L)),
       warning = function(w) {
         warned <<- c(warned, conditionMessage(w))
         invokeRestart("muffleWarning")
@@ -70,7 +70,7 @@ local({
   df$y <- 1 + 2 * df$x1 - 1.5 * df$x2 + rnorm(n, 0, 0.5)
   fit <- stan4bart(y ~ x1 + x2 + bart(xb), df, prior = normal(c(500, -3), 1e4, autoscale = FALSE),
                    chains = 1L, cores = 1L, iter = 20L, warmup = 10L, seed = 7L, verbose = -1L,
-                   bart_args = list(n.trees = 5L, n.threads = 1L))
+                   bart_args = list(n.trees = 5L))
   rows <- fit$stan[, , 1L]
   z_beta <- rows[c("z_beta.1", "z_beta.2"), ]
   beta <- rows[c("beta.1", "beta.2"), ]

@@ -508,6 +508,17 @@
   call again, which stopped on such a formula after running a BART fit of its
   own.
 
+* `stan4bart()` now refuses, by name, a `bart_args` entry that could not
+  apply: the counts, thinning and threads it sets itself (`n.samples`,
+  `n.burn`, `n.chains`, `n.thin`, `n.threads`, `updateState`), its printing
+  (`verbose`, `printEvery`, `printCutoffs`), and the fit, cutoff and
+  sparse-layout settings of paths it never takes (`keepTrainingFits`,
+  `keepFits`, `categoricalExhaustiveCap`, `testFitParallelCutoff`,
+  `predictParallelCutoff`, `sparseDensityThreshold`). The message says where
+  the setting is made. Each used to be dropped without a word, so only a call
+  whose setting never applied stops, including one that wrote
+  `n.threads = 1`.
+
 * Fixed `bart_args` silently dropping any name that did not match a
   `dbarts::dbartsControl`/`dbarts::dbartsSpec` formal, rather than erroring:
   most consequentially, `dbarts::dbartsControl`'s `rngSeed` argument was

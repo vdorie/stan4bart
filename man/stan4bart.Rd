@@ -460,7 +460,20 @@ stan4bart(formula,
     package for what each means. There is no prior on an intercept: BART
     carries it. \code{bart_args} is similar to
     \code{\link[dbarts]{bart}}, but not identical, as \code{stan4bart}
-    constructs its own model internally.
+    constructs its own model internally. A name \code{stan4bart} sets itself
+    or that could not apply is an error naming where the setting is made,
+    rather than being dropped: \code{n.samples}, \code{n.burn},
+    \code{n.chains} and \code{n.thin} are \code{iter}, \code{warmup},
+    \code{chains} and \code{skip}; \code{verbose}, \code{printEvery} and
+    \code{printCutoffs} are \code{verbose}; each chain's BART sampler runs on
+    one thread with its state kept by \code{stan4bart}, so \code{n.threads}
+    (\code{cores} sets how many chains run at once), \code{updateState},
+    \code{testFitParallelCutoff} and \code{predictParallelCutoff} are
+    refused; \code{keepTrainingFits} and \code{keepFits} are refused because
+    the fits are always kept; and \code{categoricalExhaustiveCap} and
+    \code{sparseDensityThreshold} are refused because they belong to a
+    grow-from-root scan and sparse designs, which \code{stan4bart} does not
+    use.
 
     Two settings of the sampler are for measurement and debugging and are not
     arguments. The option \code{stan4bart.ridge_move} (default \code{TRUE})
