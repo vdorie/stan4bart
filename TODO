@@ -153,16 +153,6 @@ items
     predict() on new data then has to take its levels from the kept
     rows, where get.orig.levs reads the whole frame, and a new row
     holding the lost level stops as lm's does.
-  posterior-nc2-seed: the continuous_nc2 tier of the posterior baseline
-    (benchmarks/baselines/MANIFEST, the 83e0c1a row) sits at an outlying
-    seed. At its recorded seed the random slope's scale reads 0.975, the
-    lowest of 25 seeds on the same data; the other 24 average 1.039 with
-    a standard deviation over seeds of 0.017, on the build before the
-    one response range as well (1.038, 0.025). A later build whose draws
-    shift will read near 1.039 and can fail the tier's mean gate, as the
-    comparison against the Stan-era baseline did at 43 of 45, with the
-    posterior unmoved. Recording that tier at another seed, or gating a
-    tier on several seeds, would end it; neither is decided.
   ranef-shared-level: the shared level of the group intercepts does not
     mix - lag-1 0.97-0.99 and ESS 1.5-19 per 1000 on every design at
     every skip in benchmarks/baselines/re-scale-BASELINE.csv. It is
@@ -172,7 +162,18 @@ items
     scale and not covered by the dbarts bar. The fix is a joint move
     shifting a scalar between the forest and the intercepts, which
     needs a way to add a constant to every leaf that the dbarts flat C
-    API does not expose. docs/plans/re-scale-mixing.md.
+    API does not expose. docs/plans/re-scale-mixing.md. It also costs
+    the posterior gate: in 5 of the 480 continuous-tier fits behind the
+    c1198b5 reference (96 seeds) and its drift check (24 seeds on
+    83e0c1a), each 8 chains of 3000 kept draws, a seed's median
+    intercept sd reads 1.6 to 6.5 times the median over seeds
+    (continuous_nc1 7002, continuous_nc2 7020, weighted_continuous 11046
+    and 11071, and 6023 on 83e0c1a). Read per chain at two of them, one chain carries the level away: to -13.7 in
+    continuous_nc2 at seed 7020, where the other chains stay within -1.2
+    to 1.8. compare-posterior.R takes medians over its 4 test runs and
+    over the reference's seeds, so one such run moves neither the test
+    statistic nor the reference (weighted_continuous at seed 10004, 115
+    run-to-run sds off, passes with the other three runs of its set).
   vendored-headers: when syncing a file from dbarts, copy it and
     rewrite external/ -> ext/ (this package names that directory ext,
     dbarts names it external); that one line is the only permitted

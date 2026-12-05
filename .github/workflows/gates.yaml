@@ -5,11 +5,12 @@
 #   exactness (recompute-exactness.R) is DETERMINISTIC - a store = "trees" fit
 #     recomputes its BART surfaces to within 1e-10 of the stored ones, or it
 #     does not. It cannot flake, so it gates every push.
-#   posterior (compare-posterior.R) is STATISTICAL - it compares tier
-#     summaries against recorded baselines within a multiple of their combined
-#     MCSE. A true regression fails it, but so, occasionally, will chance. It
-#     runs nightly and on demand, where a human reads the result, rather than
-#     blocking a push on a coin flip.
+#   posterior (compare-posterior.R) is STATISTICAL - per tier and summary, it
+#     compares the median of 4 test runs against the center of a 96-seed
+#     reference, within 4 times the reference's run-to-run spread scaled for
+#     the two medians. A true regression fails it, but so, occasionally, will
+#     chance. It runs nightly and on demand, where a human reads the result,
+#     rather than blocking a push on a coin flip.
 #
 # Both need the same non-CRAN dbarts as R-CMD-check; see the note there.
 name: gates

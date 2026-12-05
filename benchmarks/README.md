@@ -35,27 +35,58 @@ here because the slow BART-vs-parametric tradeoff carries autocorrelation
 far past any within-chain batch (observed 3-8x the sqrt(n)-batch estimate
 on ranef summaries).
 
-    Rscript benchmarks/R/record-posterior-baselines.R record \
-      benchmarks/baselines/posterior-baselines-<commit>.rds
+    STAN4BART_BENCH_CORES=2 Rscript benchmarks/R/record-posterior-baselines.R \
+      record benchmarks/baselines/posterior-baselines-<commit>.rds
+
+Each tier is fit at every sampler seed of `REF_SEEDS` (96 seeds, disjoint
+from the gate's test seeds), and its reference is taken over them: per
+summary, the median over seeds of each seed's posterior mean (the center),
+1.4826 times its MAD over seeds (the spread, one run's sd under
+normality), and the median over seeds of each seed's posterior sd; the
+mean, sd over seeds and per-seed summaries are stored too. Medians because
+now and then one chain carries the shared intercept level far away, and
+one such seed must not move the reference. A one-run reference sits
+wherever its seed fell, and the 83e0c1a baseline's continuous_nc2 run fell
+in its tail, so a dependency that moved the random stream failed that tier
+on one stream in five with the posterior unmoved.
+`STAN4BART_BENCH_CORES` caps the cores a fit uses; a seeded fit draws one
+seed per chain, so the draws do not depend on it.
 
 The file is named for the commit it is recorded on, which the recorder writes
-into its manifest. The first recording, 75d7970, is the Stan-era oracle. The
-current one, 83e0c1a, is recorded from the package's own sampler on the same
-data, seeds and control, after a continuous fit's BART response range became
-one pair fixed before sampling: a change that moves the posterior on purpose
-is re-recorded, and its row in baselines/MANIFEST says why and what the
-comparison against the previous baseline read.
+into its manifest. The first recording, 75d7970, is the Stan-era oracle;
+83e0c1a is the first from the package's own sampler, one run per tier; the
+current one, c1198b5, is the first over many seeds. A change that moves the
+posterior on purpose is re-recorded, and its row in baselines/MANIFEST says
+why and what the comparison against the previous baseline read.
+
+`compare-posterior.R` is the gate: it fits each tier at R = 4 test seeds
+(its CI seed and 9001 to 9003) and requires, for every summary,
+|median of the 4 posterior means - center| <= 4 * spread * sqrt(a + b / S),
+with a = 0.2982 the variance of the median of 4 standard normals, b = pi / 2
+and S = 96 (the reference median's large-sample variance), and the median of
+the 4 posterior sds within [0.80, 1.25] of the reference's. Under no change
+each test run is one more draw from the distribution the reference
+measured, so the band is that distribution's: one run's MCSE is noisy in its
+tails and is reported (with each run's mean, printed for every failure),
+not used, and a build that mixes worse gets no wider
+band. A one-run baseline (75d7970, 83e0c1a) has no spread and is refused;
+the default is the baseline the MANIFEST marks current. Calibration and
+power are in baselines/MANIFEST, the c1198b5 row.
+
+    STAN4BART_BENCH_CORES=2 Rscript benchmarks/R/compare-posterior.R compare-all
 
 Recording saves after every tier and merges into an existing outfile, so a
 subset can be re-recorded. `rerun-check` is the C0 stability gate: refits
 one tier's SAME data at a different MCMC seed and reports every gated
-summary's mean shift against k=2 times the combined MCSE. With ~100
+summary's mean shift against k=2 times its sd under no change (the
+gate's scale for one run against a multi-seed reference, the two runs'
+combined MCSE against a one-run one). With ~100
 summaries a handful of ratios in (2, 3) is the expected tail of calibrated
 MCSEs, not instability; the verdict line prints the expected exceedance
 count.
 
     Rscript benchmarks/R/record-posterior-baselines.R rerun-check \
-      continuous_nc3 4242 benchmarks/baselines/posterior-baselines-83e0c1a.rds
+      continuous_nc3 4242 benchmarks/baselines/posterior-baselines-<commit>.rds
 
 Gate results at the first recording (2026-07-15): continuous_nc3 at seed
 4242 - 94/98 within 2x (expected ~4.5 exceedances, max ratio 2.85);
@@ -81,10 +112,15 @@ machine, a later grant. Re-run identically at C4 and diff by hand.
 ## baselines/ - recorded output
 
 `posterior-baselines-<commit>.rds`: `$manifest` (commit, package_state,
-date, package/R versions, MCMC control,
-chain-health thresholds) and `$tiers` (per-tier simulated data, formula
-shape, healthy-chain mask, summary data frame with mean/sd/mcse/mcse_bm/
-mcse_bc per gated quantity). See baselines/MANIFEST for provenance.
+date, package/R versions, MCMC control, chain-health thresholds and, from
+c1198b5, the format "multi-seed" and the reference seeds) and `$tiers`
+(per-tier simulated data, formula shape, CI seed `mcmc_seed`, and the
+summary data frame). A multi-seed tier holds `ref_seeds`, a summary with
+center/spread/mean/se/sd/sd_seeds/mcse_median/n_seeds per gated quantity,
+and `per_seed`, each seed's summarize_fit() rows with the seed and its
+healthy-chain count.
+A one-run tier (75d7970, 83e0c1a) holds the healthy-chain mask and a summary
+with mean/sd/mcse/mcse_bm/mcse_bc. See baselines/MANIFEST for provenance.
 
 ## mixing-group-sd.R - the dbarts group-sd bar
 

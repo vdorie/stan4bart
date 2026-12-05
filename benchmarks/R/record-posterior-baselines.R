@@ -6,16 +6,23 @@
 # equivalence gates compare a future WALNUTS fit against.
 #
 # Usage:
-#   Rscript benchmarks/R/record-posterior-baselines.R record [outfile.rds]
+#   Rscript benchmarks/R/record-posterior-baselines.R record <outfile.rds> [first_seed [n_seeds]]
 #   Rscript benchmarks/R/record-posterior-baselines.R rerun-check <tier> <new_seed> [baseline.rds]
 #
 # "record" regenerates all five reference datasets from their fixed seeds
-# (see TIERS below) and fits each with stan4bart, deterministically. "rerun-
-# check" is the C0 stability gate: refits one tier's SAME data at a
-# different MCMC seed and reports whether every gated summary's mean shift
-# is within ~2x the combined MCSE of the two runs (the plan's abort
-# criterion: "if a reference summary is not stable across reruns ... lengthen
-# before freezing").
+# (see TIERS below) and fits each with stan4bart at every sampler seed of
+# REF_SEEDS (or first_seed onward), deterministically. A tier's reference is
+# taken over those seeds, not from one run: per summary, the median over
+# seeds of each seed's posterior mean, 1.4826 times its MAD over seeds, and
+# the median over seeds of each seed's posterior sd (reference_from_seeds());
+# the per-seed summaries are stored too. One seed's run sits anywhere in its
+# sampling distribution, so a one-run reference recorded in that
+# distribution's tail fails a later build whose stream moves with the
+# posterior unmoved. "rerun-check" is the C0 stability gate: refits one
+# tier's SAME data at a different MCMC seed and reports whether every gated
+# summary's mean shift is within ~2x its sd under no change (the plan's
+# abort criterion: "if a reference summary is not stable across reruns ...
+# lengthen before freezing").
 #
 # PREREQUISITE - THE structSize FIX (C0(c)): these baselines are only valid
 # against a build carrying the bart_util.hpp fix for IterableBartResults:
@@ -179,7 +186,11 @@ control_for <- function(cfg) CONTROL
 ## generic call built from a stored formula object silently mis-fits.
 ## `weights` is always passed (possibly NULL, which stan4bart treats as
 ## "no weights") so the weighted and unweighted paths share one branch.
+## STAN4BART_BENCH_CORES, when set, replaces control$cores for the fit: a
+## seeded fit draws one seed per chain, so the draws do not depend on it.
 fit_tier <- function(tier_data, control, mcmc_seed) {
+  cores_env <- Sys.getenv("STAN4BART_BENCH_CORES")
+  if (nzchar(cores_env)) control$cores <- as.integer(cores_env)
   data <- tier_data$df
   weights_vec <- if (!is.null(tier_data$weights_col)) data[[tier_data$weights_col]] else NULL
 
@@ -371,11 +382,113 @@ record_one_tier <- function(tier_name, cfg, mcmc_seed = cfg$seed) {
        summary = summary_df)
 }
 
+# ---- the multi-seed reference ----------------------------------------------
+
+## The sampler seeds a reference averages over: disjoint from every tier's
+## test seeds (test_seeds(), at which compare-posterior.R runs) and from the
+## seeds earlier studies of these tiers used (1001-1050, 4242, 4343, 4444,
+## 4545, 5001-5024, 5151, 6001-6024, 8001-8020, 10001-10080, 12001-12080).
+## 96 seeds: the band's term for the reference center's own error is then
+## about an eighteenth of the term for the test runs' (see predictive_scale()).
+REF_SEEDS <- c(7001:7024, 11001:11072)
+
+## The seeds a tier's gate runs at: its CI seed (its data seed, cfg$seed)
+## and three more, the same for every tier.
+test_seeds <- function(cfg) c(cfg$seed, 9001L, 9002L, 9003L)
+
+## Per summary over the per-seed summaries `per_seed` (summarize_fit rows
+## plus a seed column): the reference center and spread the gate uses, the
+## median over seeds of each seed's posterior mean and 1.4826 times the MAD
+## over seeds of it (the sd under normality); the reference posterior sd,
+## the median over seeds of each seed's posterior sd; and, reported only,
+## the mean over seeds of the posterior mean, its standard error, the sd
+## over seeds and the median per-seed MCSE. Medians and the MAD because now
+## and then one chain's shared intercept level wanders, and that seed's
+## intercept means and sds land far from the others (continuous_nc2 at 7020:
+## sds about 4 times the others); a mean or an sd over seeds would carry it
+## into the reference.
+reference_from_seeds <- function(per_seed) {
+  key <- paste(per_seed$quantity, per_seed$name, sep = "\r")
+  groups <- split(per_seed, factor(key, levels = unique(key)))
+  rows <- lapply(groups, function(x) {
+    data.frame(quantity = x$quantity[1L], name = x$name[1L],
+               center = median(x$mean), spread = mad(x$mean),
+               mean = mean(x$mean), se = sd(x$mean) / sqrt(nrow(x)),
+               sd = median(x$sd), sd_seeds = sd(x$mean),
+               mcse_median = median(x$mcse), n_seeds = nrow(x),
+               stringsAsFactors = FALSE)
+  })
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  out
+}
+
+## One tier's reference: a fit and summary at every seed of `seeds`.
+## mcmc_seed is the CI seed, the one compare-posterior.R runs at.
+record_reference_tier <- function(tier_name, cfg, seeds = REF_SEEDS) {
+  if (any(test_seeds(cfg) %in% seeds))
+    stop(sprintf("[%s] the reference seeds include a test seed", tier_name))
+  runs <- lapply(seeds, function(seed) record_one_tier(tier_name, cfg, mcmc_seed = seed))
+  per_seed <- do.call(rbind, lapply(runs, function(r)
+    cbind(seed = r$mcmc_seed, n_healthy = r$n_healthy, r$summary)))
+  r1 <- runs[[1L]]
+  list(tier = tier_name, cfg = cfg, control = r1$control, mcmc_seed = cfg$seed,
+       ref_seeds = seeds, n_chains = r1$n_chains,
+       data = r1$data, shape = r1$shape, weights_col = r1$weights_col, sim = r1$sim,
+       summary = reference_from_seeds(per_seed), per_seed = per_seed)
+}
+
+## A tier's reference as compare-posterior.R and rerun-check consume it:
+## center, spread, sd and the seed count per summary. A one-run reference
+## (75d7970, 83e0c1a) has its run's mean as center, its MCSE, and no spread.
+reference_summary <- function(base_tier) {
+  s <- base_tier$summary
+  one_run <- is.null(base_tier$ref_seeds)
+  data.frame(quantity = s$quantity, name = s$name,
+             center = if (one_run) s$mean else s$center,
+             spread = if (one_run) NA_real_ else s$spread,
+             sd = s$sd, n_seeds = if (one_run) 1L else s$n_seeds,
+             mcse = if (one_run) s$mcse else NA_real_,
+             stringsAsFactors = FALSE)
+}
+
+## Variance of the median of R iid standard normals, exact by numerical
+## integration over the order statistics' densities (R = 4: 0.298200; a
+## simulation of 2e6 sets reads 0.29822).
+VAR_MEDIAN_NORMAL <- c(1, 0.5, 0.448671, 0.298200, 0.286834, 0.214743, 0.210447, 0.168181)
+
+## The sd of the difference between the median of R runs' posterior means
+## and the reference center, under no change: each run is one more draw from
+## the distribution the reference's n_seeds runs measured, with sd `spread`.
+## The test median's variance is VAR_MEDIAN_NORMAL[R] * spread^2; the
+## reference median's, in large samples, (pi / 2) * spread^2 / n_seeds.
+predictive_scale <- function(spread, n_seeds, R) {
+  if (R > length(VAR_MEDIAN_NORMAL)) stop("at most ", length(VAR_MEDIAN_NORMAL), " test runs")
+  spread * sqrt(VAR_MEDIAN_NORMAL[R] + (pi / 2) / n_seeds)
+}
+
+reference_format <- function(base_tier)
+  if (is.null(base_tier$ref_seeds)) "one run" else
+    sprintf("%d seeds", length(base_tier$ref_seeds))
+
+## The baseline baselines/MANIFEST marks current (the gates workflow reads the
+## same row): the first non-comment row whose role is "current" and whose
+## file is a posterior baseline.
+current_baseline <- function(dir = "benchmarks/baselines") {
+  lines <- readLines(file.path(dir, "MANIFEST"))
+  lines <- lines[!grepl("^#", lines)]
+  fields <- strsplit(lines, "[[:space:]]+")
+  hit <- Filter(function(f) length(f) >= 2L && f[2L] == "current" &&
+                  grepl("^posterior-baselines-", f[1L]), fields)
+  if (length(hit) == 0L) stop("no posterior baseline marked current in ", file.path(dir, "MANIFEST"))
+  file.path(dir, hit[[1L]][1L])
+}
+
 # ---- record mode: all five tiers -> one combined .rds ----------------------
 
 ## Saves incrementally after every tier (a late-tier failure must not lose
 ## completed tiers); re-recording a subset merges into an existing outfile.
-record_baselines <- function(outfile, tier_names = names(TIERS)) {
+record_baselines <- function(outfile, tier_names = names(TIERS), seeds = REF_SEEDS) {
   existing <- if (file.exists(outfile)) readRDS(outfile)$tiers else list()
   # the outfile is named for the commit recorded on; baselines/MANIFEST holds
   # the build's state and why it was recorded
@@ -385,12 +498,14 @@ record_baselines <- function(outfile, tier_names = names(TIERS)) {
                    date = as.character(Sys.Date()),
                    package_version = as.character(utils::packageVersion("stan4bart")),
                    r_version = R.version.string,
+                   format = "multi-seed",
+                   ref_seeds = seeds,
                    control = CONTROL,
                    chain_health_params = list(tail_frac = 0.2, accept_floor = 0.3,
                                                divergent_ceiling = 0.5))
   results <- existing
   for (nm in tier_names) {
-    results[[nm]] <- record_one_tier(nm, TIERS[[nm]])
+    results[[nm]] <- record_reference_tier(nm, TIERS[[nm]], seeds)
     saveRDS(list(manifest = manifest, tiers = results), outfile)
     cat("saved through", nm, "\n")
   }
@@ -401,10 +516,10 @@ record_baselines <- function(outfile, tier_names = names(TIERS)) {
 # ---- rerun-check mode: the C0 stability gate --------------------------------
 
 ## Refits `tier_name`'s SAME reference data at a different MCMC seed and
-## compares every gated summary's mean shift against k times the combined
-## MCSE of the two runs. This is the plan's C0 abort criterion made concrete
-## - not yet the C2/C3 equivalence gate itself (that also compares against a
-## WALNUTS fit, which does not exist yet), but the same comparison machinery.
+## compares every gated summary's mean shift against k times its sd under no
+## change: predictive_scale() for one run against a multi-seed reference,
+## the two runs' combined MCSE against a one-run reference. This is the
+## plan's C0 abort criterion made concrete.
 ## READING THE RESULT: with ~100 gated summaries, a handful of ratios in
 ## (2, 3) is the EXPECTED tail of well-calibrated MCSEs (P(|Z| > 2) ~ 4.6%
 ## per summary), not instability; what aborts is a systematic excess or
@@ -417,18 +532,25 @@ rerun_stability_check <- function(tier_name, new_seed, baseline_file, k = 2) {
 
   rerun <- record_one_tier(tier_name, base_tier$cfg, mcmc_seed = new_seed)
 
-  merged <- merge(base_tier$summary, rerun$summary, by = c("quantity", "name"),
+  ref <- reference_summary(base_tier)
+  merged <- merge(ref, rerun$summary, by = c("quantity", "name"),
                   suffixes = c("_base", "_rerun"))
-  merged$combined_mcse <- sqrt(merged$mcse_base^2 + merged$mcse_rerun^2)
-  merged$shift <- abs(merged$mean_base - merged$mean_rerun)
-  merged$ratio <- merged$shift / merged$combined_mcse
+  if (nrow(merged) != nrow(ref))
+    stop(sprintf("[%s] the rerun matches %d of the reference's %d summaries",
+                 tier_name, nrow(merged), nrow(ref)))
+  # scale: the shift's sd under no change, for both formats
+  merged$scale <- if (is.null(base_tier$ref_seeds))
+    sqrt(merged$mcse_base^2 + merged$mcse_rerun^2) else
+    predictive_scale(merged$spread, merged$n_seeds, 1L)
+  merged$shift <- abs(merged$center - merged$mean)   # center: the reference's, mean: the rerun's
+  merged$ratio <- merged$shift / merged$scale
   merged$pass <- merged$ratio <= k
 
-  cat(sprintf("[%s] stability check (k=%g): %d/%d summaries within tolerance (expected exceedances if calibrated: ~%.1f); max ratio %.2f\n",
-              tier_name, k, sum(merged$pass), nrow(merged),
+  cat(sprintf("[%s] stability check (k=%g, reference over %s): %d/%d summaries within tolerance (expected exceedances if calibrated: ~%.1f); max ratio %.2f\n",
+              tier_name, k, reference_format(base_tier), sum(merged$pass), nrow(merged),
               2 * pnorm(-k) * nrow(merged), max(merged$ratio)))
   print(merged[order(-merged$ratio),
-              c("quantity", "name", "mean_base", "mean_rerun", "combined_mcse", "ratio", "pass")],
+              c("quantity", "name", "center", "mean", "scale", "ratio", "pass")],
        row.names = FALSE)
   invisible(merged)
 }
@@ -444,17 +566,22 @@ rerun_stability_check <- function(tier_name, new_seed, baseline_file, k = 2) {
 .self_file_rpb <- sub("--file=", "", grep("--file=", commandArgs(trailingOnly = FALSE), value = TRUE)[1L])
 .is_main_rpb <- !is.na(.self_file_rpb) && basename(.self_file_rpb) == "record-posterior-baselines.R"
 
-.default_outfile <- "benchmarks/baselines/posterior-baselines-967a1c6.rds"
 .args <- commandArgs(trailingOnly = TRUE)
 if (.is_main_rpb && length(.args) >= 1L) {
   mode <- .args[[1L]]
   if (mode == "record") {
-    outfile <- if (length(.args) >= 2L) .args[[2L]] else .default_outfile
-    record_baselines(outfile)
+    if (length(.args) < 2L) stop("record needs an outfile: posterior-baselines-<commit>.rds")
+    outfile <- .args[[2L]]
+    seeds <- REF_SEEDS
+    if (length(.args) >= 3L) {
+      n_seeds <- if (length(.args) >= 4L) as.integer(.args[[4L]]) else length(REF_SEEDS)
+      seeds <- as.integer(.args[[3L]]) + seq_len(n_seeds) - 1L
+    }
+    record_baselines(outfile, seeds = seeds)
   } else if (mode == "rerun-check") {
     tier_name <- .args[[2L]]
     new_seed <- as.integer(.args[[3L]])
-    baseline_file <- if (length(.args) >= 4L) .args[[4L]] else .default_outfile
+    baseline_file <- if (length(.args) >= 4L) .args[[4L]] else current_baseline()
     rerun_stability_check(tier_name, new_seed, baseline_file)
   } else {
     stop("unknown mode: ", mode, " (expected 'record' or 'rerun-check')")
