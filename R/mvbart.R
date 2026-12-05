@@ -448,13 +448,17 @@ check_combine_chains <- function(combine_chains)
     stop("'combine_chains' must be TRUE or FALSE", call. = FALSE)
 
 ## Each draw's forest fits plus one joint N_q(0, Sigma) draw per row, Sigma the
-## same draw's: this model's posterior predictive distribution.
+## same draw's: this model's posterior predictive distribution. A row of NA, one
+## na.exclude padded, draws no noise, so the other rows' draws are those a fit
+## with the row omitted makes.
 mvbart_add_noise <- function(ev, Sigma)
 {
   d <- dim(ev)
+  rows <- which(rowSums(!is.na(ev[, , 1L, 1L, drop = FALSE]), dims = 1L) > 0L)
   for (chain in seq_len(d[4L])) for (s in seq_len(d[3L]))
-    ev[, , s, chain] <- ev[, , s, chain] +
-      matrix(stats::rnorm(d[1L] * d[2L]), d[1L], d[2L]) %*% chol(Sigma[, , s, chain])
+    ev[rows, , s, chain] <- ev[rows, , s, chain] +
+      matrix(stats::rnorm(length(rows) * d[2L]), length(rows), d[2L]) %*%
+        chol(Sigma[, , s, chain])
   ev
 }
 

@@ -261,10 +261,21 @@ local({
   # na.exclude drops the same rows and returns each as a row of NA
   excluded <- fitRows(d80, test = te, na.action = na.exclude)
   expect_equal(dim(excluded$test)[1L], 4L)
-  expect_true(all(is.na(excluded$test[c(1L, 3L), , , ])))
-  expect_identical(excluded$test[c(2L, 4L), , , , drop = FALSE], omitted$test)
+  # the positions are asserted by mask, so a misplaced row fails here by name
+  naRows <- which(apply(is.na(excluded$test), 1L, all))
+  expect_equal(naRows, c(1L, 3L))
+  expect_false(anyNA(excluded$test[-naRows, , , ]))
+  expect_identical(excluded$test[-naRows, , , , drop = FALSE], omitted$test)
   expect_equal(dim(fitted(excluded, sample = "test")), c(4L, 2L))
-  expect_true(all(is.na(fitted(excluded, sample = "test")[c(1L, 3L), ])))
+  expect_equal(which(is.na(fitted(excluded, sample = "test")[, 1L])), c(1L, 3L))
+  # a padded row draws no noise: the kept rows' ppd is the na.omit fit's, at
+  # the same seed
+  set.seed(8L)
+  ppdOmit <- extract(omitted, "ppd", sample = "test")
+  set.seed(8L)
+  ppdExcl <- extract(excluded, "ppd", sample = "test")
+  expect_equal(which(apply(is.na(ppdExcl), 1L, all)), c(1L, 3L))
+  expect_identical(ppdExcl[-naRows, , , , drop = FALSE], ppdOmit)
 })
 
 # trees and samplers: under keepTrees each outcome's sampler, one per chain,
@@ -422,13 +433,19 @@ local({
   # does, in every type and chain layout
   excluded <- predict(f, new, na.action = na.exclude)
   expect_equal(dim(excluded), c(3L, 2L, 4L))
-  expect_true(all(is.na(excluded[1:2, , ])))
-  expect_equal(excluded[3L, , ], kept[1L, , ])
+  naRows <- which(apply(is.na(excluded), 1L, all))
+  expect_equal(naRows, c(1L, 2L))
+  expect_equal(excluded[-naRows, , ], kept[1L, , ])
   set.seed(6L)
   ppd <- predict(f, new, type = "ppd", combine_chains = FALSE, na.action = na.exclude)
   expect_equal(dim(ppd), c(3L, 2L, 4L, 1L))
-  expect_true(all(is.na(ppd[1:2, , , ])))
+  expect_equal(which(apply(is.na(ppd), 1L, all)), c(1L, 2L))
   expect_false(anyNA(ppd[3L, , , ]))
+  # the padded rows draw no noise: the kept row's ppd is the na.omit result's
+  # at the same seed
+  set.seed(6L)
+  ppdOmit <- predict(f, new, type = "ppd", combine_chains = FALSE, na.action = na.omit)
+  expect_identical(ppd[3L, , , , drop = FALSE], ppdOmit)
 })
 
 # directional sanity: strongly positively correlated data -> positive rho
