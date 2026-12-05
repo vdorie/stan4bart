@@ -29,6 +29,7 @@
             (\code{n.samples}, \code{n.burn}, \code{n.chains},
             \code{n.thin}, \code{n.threads}, \code{updateState},
             \code{verbose}, \code{printEvery}, \code{printCutoffs},
+            \code{control}, \code{data}, \code{parentEnv},
             \code{keepTrainingFits}, \code{keepFits} and the cutoff and
             sparse-layout settings), with the message naming where to set it;
             such an entry used to be dropped without a word.

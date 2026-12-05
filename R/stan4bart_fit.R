@@ -57,8 +57,8 @@ check_bart_args_named <- function(bart_args, arg = "bart_args") {
 
 # The dbartsControl names both stan4bart() and mvbart() refuse in bart_args, each with
 # the reason it cannot apply, 'who' naming the function. Each function sets the rest
-# of its own names in a table passed as 'own', a named character vector of reasons,
-# which takes precedence. The first name given that is refused stops the call, naming
+# of its own names in a table passed as 'own', a named character vector of reasons.
+# The first name given that is refused stops the call, naming
 # where the setting lives, rather than being overridden or dropped without a word.
 # keepTrainingFits and keepFits are refused because neither function can run without
 # the fits it reads; the three cutoffs and the grow-from-root cap are settings of
@@ -77,7 +77,7 @@ refuse_bart_args <- function(bart_args, who, own = character())
                                    " runs each sampler on one thread"),
     sparseDensityThreshold = paste0("it lays out a sparse design, and ", who,
                                     " builds dense ones"))
-  reasons <- c(own, shared[setdiff(names(shared), names(own))])
+  reasons <- c(own, shared)
   refused <- intersect(names(bart_args), names(reasons))
   if (length(refused) > 0L)
     stop("bart_args cannot set '", refused[1L], "'; ", reasons[[refused[1L]]], call. = FALSE)
@@ -671,7 +671,10 @@ stan4bart_fit <-
             verbose = "use stan4bart's own 'verbose' argument",
             printEvery = "stan4bart prints its own progress; see its 'verbose' argument",
             printCutoffs = "stan4bart prints its own progress; see its 'verbose' argument",
-            n.threads = "stan4bart runs each chain's BART sampler on one thread; 'cores' sets how many chains run at once"))
+            n.threads = "stan4bart runs each chain's BART sampler on one thread; 'cores' sets how many chains run at once",
+            control = "stan4bart builds the BART control itself; give its settings as bart_args entries",
+            data = "stan4bart builds the BART data from the formula and 'data'",
+            parentEnv = "stan4bart resolves the BART formula where it was called"))
 
   # every bart_args name has to be consumed by something below - either a
   # dbartsControl/dbartsSpec formal, one of the k/power/base/split.probs

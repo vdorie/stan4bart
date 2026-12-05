@@ -367,6 +367,18 @@
   contrasts and the `lme4` grouping-factor machinery, including its new-level
   semantics under `sample_new_levels` - are unchanged by this change.
 
+* `stan4bart()` now refuses, by name, a `bart_args` entry that it sets itself
+  or that could not apply, where each used to be dropped without a word: the
+  counts and thinning (`n.samples`, `n.burn`, `n.chains`, `n.thin`), the
+  thread and the sampler's state (`n.threads`, `updateState`), its printing
+  (`verbose`, `printEvery`, `printCutoffs`), the control, data and
+  environment it builds (`control`, `data`, `parentEnv`), and the fit, cutoff
+  and sparse-layout settings of paths it never takes (`keepTrainingFits`,
+  `keepFits`, `categoricalExhaustiveCap`, `testFitParallelCutoff`,
+  `predictParallelCutoff`, `sparseDensityThreshold`). The message says where
+  the setting is made. A call whose setting never applied now stops,
+  including one that wrote `n.threads = 1` or `updateState = FALSE`.
+
 * The shrinkage coefficient prior families (`hs`, `hs_plus`, `lasso`,
   `laplace`, `product_normal`) are no longer supported for
   `prior`. Supplying one now raises an informative error at fit
@@ -507,17 +519,6 @@
 * A formula held in a variable now fits. The initial fit used to evaluate the
   call again, which stopped on such a formula after running a BART fit of its
   own.
-
-* `stan4bart()` now refuses, by name, a `bart_args` entry that could not
-  apply: the counts, thinning and threads it sets itself (`n.samples`,
-  `n.burn`, `n.chains`, `n.thin`, `n.threads`, `updateState`), its printing
-  (`verbose`, `printEvery`, `printCutoffs`), and the fit, cutoff and
-  sparse-layout settings of paths it never takes (`keepTrainingFits`,
-  `keepFits`, `categoricalExhaustiveCap`, `testFitParallelCutoff`,
-  `predictParallelCutoff`, `sparseDensityThreshold`). The message says where
-  the setting is made. Each used to be dropped without a word, so only a call
-  whose setting never applied stops, including one that wrote
-  `n.threads = 1`.
 
 * Fixed `bart_args` silently dropping any name that did not match a
   `dbarts::dbartsControl`/`dbarts::dbartsSpec` formal, rather than erroring:

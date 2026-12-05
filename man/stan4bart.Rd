@@ -473,7 +473,9 @@ stan4bart(formula,
     the fits are always kept; and \code{categoricalExhaustiveCap} and
     \code{sparseDensityThreshold} are refused because they belong to a
     grow-from-root scan and sparse designs, which \code{stan4bart} does not
-    use.
+    use. \code{control}, \code{data} and \code{parentEnv} are refused too:
+    \code{stan4bart} builds the BART control and data itself, so give the
+    control's settings as \code{bart_args} entries.
 
     Two settings of the sampler are for measurement and debugging and are not
     arguments. The option \code{stan4bart.ridge_move} (default \code{TRUE})

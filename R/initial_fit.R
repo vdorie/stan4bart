@@ -497,8 +497,8 @@ install_bart_range <- function(sampler, pair)
 {
   y <- sampler$data@y
   # updateState = FALSE explicitly: dbarts's setters default to following
-  # control@updateState, and a user's bart_args updateState = TRUE must not
-  # populate $state on a sampler that has not run or is about to be restored.
+  # control@updateState, and the state of a sampler that has not run or is
+  # about to be restored must not be populated by them.
   # dbarts reads the range over the rows of positive weight and keeps the one
   # in force where those hold fewer than two values, so with fewer than two
   # such rows every row goes in for the two calls and the weights come back

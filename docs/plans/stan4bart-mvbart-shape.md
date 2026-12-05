@@ -10,7 +10,7 @@ agent: one opus implementer in this worktree (branch mvbart-shape), library unde
 scratch/libs/s4b-mvbart-*; one opus reviewer who runs the mutants under [Verification](#verification). The study
 harness is its own gate-only slice with one sonnet review.
 rng: POSTERIOR-CHANGING for mvbart (the prior); NEUTRAL, bit for bit, for stan4bart() fits.
-window: none; mvbart is in no release, so nothing shipped changes.
+window: none; mvbart is in no release. One shipped change: stan4bart() refuses by name the bart_args entries it sets itself or that could not apply, which it used to drop in silence (NEWS, breaking changes).
 budget: about 260 lines of package R, 120 of help, 200 of tests ([Size](#size)); the study harness about 350
 lines.
 
