@@ -24,7 +24,7 @@ stan4bart(formula,
           data = NULL,
           subset,
           weights,
-          na.action = getOption("na.action", "na.omit"),
+          na.action = dbarts::na.keepPredictors,
           offset,
           contrasts = NULL,
           test = NULL,
@@ -67,12 +67,21 @@ stan4bart(formula,
   \item{subset, weights, na.action, offset, contrasts}{optional components
   adjusting the constructed model matrices and otherwise changing the linear
   predictor. \code{na.action} cannot be \code{"na.pass"}. See
-  \code{\link{lm}} and \code{\link{model.matrix.default}}. A row with a
-  missing value in any part of the model - the response, a fixed effect, a
-  variable of a random term, a BART predictor, the weights or the offset - is
-  dropped from every part, so the model is fitted to the rows that are
-  complete; under \code{na.exclude} the dropped rows are missing in what
-  \code{extract}, \code{fitted} and \code{residuals} report. \code{weights} and
+  \code{\link{lm}} and \code{\link{model.matrix.default}}. The default,
+  \code{\link[dbarts]{na.keepPredictors}}, keeps a row missing only a BART
+  predictor, as \code{\link[dbarts]{bart}} does: the trees route its missing
+  value down a learned side of each split rule. A row missing the response, a
+  fixed effect, a variable of a random term or a group is dropped from every
+  part, so those parts are fitted to the rows complete in them, and the dropped
+  rows are missing in what \code{extract}, \code{fitted} and
+  \code{residuals} report. A missing weight or offset stops the fit under the
+  default. Under \code{na.omit} a row with a missing value anywhere,
+  the BART predictors included, is dropped and not reported; under
+  \code{na.exclude} it is dropped and reported as missing. The
+  same holds for \code{test} and \code{treatment} data; a missing BART
+  predictor value in a test row is routed only for a predictor that had missing
+  values in the training rows, and is otherwise refused. The initial fit for
+  \code{bart_range} reads the rows complete in the BART predictors. \code{weights} and
   \code{offset} are used as double precision numbers whatever type they are
   given in. For a binary
   response, \code{weights} follow \code{\link[dbarts]{dbarts}}'s probit rule:

@@ -84,7 +84,7 @@ local({
   expect_true(is.null(res$fit$test$frame[["(weights)"]]))
 
   # a missing test weight stops the fit, naming the rows, where it left NaN
-  # predictive draws; a row dropped for a missing predictor does not count
+  # predictive draws; a row dropped for a missing fixed predictor does not count
   df.test <- cbind(df, wt = 3 - wt.fit)
   df.test$wt[c(2L, 5L)] <- NA
   expect_error(fit_with_test(quote(wt), df.test),
@@ -96,7 +96,7 @@ local({
   expect_error(fit_with_test(quote(wt), df.test),
                "the weights of the test rows 2, 5, 7, 9, 11 and 2 more are missing", fixed = TRUE)
   df.test$wt[c(5L, 7L, 9L, 11L, 13L, 15L)] <- 1
-  df.test$X1[2L] <- NA
+  df.test$X4[2L] <- NA
   res <- fit_with_test(quote(wt), df.test)
   expect_equal(res$caught, character())
 })

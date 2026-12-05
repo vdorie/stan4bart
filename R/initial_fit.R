@@ -237,7 +237,13 @@ bart_range_route <- function(object, bart_range, verbose = 0L, fitter = range_fi
   rows <- initial_fit_rows(object)
   rows_in <- rows$rows_in
   target <- rows$target
-  n <- length(rows_in)
+  # The fit enters the forest's columns as linear terms, so it reads the rows
+  # complete in them; a row the forest keeps with a missing value there is in
+  # the range and the sweeps, not in this fit.
+  bart_missing <- rowSums(is.na(as.matrix(object$bartData@x))) > 0L
+  fit_in <- rows_in[!bart_missing[rows_in]]
+  fit_w <- rows$w[!bart_missing[rows_in]]
+  n <- length(fit_in)
 
   supplied <- is.numeric(bart_range)
   route <- if (supplied) "supplied" else bart_range
@@ -257,14 +263,14 @@ bart_range_route <- function(object, bart_range, verbose = 0L, fitter = range_fi
       warning("lme4 is not installed, so the BART response range is the response's own, ",
               "not the mixed model's; install lme4, or set 'bart_range'", call. = FALSE)
     } else {
-      columns <- range_fixed_block(object, rows_in, rows$w)
+      columns <- range_fixed_block(object, fit_in, fit_w)
       p <- ncol(columns$X)
       info$p <- p
       info[c("added", "dropped", "left.out")] <- columns[c("added", "dropped", "left.out")]
       # lme4's own refusal, which its builder of the criterion does not make
       n_effects <- if (mixed) vapply(seq_along(reTrms$cnms), function(i)
         length(reTrms$cnms[[i]]) *
-          length(unique(reTrms$flist[[attr(reTrms$flist, "assign")[i]]][rows_in])), 0) else 0
+          length(unique(reTrms$flist[[attr(reTrms$flist, "assign")[i]]][fit_in])), 0) else 0
       if (n - p < 1L || any(n_effects >= n)) {
         fallback <- "undefined"
       } else {
@@ -277,8 +283,8 @@ bart_range_route <- function(object, bart_range, verbose = 0L, fitter = range_fi
                 "model's own terms; see 'bart_range'\n", sep = "")
         }
         fit <- tryCatch(suppressMessages(suppressWarnings(
-          if (mixed) fitter(target[rows_in], rows$w, columns$X, range_cut_reTrms(reTrms, rows_in))
-          else fitter(target[rows_in], rows$w, columns$X))), error = function(e) e)
+          if (mixed) fitter(target[fit_in], fit_w, columns$X, range_cut_reTrms(reTrms, fit_in))
+          else fitter(target[fit_in], fit_w, columns$X))), error = function(e) e)
         fit <- checked_initial_fit(fit, p, if (mixed) nrow(reTrms$Zt) else 0L)
         if (inherits(fit, "error")) {
           fallback <- "failed"

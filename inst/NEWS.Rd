@@ -41,6 +41,12 @@
             use \code{save_warmup = TRUE} to keep the draws.
       \item For a binary response, \code{weights} that are all 0 or 1 now select
             the rows in use and any other weights are an error.
+      \item The default \code{na.action} is now \code{dbarts::na.keepPredictors},
+            as in \code{bart()}: a row missing only a \code{bart()} predictor is
+            kept and its missing value is routed by the trees; a row missing
+            the response, a fixed effect, a group, a weight or an offset is
+            still dropped (a missing weight or offset stops the fit).
+            \code{na.action = na.omit} restores the old rows.
     }
   }
   \subsection{NEW FEATURES}{

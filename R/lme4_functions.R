@@ -20,6 +20,10 @@
 # Part of the reformulas package for specifying formulas for lme4 
 # models.
 
+# Whether an 'na.action' is dbarts' own, given as the function or its name.
+keeps_predictors <- function(na.action)
+  identical(na.action, dbarts::na.keepPredictors) || identical(na.action, "na.keepPredictors")
+
 glFormula <- function(formula, data = NULL, subset, weights, 
     na.action, offset, contrasts = NULL,
     start, mustart, etastart, 
@@ -64,7 +68,22 @@ glFormula <- function(formula, data = NULL, subset, weights,
     }
     
     
-    mf$na.action <- na.action
+    # Under na.keepPredictors a row missing only a value the forest reads is
+    # kept, and the forest's frame drops only a missing response. The other
+    # parts need their values, so their frames drop any incomplete row as
+    # na.exclude does, which pads the fit's results back to the data's rows;
+    # a missing weight or offset has no such home and is refused.
+    keep_predictors <- keeps_predictors(na.action)
+    if (keep_predictors) {
+      for (channel in c("weights", "offset")) {
+        value <- if (channel == "weights") model.weights(fr) else model.offset(fr)
+        if (anyNA(value))
+          stop("'", channel, "' cannot be NA; use na.action = na.omit to drop those rows",
+               call. = FALSE)
+      }
+    }
+    na_parametric <- if (keep_predictors) stats::na.exclude else na.action
+    mf$na.action <- na_parametric
 
     getVariableNames <- function(terms) {
       # variables contains everything, even if there is a . - XX construction
@@ -99,6 +118,7 @@ glFormula <- function(formula, data = NULL, subset, weights,
     RHSForm(bartform) <- allbart(nobars(RHSForm(bartform)))
     RHSForm(mf$formula) <- RHSForm(bartform)
     mf$drop.unused.levels <- FALSE
+    mf$na.action <- na.action
     bartfr <- eval(mf, parent.frame())
     bartterms <- attr(bartfr, "terms")
     attr(attr(fr, "terms"), "predvars.bart") <- attr(bartterms, "predvars")
@@ -113,6 +133,7 @@ glFormula <- function(formula, data = NULL, subset, weights,
     RHSForm(ranform) <- subbars(RHSForm(reOnly(formula)))
     mf$formula <- ranform
     mf$drop.unused.levels <- TRUE
+    mf$na.action <- na_parametric
     ranfr <- eval(mf, parent.frame())
     ranterms <- attr(ranfr, "terms")
     attr(attr(fr, "terms"), "predvars.random") <- attr(ranterms, "predvars")

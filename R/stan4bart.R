@@ -3,7 +3,7 @@ stan4bart <-
            data = NULL,
            subset,
            weights,
-           na.action = getOption("na.action", "na.omit"),
+           na.action = dbarts::na.keepPredictors,
            offset,
            contrasts = NULL,
            test = NULL,

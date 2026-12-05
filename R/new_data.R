@@ -3,6 +3,11 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
 {
   type <- match.arg(type)
   
+  # As for the fit, na.keepPredictors keeps a row missing only a value the
+  # forest reads, and the other parts drop any incomplete row as na.exclude
+  # does. A test frame has no response, so the forest's frame loses no row.
+  na.action.parametric <- if (keeps_predictors(na.action)) stats::na.exclude else na.action
+  
   # Create a single frame that has data for the whole formula
   formula <- subbart(subbars(formula(object)))
   formula[[2L]] <- NULL
@@ -33,7 +38,7 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
     
     mf.fixed <- suppressWarnings(
       model.frame(terms, newdata,
-                  na.action = na.action, xlev = orig.fixed.levs)
+                  na.action = na.action.parametric, xlev = orig.fixed.levs)
     )
         
     if (!identical(na.action, na.pass))
@@ -80,7 +85,7 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
         newdata.random[[mv]] <- NA
     }
     
-    mf.random <- suppressWarnings(model.frame(tt, newdata.random, na.action = na.action, 
+    mf.random <- suppressWarnings(model.frame(tt, newdata.random, na.action = na.action.parametric, 
                                               xlev = orig.random.levs))
     termvars <- unique(unlist(lapply(findbars(form.random), function(x) all.vars(x[[2]]))))
     for (fn in Reduce(intersect, list(names(orig.random.cntr), termvars, names(mf.random)))) {

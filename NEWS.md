@@ -279,6 +279,18 @@
   now those of the complete rows. `test` data under `na.omit` are cut the same
   way.
 
+* `stan4bart()`'s default `na.action` is now `dbarts::na.keepPredictors`, as
+  in `bart()`: a row missing only a `bart()` predictor is kept, and the trees
+  route its missing value down a learned side of each split rule. A row
+  missing the response, a fixed effect, a variable of a random term or a
+  group is still dropped from every part, and `fitted()`, `residuals()` and
+  `extract()` report it as missing, as under `na.exclude`. A missing weight or
+  offset stops the fit with a message naming `na.omit`, as in `bart()`. The
+  initial fit for `bart_range` reads the rows complete in the `bart()`
+  predictors. `test` and `treatment` data are handled the same way. Data with
+  a missing `bart()` predictor fit to more rows than before; `na.action =
+  na.omit` restores the old rows. Draws for complete data are unchanged.
+
 * Factor variables in the `bart()` part of the formula are now encoded with
   `dbarts`'s categorical splits (`factors = "categorical"`) instead of one
   indicator column per level (`factors = "indicators"`, the previous, port-era
