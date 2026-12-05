@@ -275,7 +275,7 @@ local({
   set.seed(8L)
   ppdExcl <- extract(excluded, "ppd", sample = "test")
   expect_equal(which(apply(is.na(ppdExcl), 1L, all)), c(1L, 3L))
-  expect_identical(ppdExcl[-naRows, , , , drop = FALSE], ppdOmit)
+  expect_identical(ppdExcl[-naRows, , , drop = FALSE], ppdOmit)
 })
 
 # trees and samplers: under keepTrees each outcome's sampler, one per chain,
@@ -440,12 +440,12 @@ local({
   ppd <- predict(f, new, type = "ppd", combine_chains = FALSE, na.action = na.exclude)
   expect_equal(dim(ppd), c(3L, 2L, 4L, 1L))
   expect_equal(which(apply(is.na(ppd), 1L, all)), c(1L, 2L))
-  expect_false(anyNA(ppd[3L, , , ]))
+  expect_false(anyNA(ppd[-which(apply(is.na(ppd), 1L, all)), , , ]))
   # the padded rows draw no noise: the kept row's ppd is the na.omit result's
   # at the same seed
   set.seed(6L)
   ppdOmit <- predict(f, new, type = "ppd", combine_chains = FALSE, na.action = na.omit)
-  expect_identical(ppd[3L, , , , drop = FALSE], ppdOmit)
+  expect_identical(ppd[-which(apply(is.na(ppd), 1L, all)), , , , drop = FALSE], ppdOmit)
 })
 
 # directional sanity: strongly positively correlated data -> positive rho
