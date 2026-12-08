@@ -251,7 +251,9 @@
   the range does not depend on the order of the category names, except for
   the cases the help names, such as a column constant only within the joint
   categories of two factors. The fit records it as `range.bart`, with
-  `range.route`, `range.fallback` and `range.info`, and `summary()` prints it.
+  `range.route`, `range.fallback` and `range.info`, and `summary()` prints it. Its `share`
+  field names, per BART factor, the model columns that took the category share
+  (`"shared"`) and those left at the first fit's coefficient (`"withheld"`).
   Results for a continuous response differ from earlier versions, including
   under a fixed seed. `extract(type = "trees")` now reports leaf values in one
   unit for every chain.

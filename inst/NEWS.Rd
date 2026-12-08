@@ -70,6 +70,11 @@
       \item Factors in the \code{bart} component are split by level subsets
             rather than indicator columns, so \code{extract(type = "varcount")}
             reports one row per factor.
+      \item The \code{range.info} of a fit gains \code{share}, which names,
+            for each \code{bart()} factor, the model columns that took the
+            category share in the initial fit for the BART range
+            (\code{"shared"}) and those left at the fit's coefficient
+            (\code{"withheld"}).
     }
   }
   \subsection{BUG FIXES}{

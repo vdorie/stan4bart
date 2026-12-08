@@ -108,24 +108,36 @@ range_fixed_block <- function(object, rows_in, w, forest = TRUE)
   keep <- sort(decomposition$pivot[seq_len(decomposition$rank)])
   is_own <- keep > 1L & keep <= 1L + n_own
   shares <- list()
+  share <- list()
   for (name in names(factors)) {
     codes <- factors[[name]]
+    involved <- range_constant_combination(block[, keep[is_own], drop = FALSE], codes, w)
     shared <- which(is_own)[constant_within(block[, keep[is_own], drop = FALSE], codes, w)]
-    if (length(shared) == 0L) next
+    if (length(shared) == 0L) {
+      if (length(involved) > 0L)
+        share[[name]] <- setNames(colnames(block)[keep][which(is_own)[involved]],
+                                  rep("withheld", length(involved)))
+      next
+    }
     within <- constant_within(block, codes, w)
     # the columns not constant within the categories, with the intercept
     rest <- cbind(1, block[, !within, drop = FALSE])
     # no combination of those columns is constant within the categories other
     # than a constant, which moves the totals and not their slope
-    if (decomposition$rank == length(unique(codes)) - 1L + qr(sqrt(w) * rest, tol = 1e-7)$rank)
+    if (decomposition$rank == length(unique(codes)) - 1L + qr(sqrt(w) * rest, tol = 1e-7)$rank) {
       shares[[name]] <- list(codes = codes, shared = shared, within = which(within[keep]))
+      share[[name]] <- setNames(colnames(block)[keep][shared], rep("shared", length(shared)))
+    } else {
+      share[[name]] <- setNames(colnames(block)[keep][union(shared, which(is_own)[involved])],
+                                rep("withheld", length(union(shared, which(is_own)[involved]))))
+    }
   }
   list(X = block[, keep, drop = FALSE],
        own = which(is_own),
        own_cols = keep[is_own] - 1L,
        added = colnames(block)[keep[keep > 1L + n_own]],
        dropped = colnames(block)[setdiff(seq_len(ncol(block)), keep)],
-       left.out = left_out, shares = shares)
+       left.out = left_out, shares = shares, share = share)
 }
 
 # Which columns of 'x' are constant within the categories 'codes' mark, read
@@ -141,6 +153,22 @@ constant_within <- function(x, codes, w)
   means <- rowsum(w * x, category, reorder = TRUE) / as.vector(rowsum(w, category, reorder = TRUE))
   remainder <- colSums(w * (x - means[category, , drop = FALSE])^2)
   remainder <= 1e-12 * colSums(w * x^2)
+}
+
+# The columns of 'x' that enter a combination, other than a constant, that is
+# constant within the categories 'codes' mark: those with a loading on a
+# direction in which the column-scaled, weighted remainders of the categories'
+# means vanish, in constant_within's measure.
+range_constant_combination <- function(x, codes, w)
+{
+  if (ncol(x) == 0L) return(integer())
+  category <- match(codes, sort(unique(codes)))
+  x <- sweep(x, 2L, sqrt(colSums(w * x^2)), "/")
+  means <- rowsum(w * x, category, reorder = TRUE) / as.vector(rowsum(w, category, reorder = TRUE))
+  remainder <- sqrt(w) * (x - means[category, , drop = FALSE])
+  decomposition <- eigen(crossprod(remainder), symmetric = TRUE)
+  null <- decomposition$vectors[, decomposition$values <= 1e-12, drop = FALSE]
+  which(rowSums(abs(null) > 1e-3) > 0L)
 }
 
 # A kept model column constant within the categories of a BART factor entered
@@ -254,7 +282,7 @@ bart_range_route <- function(object, bart_range, verbose = 0L, fitter = range_fi
   coefficients <- NULL
   fallback <- NULL
   info <- list(n = n, p = NA_integer_, fit = "none", added = character(),
-               dropped = character(), left.out = character(), theta = NULL,
+               dropped = character(), left.out = character(), share = NULL, theta = NULL,
                sigma = NULL, message = NULL)
 
   if (!supplied && route != "response" && rows$offset_type != "parametric") {
@@ -294,6 +322,7 @@ bart_range_route <- function(object, bart_range, verbose = 0L, fitter = range_fi
         } else {
           info$fit <- if (mixed) "lme4" else "linear"
           info[c("theta", "sigma", "message")] <- fit[c("theta", "sigma", "message")]
+          info["share"] <- list(if (length(columns$share) > 0L) columns$share)
           fit$beta <- range_factor_share(columns, fit$beta)
           coefficients <- setNames(fit$beta, colnames(columns$X))
           own <- initial_fit_own(object, columns, fit, rows$offset_type)

@@ -687,7 +687,13 @@ stan4bart(formula,
   \code{fit}, one of \code{"lme4"}, \code{"linear"}, or \code{"none"}; the
   names of the BART columns \code{added}, of the columns \code{dropped} as
   linear combinations of earlier ones, and of the BART factors \code{left.out}
-  because they are nested in a grouping factor; and the fit's variance
+  because they are nested in a grouping factor; \code{share}, for each BART
+  factor beside which a model column is constant within its categories, a
+  character vector naming those columns, each named \code{"shared"} where it
+  took the category share (its coefficient does not depend on how the
+  categories are named) and \code{"withheld"} where the share was not made
+  (the range may then depend on the order of the names), and \code{NULL}
+  when there is none or no initial fit was made; and the fit's variance
   parameters \code{theta} and \code{sigma} with the optimizer's
   \code{message}}
   \item{\code{sampler.bart}}{present when \code{keepTrees} is \code{TRUE}: a

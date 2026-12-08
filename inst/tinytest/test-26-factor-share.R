@@ -413,3 +413,71 @@ local({
   beta <- rnorm(ncol(columns$X))
   expect_identical(share_of(columns, beta), beta)
 })
+
+# range.info$share ----------------------------------------------------------
+
+# per BART factor, the model columns that took the share ("shared") and those
+# named in a combination constant within its categories that did not
+# ("withheld"); absent as NULL where there is nothing to name
+local({
+  # a share made: the same under every order of the names and under names
+  # of other lengths, and the fit's own record says it
+  for (names in c(orders[c(1L, 9L, 24L)], list(c("north", "e", "south-west", "mid")))) {
+    d <- relabel(d0, codes, names)
+    object <- stan4bart(y ~ income + bart(r + x), d, iter = 0L)
+    expect_identical(route_of(object, "lm")$info$share, list(r = c(shared = "income")))
+    expect_identical(route_of(object, "mixed")$info$share, list(r = c(shared = "income")))
+  }
+  d <- d0
+  d$density <- c(3, 1, 2, 2.5)[codes]
+  d <- relabel(d, codes, orders[[5L]])
+  object <- stan4bart(y ~ income + density + bart(r + x), d, iter = 0L)
+  expect_identical(route_of(object, "lm")$info$share,
+                   list(r = c(shared = "income", shared = "density")))
+  # the fit object carries it
+  object <- stan4bart(y ~ income + bart(r + x), d, iter = 5L, warmup = 5L, chains = 1L,
+                      refresh = 0L, seed = 1L)
+  expect_identical(object$range.info$share, list(r = c(shared = "income")))
+
+  # a withheld share: year = age + cohort with one-year cohorts
+  m <- 300L
+  age <- sample(20:60, m, TRUE)
+  year <- age + sample(1960:1970, m, TRUE)
+  dy <- data.frame(age = age, year = year, x = runif(m))
+  dy$y <- 0.1 * age + 0.05 * year + sin(2 * pi * dy$x) + rnorm(m)
+  for (labels in list(as.character(1960:1970), rev(sprintf("c%d", 1960:1970)))) {
+    dy$cohort <- factor(labels[dy$year - dy$age - 1959L], levels = sort(labels))
+    object <- stan4bart(y ~ age + year + bart(cohort + x), dy, iter = 0L)
+    expect_identical(route_of(object, "lm")$info$share,
+                     list(cohort = c(withheld = "age", withheld = "year")))
+  }
+
+  # a column constant within one factor's categories, in whose indicators'
+  # span another factor's lie: withheld, and named
+  pair <- sample(2L, n, TRUE)
+  first <- ifelse(pair == 1L, sample(1:3, n, TRUE), sample(4:6, n, TRUE))
+  second <- ifelse(pair == 1L, sample(1:2, n, TRUE), sample(3:4, n, TRUE))
+  dp <- data.frame(y = c(1, 4)[pair] + first / 3 + rnorm(n), x = runif(n),
+                   income = c(1, 2, 4, 3, 6, 8)[first], fa = factor(first), fb = factor(second))
+  object <- stan4bart(y ~ income + bart(fa + fb + x), dp, iter = 0L)
+  expect_identical(route_of(object, "lm")$info$share, list(fa = c(withheld = "income")))
+
+  # nothing to name: no factor, no column constant within the categories,
+  # a factor left out for a grouping factor, no initial fit
+  d <- relabel(d0, codes, orders[[1L]])
+  object <- stan4bart(y ~ income + bart(x), d, iter = 0L)
+  expect_null(route_of(object, "lm")$info$share)
+  expect_true("share" %in% names(route_of(object, "lm")$info))
+  d$income2 <- d$income + rnorm(n, sd = 0.1)
+  object <- stan4bart(y ~ income2 + bart(r + x), d, iter = 0L)
+  expect_null(route_of(object, "lm")$info$share)
+  object <- stan4bart(y ~ income + bart(r + x), d, iter = 0L)
+  expect_null(route_of(object, "response")$info$share)
+  expect_null(route_of(object, c(-5, 20))$info$share)
+  expect_null(route_of(object, "lm", fitter = function(...) stop("no"))$info$share)
+  if (has_lme4) {
+    d$big <- factor(c(1, 1, 2, 2)[codes])
+    object <- stan4bart(y ~ income + (1 | big) + bart(r + x), d, iter = 0L)
+    expect_null(route_of(object, "mixed")$info$share)
+  }
+})
