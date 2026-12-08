@@ -435,8 +435,8 @@ local({
   expect_identical(route_of(object, "lm")$info$share,
                    list(r = c(shared = "income", shared = "density")))
   # the fit object carries it
-  object <- stan4bart(y ~ income + bart(r + x), d, iter = 5L, warmup = 5L, chains = 1L,
-                      refresh = 0L, seed = 1L)
+  object <- stan4bart(y ~ income + bart(r + x), d, iter = 10L, warmup = 5L, chains = 1L,
+                      cores = 1L, verbose = -1L, seed = 1L, bart_args = list(n.trees = 5L))
   expect_identical(object$range.info$share, list(r = c(shared = "income")))
 
   # a withheld share: year = age + cohort with one-year cohorts
@@ -474,7 +474,8 @@ local({
   object <- stan4bart(y ~ income + bart(r + x), d, iter = 0L)
   expect_null(route_of(object, "response")$info$share)
   expect_null(route_of(object, c(-5, 20))$info$share)
-  expect_null(route_of(object, "lm", fitter = function(...) stop("no"))$info$share)
+  expect_warning(failed <- route_of(object, "lm", fitter = function(...) stop("no")), "failed")
+  expect_null(failed$info$share)
   if (has_lme4) {
     d$big <- factor(c(1, 1, 2, 2)[codes])
     object <- stan4bart(y ~ income + (1 | big) + bart(r + x), d, iter = 0L)
