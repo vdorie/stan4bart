@@ -1,16 +1,19 @@
 /// \file logdensity_export.cpp
 /// \brief Internal .Call gate surface for the WALNUTS parametric target.
 ///
-/// Two entries, registered as C_stan4bart_logdensity_grad and
-/// C_stan4bart_initial_position, each taking the marshaled data list (the same
-/// named list the sampler consumes):
+/// Three entries, registered as C_stan4bart_logdensity_grad,
+/// C_stan4bart_initial_position and C_stan4bart_unit_metric_step, each taking
+/// the marshaled data list (the same named list the sampler consumes):
 ///   stan4bart_logdensity_grad(data, par) -> list(value, gradient)
 ///       evaluates the hand-written ParametricModel functor at an
 ///       unconstrained position; the finite-difference correctness gate.
 ///   stan4bart_initial_position(data, seed, init_r) -> numeric
 ///       the sampler's initial position for a chain seed; init_r must be at
 ///       least zero.
-/// Neither is exported or carries a man page. The former Stan log_prob
+///   stan4bart_unit_metric_step(data, par) -> numeric
+///       the step the first warmup transition takes from an unconstrained
+///       position (walnutpie::detail::unit_metric_step); test-only.
+/// None is exported or carries a man page. The former Stan log_prob
 /// cross-check oracle went with the deleted Stan model.
 
 #include <ext/Rinternals.h>
@@ -18,6 +21,8 @@
 #include <cstring>
 #include <random>
 #include <vector>
+
+#include <walnutpie/util.hpp>
 
 #include "parametric_model.hpp"
 #include "parametric_model_io.hpp"    // buildParametricModel, seedChainRng (shared with walnuts_sampler.cpp)
@@ -69,6 +74,19 @@ SEXP stan4bart_initial_position(SEXP dataExpr, SEXP seedExpr, SEXP radiusExpr) {
   for (int i = 0; i < pm.dim(); ++i) REAL(out)[i] = position[i];
   UNPROTECT(1);
   return out;
+}
+
+SEXP stan4bart_unit_metric_step(SEXP dataExpr, SEXP parExpr) {
+  const stan4bart::ParametricModel pm = stan4bart::buildParametricModel(dataExpr);
+
+  const R_xlen_t np = XLENGTH(parExpr);
+  if (static_cast<int>(np) != pm.dim())
+    Rf_error("par length %d does not match model dimension %d", static_cast<int>(np), pm.dim());
+
+  Eigen::VectorXd par(np);
+  for (R_xlen_t i = 0; i < np; ++i) par(i) = REAL(parExpr)[i];
+
+  return Rf_ScalarReal(walnutpie::detail::unit_metric_step(pm, par));
 }
 
 }  // extern "C"

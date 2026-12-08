@@ -148,7 +148,6 @@ if (at_home()) local({
   n <- 200L
   df <- data.frame(x1 = rnorm(n), x2 = rnorm(n), xb = runif(n))
   df$y <- as.integer(1 + 2 * df$x1 - 1.5 * df$x2 + rnorm(n, 0, 0.5) > 1)
-  df$y_null <- as.integer(df$xb + rnorm(n) > 0.5)
   S <- diag(2.5 / c(sd(df$x1), sd(df$x2)))
   X <- cbind(df$x1, df$x2)
   L <- max(eigen(S %*% crossprod(X) %*% S + diag(2), symmetric = TRUE, only.values = TRUE)$values)
@@ -161,16 +160,6 @@ if (at_home()) local({
   expect_true(all(first_step == searched),
               info = sprintf("first warmup row's step %s, searched %g", paste(format(first_step), collapse = ", "),
                              searched))
-  # From a start near the mode an unstable step raises the energy only a
-  # little. With a response the coefficients do not inform, at init_r 0.1 and
-  # seed 5, one chain's step of 1/16 raises it by more than the 0.8 threshold
-  # allows and less than 0.5 would, so the search still returns 1/32 there.
-  near <- stan4bart(y_null ~ x1 + x2 + bart(xb), df, init_r = 0.1, chains = 4L, warmup = 1L, iter = 2L, seed = 5L,
-                    cores = 1L, verbose = -1L, save_warmup = TRUE, bart_args = list(n.trees = 20L, n.threads = 1L))
-  near_step <- near$warmup$stan["stepsize__", 1L, ]
-  expect_true(all(near_step == searched),
-              info = sprintf("near start: first warmup row's step %s, searched %g",
-                             paste(format(near_step), collapse = ", "), searched))
   expect_true(all(abs(fit$adaptation$step_size - 0.1) < 1e-12),
               info = sprintf("warmup 1: frozen step %s",
                              paste(format(fit$adaptation$step_size, digits = 17), collapse = ", ")))

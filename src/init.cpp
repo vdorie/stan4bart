@@ -32,6 +32,7 @@ using std::snprintf;
 // inst/tinytest/test-17-gradient.R.
 extern "C" SEXP stan4bart_logdensity_grad(SEXP dataExpr, SEXP parExpr);
 extern "C" SEXP stan4bart_initial_position(SEXP dataExpr, SEXP seedExpr, SEXP radiusExpr);
+extern "C" SEXP stan4bart_unit_metric_step(SEXP dataExpr, SEXP parExpr);
 
 // Both Makevars pin CXX_STD = CXX20, so the C99 length modifier is always
 // available. This used to branch on SIZEOF_SIZE_T for pre-C++11 compilers,
@@ -973,6 +974,7 @@ static R_CallMethodDef R_callMethods[] = {
   DEF_FUNC("stan4bart_printTrees", printTrees, 4),
   DEF_FUNC("stan4bart_logdensity_grad", stan4bart_logdensity_grad, 2),
   DEF_FUNC("stan4bart_initial_position", stan4bart_initial_position, 3),
+  DEF_FUNC("stan4bart_unit_metric_step", stan4bart_unit_metric_step, 2),
   {NULL, NULL, 0}
 };
 

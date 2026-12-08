@@ -7,6 +7,9 @@
 #   (b) INITIAL POSITION: the sampler's start, read through the internal
 #       entry, has every column of the group effects centered over its levels,
 #       and is the start a fitted chain draws from its seed.
+#   (c) FIRST WARMUP STEP: the step the first warmup transition takes, read
+#       through the internal entry, is the largest power of two at most 1 whose
+#       leapfrog from rest keeps acceptance at least 0.8.
 #
 # A second proof used to live here - a cross-check of value(mine) against
 # Stan's own log_prob<false, true> at the same points (constant-difference
@@ -173,7 +176,9 @@ make_fixtures <- function() {
     studentt_aux= list(is_binary = FALSE, data = build_stan_data(N, X, yc, list(nc1), FALSE,
                                                                  prior_dist_for_aux = 2L,
                                                                  prior_scale_for_aux = 1.2,
-                                                                 prior_df_for_aux = 4.0))
+                                                                 prior_df_for_aux = 4.0)),
+    # no group effects: given the latents the target is Gaussian
+    binary_fe   = list(is_binary = TRUE,  data = build_stan_data(N, X, yl, list(), TRUE))
   )
 }
 
@@ -302,4 +307,43 @@ local({
   expect_equal(inv_mass, seeded_inv_mass(control.stan$seed), tolerance = 1e-12)
   # PRECONDITION: the readout tells a neighboring seed's start apart
   expect_true(max(abs(inv_mass / seeded_inv_mass(control.stan$seed + 1L) - 1)) > 1e-3)
+})
+
+# ---- (c) FIRST WARMUP STEP -------------------------------------------------
+# On a Gaussian target with curvature L along an eigendirection, a start there
+# at energy H0 above the mode has, after one leapfrog of step e from rest, log
+# acceptance -H0 (a^3 / 16 - a^2 / 4) with a = e^2 L: positive for a < 4,
+# falling with e beyond. The start below is on the top eigendirection, where
+# the log acceptance at 2h is log 0.65, h the largest power of two with
+# h^2 L <= 4. The search stops at h; one that stopped at acceptance 0.5 would
+# return 2h.
+C_step <- function(d, par) .Call(stan4bart:::C_stan4bart_unit_metric_step, d, par)
+
+local({
+  d <- fixtures[["binary_fe"]]$data
+  k <- model_dim(d)
+  g0 <- C_grad(d, numeric(k))$gradient
+  A <- -sapply(seq_len(k), function(j) C_grad(d, replace(numeric(k), j, 1))$gradient - g0)
+  mode <- solve(A, g0)
+  # PRECONDITION: the target is quadratic, so A and the mode are exact
+  u <- c(0.3, -1.7)
+  expect_true(max(abs(C_grad(d, u)$gradient + A %*% (u - mode))) < 1e-9)
+  e <- eigen((A + t(A)) / 2, symmetric = TRUE)
+  L <- e$values[1L]
+  step <- 2^-ceiling(log2(sqrt(L) / 2))
+  a <- (2 * step)^2 * L
+  H0 <- -log(0.65) / (a^3 / 16 - a^2 / 4)
+  start <- mode + sqrt(2 * H0 / L) * e$vectors[, 1L]
+  log_acceptance <- function(eps) {
+    from <- C_grad(d, start)
+    rho <- 0.5 * eps * from$gradient
+    to <- C_grad(d, start + eps * rho)
+    rho <- rho + 0.5 * eps * to$gradient
+    to$value - 0.5 * sum(rho^2) - from$value
+  }
+  # PRECONDITION: h is stable, 2h is accepted at 0.65 and 4h at below 0.5
+  expect_true(step < 1 && log_acceptance(step) > 0 && log_acceptance(4 * step) < log(0.5))
+  expect_equal(log_acceptance(2 * step), log(0.65), tolerance = 1e-9)
+  expect_identical(C_step(d, start), step,
+                   info = sprintf("searched step %g, expected %g", C_step(d, start), step))
 })
