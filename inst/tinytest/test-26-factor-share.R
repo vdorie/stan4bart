@@ -462,6 +462,41 @@ local({
   object <- stan4bart(y ~ income + bart(fa + fb + x), dp, iter = 0L)
   expect_identical(route_of(object, "lm")$info$share, list(fa = c(withheld = "income")))
 
+  # a pair that sums to a region constant, beside a column that is a
+  # region's alone: the share is all or nothing per factor, so all three are
+  # withheld; so too weighted, and with the pair's columns far apart in scale
+  u <- runif(n)
+  dq <- relabel(d0, codes, orders[[1L]])
+  dq$p1 <- u
+  dq$p2 <- c(3, 1, 5, 2)[codes] - u
+  object <- stan4bart(y ~ income + p1 + p2 + bart(r + x), dq, iter = 0L)
+  expect_identical(route_of(object, "lm")$info$share,
+                   list(r = c(withheld = "income", withheld = "p1", withheld = "p2")))
+  object <- stan4bart(y ~ income + p1 + p2 + bart(r + x), dq, weights = w, iter = 0L)
+  expect_identical(route_of(object, "lm")$info$share,
+                   list(r = c(withheld = "income", withheld = "p1", withheld = "p2")))
+  object <- stan4bart(y ~ income + bart(r + x), dq, weights = w, iter = 0L)
+  expect_identical(route_of(object, "lm")$info$share, list(r = c(shared = "income")))
+  # weighted: the pair is constant within the regions but for rows of nearly
+  # no weight, which the fit does not see
+  small <- seq_len(n) %% 4L == 0L
+  dq$p2 <- dq$p2 + ifelse(small, 1e-3 * rnorm(n), 0)
+  dq$wt <- ifelse(small, 1e-9, 1)
+  object <- stan4bart(y ~ income + p1 + p2 + bart(r + x), dq, weights = wt, iter = 0L)
+  expect_identical(route_of(object, "lm")$info$share,
+                   list(r = c(withheld = "income", withheld = "p1", withheld = "p2")))
+  dq$p2 <- c(3, 1, 5, 2)[codes] - u
+  dq$big <- 1e5 * u
+  dq$small <- (c(3, 1, 5, 2)[codes] - u) * 1e-3
+  # the scales draw lme4's warning, which is the point
+  object <- suppressWarnings(stan4bart(y ~ income + big + small + bart(r + x), dq, iter = 0L))
+  expect_identical(route_of(object, "lm")$info$share,
+                   list(r = c(withheld = "income", withheld = "big", withheld = "small")))
+  # a column of tiny scale, in no combination, is not named
+  dq$tiny <- 1e-8 * u
+  object <- suppressWarnings(stan4bart(y ~ income + tiny + bart(r + x), dq, iter = 0L))
+  expect_identical(route_of(object, "lm")$info$share, list(r = c(shared = "income")))
+
   # nothing to name: no factor, no column constant within the categories,
   # a factor left out for a grouping factor, no initial fit
   d <- relabel(d0, codes, orders[[1L]])
@@ -473,6 +508,7 @@ local({
   expect_null(route_of(object, "lm")$info$share)
   object <- stan4bart(y ~ income + bart(r + x), d, iter = 0L)
   expect_null(route_of(object, "response")$info$share)
+  expect_true("share" %in% names(route_of(object, "response")$info))
   expect_null(route_of(object, c(-5, 20))$info$share)
   expect_warning(failed <- route_of(object, "lm", fitter = function(...) stop("no")), "failed")
   expect_null(failed$info$share)
