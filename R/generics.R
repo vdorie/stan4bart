@@ -644,7 +644,7 @@ extract.stan4bartFit <-
     else
       indiv.fixef <- fitted_fixed(object, X, include_warmup_orig)
     
-    if (inherits(na.action.fixed, "exclude")) {
+    if (inherits(na.action.fixed, "exclude") && !is.null(dim(indiv.fixef))) {
       indiv.fixef.all <- array(NA_real_, c(n_all, dim(indiv.fixef)[-1L]), dimnames(indiv.fixef))
       indiv.fixef.all[-na.action.fixed,,] <- indiv.fixef
       indiv.fixef <- indiv.fixef.all
@@ -664,7 +664,7 @@ extract.stan4bartFit <-
       if (any(unseen_random)) indiv.ranef[unseen_random,,] <- NA_real_
     }
     
-    if (inherits(na.action.random, "exclude")) {
+    if (inherits(na.action.random, "exclude") && !is.null(dim(indiv.ranef))) {
       indiv.ranef.all <- array(NA_real_, c(n_all, dim(indiv.ranef)[-1L]), dimnames(indiv.ranef))
       indiv.ranef.all[-na.action.random,,] <- indiv.ranef
       indiv.ranef <- indiv.ranef.all
@@ -689,7 +689,7 @@ extract.stan4bartFit <-
         get_samples(object$bart_test, include_warmup, only_warmup)
     }
 
-    if (inherits(na.action.bart, "exclude")) {
+    if (inherits(na.action.bart, "exclude") && !is.null(dim(indiv.bart))) {
       indiv.bart.all <- array(NA_real_, c(n_all, dim(indiv.bart)[-1L]), dimnames(indiv.bart))
       indiv.bart.all[-na.action.bart,,] <- indiv.bart
       indiv.bart <- indiv.bart.all
@@ -943,7 +943,7 @@ visit_ev_blocks <- function(object, type, sample, sample_new_levels, visit, bloc
 
   # the rows any component dropped, for the training sample: under na.exclude
   # extract() reports them as missing
-  na_bart <- if (sample == "train") attr(object$frame, "na.action.all") else object$test$na.action.bart
+  na_bart <- if (sample == "train") attr(object$frame, "na.action.all") else object$test$na.action.all
   offset  <- if (sample == "train") object$offset else object$test$offset
 
   has_fixef_par <- any(grepl("^beta|gamma", dimnames(object$stan)[[1L]]))

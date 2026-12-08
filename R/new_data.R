@@ -59,6 +59,18 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
     
     if (!identical(na.action, na.pass))
       result$na.action.bart <- attr(mf.bart, "na.action")
+    
+    # the forest sees none of the rows the fit dropped, as its training
+    # sample does, whatever those rows hold: a dropped row's missing value
+    # need not be one the fit's forest had
+    if (length(fit_dropped) > 0L) {
+      own <- result$na.action.bart %ORifNULL% integer(0L)
+      rows <- setdiff(seq_len(nrow(result$frame)), as.vector(own))
+      mf.bart <- mf.bart[rows %not_in% fit_dropped, , drop = FALSE]
+      dropped <- sort(unique(c(as.vector(own), as.vector(fit_dropped))))
+      class(dropped) <- class(fit_dropped)
+      result$na.action.bart <- dropped
+    }
   }
   
   if (type %in% c("all", "random") && !is.null(object$reTrms) && length(object$reTrms) > 0L) {

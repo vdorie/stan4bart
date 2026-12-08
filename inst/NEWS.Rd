@@ -43,11 +43,15 @@
             the rows in use and any other weights are an error.
       \item The default \code{na.action} is now \code{dbarts::na.keepPredictors},
             as in \code{bart()}: a row missing only a \code{bart()} predictor is
-            kept and its missing value is routed by the trees; a row missing
-            the response, a fixed effect or a group is still dropped. A missing
-            weight or offset stops the fit only on a row it keeps; a dropped
-            row takes its weight and offset with it.
-            \code{na.action = na.omit} restores the old rows.
+            kept and its missing value is routed by the trees. In 0.0-13 a
+            missing \code{bart()} predictor, fixed effect or group stopped the
+            fit, and a missing response fit one row fewer with the results
+            unpadded; those fits now run, and a row missing the response, a
+            fixed effect or a group is missing in \code{fitted()},
+            \code{residuals()} and \code{extract()}. \code{na.action = na.omit}
+            gives the shorter results of 0.0-13. A missing weight or offset
+            stops the fit only on a row it keeps; a dropped row takes its
+            weight and offset with it.
     }
   }
   \subsection{NEW FEATURES}{
@@ -71,9 +75,15 @@
   \subsection{BUG FIXES}{
     \itemize{
       \item A \code{treatment} fit's counterfactual rows follow the fit's own: a
-            row the fit dropped is omitted under \code{na.omit} and missing
-            otherwise. It was kept, with \code{NaN} predictive draws and a
-            warning when its weight was missing.
+            row the fit dropped stayed in the counterfactual sample, and is now
+            omitted under \code{na.omit} and missing otherwise.
+      \item A \code{treatment} fit given an \code{offset} left it out of the
+            counterfactual rows, so the effect was off by the offset; they now
+            take the fit's offset, and \code{offset_test} replaces it when given.
+      \item \code{offset_test} must be one number or one per test row, and a
+            missing value on a test row the fit keeps stops the fit. Under
+            \code{na.omit} it is cut by the dropped rows, where it used to be
+            recycled onto the wrong rows.
     }
   }
 }

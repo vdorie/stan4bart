@@ -147,7 +147,32 @@ stan4bart <-
                                          fit_dropped = if (!is.null(mc$treatment)) attr(result$frame, "na.action.all"))
     result$test <- testDataFrames
     
-    if (!is.null(offset_test)) result$test$offset <- offset_test
+    n_test <- nrow(testDataFrames$frame)
+    is_treatment <- !is.null(mc$treatment)
+    if (!is.null(offset_test)) {
+      if (!is.numeric(offset_test) || !length(offset_test) %in% c(1L, n_test))
+        stop("'offset_test' must be one number or one per test row (", n_test, ")", call. = FALSE)
+      offset_test <- rep_len(as.double(offset_test), n_test)
+      # a missing offset leaves its row's draws NA, so it is refused, unless
+      # the row is dropped for a missing predictor anyway
+      missing_rows <- setdiff(which(is.na(offset_test)), as.vector(testDataFrames$na.action.all))
+      if (length(missing_rows) > 0L)
+        stop("the offsets of the test rows ",
+             paste0(missing_rows[seq_len(min(5L, length(missing_rows)))], collapse = ", "),
+             if (length(missing_rows) > 5L) paste0(" and ", length(missing_rows) - 5L, " more"),
+             " are missing; fill them or drop those rows from '", if (is_treatment) "data" else "test",
+             "' and 'offset_test'", call. = FALSE)
+    } else if (is_treatment) {
+      # the counterfactual rows are the fit's own with the treatment flipped,
+      # so their offset is the fit's, offset() terms included
+      offset_test <- model.offset(result$frame)
+    }
+    if (!is.null(offset_test) && length(offset_test) > 0L) {
+      # under na.omit the sample holds only the rows no part dropped
+      if (inherits(testDataFrames$na.action.all, "omit"))
+        offset_test <- offset_test[-as.vector(testDataFrames$na.action.all)]
+      result$test$offset <- offset_test
+    }
     if (!is.null(weights) && length(weights) > 0L) {
       if (!is.null(mc$treatment)) {
         # the counterfactual rows are the fit's own with the treatment flipped,

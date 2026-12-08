@@ -98,12 +98,14 @@ stan4bart(formula,
   later.}
   \item{treatment}{an optional symbol, that when present and refers to a binary
   variable, will be used to create a test data frame with the treatment variable
-  set to its counterfactual. The counterfactual rows follow the fit's own: a
+  set to its counterfactual. The counterfactual rows follow the fit's own, with its weights and offset: a
   row the fit drops is omitted under \code{na.omit} and missing under
   \code{na.exclude} and the default. Only one of \code{test} and \code{treatment} can
   be supplied.}
   \item{offset_test}{optional vector which will be added to the test
-  predictions.}
+  predictions: one number, or one per row of \code{test}. A missing value on
+  a test row the fit keeps is refused. For a \code{treatment} fit it defaults
+  to the fit's own \code{offset}.}
   \item{verbose}{a logical or integer. If \code{FALSE} or non-positive, runs
   quietly. Additional levels of information may be displayed for increasingly
   positive numbers, however a large number of diagnostics are suppressed when

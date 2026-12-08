@@ -231,3 +231,121 @@ dbt$y[6L] <- NA
 fit <- quiet_fit(dbt)
 expect_silent(extract(fit, "ppd", sample = "test"))
 expect_identical(which(rowSums(is.na(extract(fit, "ppd", sample = "test"))) > 0L), 6L)
+
+# a treatment fit whose dropped row also misses a forest predictor every kept
+# row has: the forest never sees that row, so the fit runs and the row is
+# missing; the draws are those of the fit with the predictor filled in
+dsw <- d
+dsw$y[6L] <- NA
+dsx <- dsw
+dsx$x2[6L] <- NA
+for (info in c("default", "omit", "exclude")) {
+  act <- switch(info, default = dbarts::na.keepPredictors, omit = na.omit, exclude = na.exclude)
+  f_x <- fit_it(dsx, ftr, treatment = quote(tr), na.action = act)
+  f_f <- fit_it(dsw, ftr, treatment = quote(tr), na.action = act)
+  e_x <- extract(f_x, sample = "test")
+  expect_identical(e_x, extract(f_f, sample = "test"), info = info)
+  expect_identical(nrow(e_x), if (info == "omit") n - 1L else n, info = info)
+  if (info != "omit") {
+    expect_true(all(is.na(e_x[6L, ])), info = info)
+    expect_true(all(is.na(extract(f_x, "indiv.bart", sample = "test")[6L, ])), info = info)
+  }
+}
+
+# kept rows keep their counterfactual, draw for draw, as a fit without the
+# dropped row gives
+f_all <- fit_it(dsw, ftr, treatment = quote(tr))
+f_cut <- fit_it(dsw[-6L, ], ftr, treatment = quote(tr))
+expect_identical(extract(f_all, sample = "test")[-6L, ], extract(f_cut, sample = "test"))
+
+# a missing response under the default with an offset that replaces a part
+do <- d
+do$y[6L] <- NA
+for (ot in c("fixef", "ranef", "bart", "parametric")) {
+  for (trt in c(FALSE, TRUE)) {
+    info <- paste(ot, if (trt) "treatment" else "train")
+    fit <- if (trt) fit_it(do, ftr, weighted = FALSE, treatment = quote(tr), offset = quote(o), offset_type = ot)
+           else fit_it(do, offset = quote(o), offset_type = ot)
+    rows_na <- function(x) which(apply(is.na(x), 1L, any))
+    ev <- extract(fit)
+    expect_identical(rows_na(ev), 6L, info = info)
+    expect_identical(rows_na(cbind(fitted(fit))), 6L, info = info)
+    expect_identical(rows_na(cbind(residuals(fit))), 6L, info = info)
+    if (trt) expect_identical(rows_na(extract(fit, sample = "test")), 6L, info = info)
+  }
+}
+
+# store = "trees": fitted() of the test sample is the draws' row means, and
+# missing on the rows the fit dropped
+dst <- d
+dst$y[6L] <- NA
+fit <- fit_it(dst, ftr, treatment = quote(tr), bart_args = list(n.trees = 5, keepTrees = TRUE), store = "trees")
+fv <- fitted(fit, sample = "test")
+expect_identical(which(is.na(fv)), 6L)
+expect_equal(fv[-6L], rowMeans(extract(fit, sample = "test"))[-6L])
+dtf <- d[1:10, ]
+dtf$z[2L] <- NA
+dtf$g[4L] <- NA
+fit <- fit_it(d, test = dtf, bart_args = list(n.trees = 5, keepTrees = TRUE), store = "trees")
+fv <- fitted(fit, sample = "test")
+expect_identical(which(is.na(fv)), c(2L, 4L))
+expect_equal(fv[-c(2L, 4L)], rowMeans(extract(fit, sample = "test"))[-c(2L, 4L)])
+
+# offset_test: one number or one per test row, a missing value on a kept row
+# refused, and under na.omit cut by the dropped rows
+dtt <- d[1:10, ]
+expect_error(fit_it(d, test = dtt, offset_test = c(1, 2)),
+             "'offset_test' must be one number or one per test row (10)", fixed = TRUE)
+expect_error(fit_it(d, test = dtt, offset_test = letters[1:10]),
+             "'offset_test' must be one number or one per test row (10)", fixed = TRUE)
+fit <- fit_it(d, test = dtt, offset_test = 2)
+expect_identical(nrow(extract(fit, sample = "test")), 10L)
+ot <- rep(0, 10L)
+ot[c(3L, 7L)] <- NA
+expect_error(fit_it(d, test = dtt, offset_test = ot),
+             "the offsets of the test rows 3, 7 are missing; fill them or drop those rows from 'test' and 'offset_test'",
+             fixed = TRUE)
+ot <- rep(0, 12L)
+ot[1:6] <- NA
+dtt12 <- d[1:12, ]
+expect_error(fit_it(d, test = dtt12, offset_test = ot), "the offsets of the test rows 1, 2, 3, 4, 5 and 1 more are missing", fixed = TRUE)
+# a missing offset on a row dropped for a predictor is not refused
+dtz <- dtt
+dtz$z[3L] <- NA
+ot <- rep(0, 10L)
+ot[3L] <- NA
+fit <- fit_it(d, test = dtz, offset_test = ot)
+expect_identical(which(rowSums(is.na(extract(fit, sample = "test"))) > 0L), 3L)
+# under na.omit each offset lands on its own row
+ot <- (1:10) * 100
+fit_o <- fit_it(d, test = dtz, offset_test = ot, na.action = na.omit)
+fit_0 <- fit_it(d, test = dtz, na.action = na.omit)
+shift <- rowMeans(extract(fit_o, sample = "test") - extract(fit_0, sample = "test"))
+expect_equal(shift, ot[-3L], tolerance = 1e-6)
+# a treatment fit asks for it in terms of 'data'
+dto <- d
+dto$z[3L] <- NA
+expect_error(fit_it(dto, ftr, treatment = quote(tr), offset_test = replace(rep(0, n), 5L, NA)),
+             "the offsets of the test rows 5 are missing; fill them or drop those rows from 'data' and 'offset_test'", fixed = TRUE)
+
+# a treatment fit's counterfactual rows take the fit's offset
+dof <- d
+dof$o5 <- 5
+f_off <- fit_it(dof, ftr, treatment = quote(tr), offset = quote(o5))
+# the offset is the whole difference from the same fit with a zero offset_test
+f_zero <- fit_it(dof, ftr, treatment = quote(tr), offset = quote(o5), offset_test = 0)
+expect_equal(extract(f_off, sample = "test") - extract(f_zero, sample = "test"),
+             array(5, dim(extract(f_off, sample = "test"))), check.attributes = FALSE)
+# and the effect is the one a fit with the offset folded into the response
+# gives, to sampling noise
+dfold <- dof
+dfold$y <- dfold$y - 5
+effect <- function(f) mean((extract(f, sample = "test") - extract(f)) * ifelse(f$frame$tr == 1, -1, 1))
+e_off <- effect(fit_it(dof, ftr, treatment = quote(tr), offset = quote(o5), iter = 300, warmup = 150))
+e_fold <- effect(fit_it(dfold, ftr, treatment = quote(tr), iter = 300, warmup = 150))
+expect_true(abs(e_off - e_fold) < 0.7)
+# under na.omit the offset is cut by the dropped rows
+dod <- dof
+dod$y[6L] <- NA
+f_omit <- fit_it(dod, ftr, treatment = quote(tr), offset = quote(o5), na.action = na.omit)
+expect_identical(nrow(extract(f_omit, sample = "test")), n - 1L)

@@ -270,28 +270,29 @@
 * `bart =` no longer abbreviates `bart_args`: with `bart_range` in the
   argument list R reports the abbreviation as ambiguous.
 
-* A row with a missing value in one part of the model alone - a BART
-  predictor, a fixed effect, or a variable of a random term - is now dropped
-  from every part. It used to be dropped from that part only, which left the
-  response, the fixed and random designs and the BART predictors on different
-  rows: the fit ran on misaligned data, or stopped. The weights and the offset
-  are cut to the same rows. Results for data with such a row change, and are
-  now those of the complete rows. `test` data under `na.omit` are cut the same
-  way.
+* Under `na.omit` and `na.exclude`, a row with a missing value in one part of
+  the model alone - a BART predictor, a fixed effect, or a variable of a
+  random term - is now dropped from every part. It used to be dropped from
+  that part only, which left the response, the fixed and random designs and
+  the BART predictors on different rows: the fit ran on misaligned data, or
+  stopped. The weights and the offset are cut to the same rows. Results for
+  data with such a row change, and are now those of the complete rows. `test`
+  data under `na.omit` are cut the same way.
 
 * `stan4bart()`'s default `na.action` is now `dbarts::na.keepPredictors`, as
   in `bart()`: a row missing only a `bart()` predictor is kept, and the trees
-  route its missing value down a learned side of each split rule. A row
-  missing the response, a fixed effect, a variable of a random term or a
-  group is still dropped from every part, and `fitted()`, `residuals()` and
-  `extract()` report it as missing, as under `na.exclude`. A missing weight or
-  offset stops the fit, with a message naming `na.omit`, only on a row the fit
-  keeps, as in `bart()`; a row dropped for its response, a fixed effect or a
-  group drops with its weight and offset. The
-  initial fit for `bart_range` reads the rows complete in the `bart()`
-  predictors. `test` and `treatment` data are handled the same way. Data with
-  a missing `bart()` predictor fit to more rows than before; `na.action =
-  na.omit` restores the old rows. Draws for complete data are unchanged.
+  route its missing value down a learned side of each split rule. In 0.0-13 a
+  missing `bart()` predictor, fixed effect or group stopped the fit, and a
+  missing response fit one row fewer with the results unpadded. Those fits now
+  run. A row missing the response, a fixed effect, a variable of a random term
+  or a group is dropped from every part, and `fitted()`, `residuals()` and
+  `extract()` report it as missing, as under `na.exclude`. `na.action =
+  na.omit` gives the shorter results of 0.0-13. A missing weight or offset
+  stops the fit, with a message naming `na.omit`, only on a row the fit keeps,
+  as in `bart()`; a row dropped for its response, a fixed effect or a group
+  drops with its weight and offset. The initial fit for `bart_range` reads the
+  rows complete in the `bart()` predictors. `test` and `treatment` data are
+  handled the same way. Draws for complete data are unchanged.
 
 * Factor variables in the `bart()` part of the formula are now encoded with
   `dbarts`'s categorical splits (`factors = "categorical"`) instead of one
@@ -331,10 +332,18 @@
 ## Bug fixes
 
 * A `treatment` fit's counterfactual rows now follow the fit's own rows. A row
-  the fit dropped, for a missing response, weight or predictor, was kept in the
-  counterfactual sample, and with a missing weight its posterior predictive
-  draws were `NaN`, with the warning "NAs produced". It is now omitted under
-  `na.omit` and missing under `na.exclude` and the default.
+  the fit dropped stayed in the counterfactual sample, which then held more
+  rows than the fit. It is now omitted under `na.omit` and missing under
+  `na.exclude` and the default.
+
+* A `treatment` fit given an `offset` left the offset out of the counterfactual
+  rows, so the effect it reported was off by the offset. The counterfactual
+  rows now take the fit's offset, and `offset_test` replaces it when given.
+
+* `offset_test` is now checked: it must be one number or one per test row, and
+  a missing value on a test row the fit keeps stops the fit, naming the rows,
+  as a missing test weight does. Under `na.omit` it is cut by the rows the fit
+  drops; it used to be recycled onto the wrong rows.
 
 * A coefficient prior many orders of magnitude wider than the posterior, such
   as `normal(0, 1e8, autoscale = FALSE)`, now fits as a flat prior does;
