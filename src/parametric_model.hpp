@@ -33,6 +33,7 @@
 #include <cassert>    // assert
 #include <cmath>      // std::exp, std::log, std::sqrt, std::pow, std::fabs
 #include <cstring>    // std::memcpy
+#include <random>     // std::mt19937_64, std::uniform_real_distribution
 #include <stdexcept>  // std::invalid_argument
 #include <string>     // std::string, std::to_string
 #include <vector>
@@ -275,6 +276,34 @@ struct ParametricModel {
   }
 
   int dim() const { return dim_; }
+
+  /// \brief The sampler's initial position: each coordinate uniform on
+  ///        (-init_radius, init_radius), as Stan's init_r random start, with
+  ///        the standardized group effects z_b then centered over their
+  ///        factor's levels.
+  ///
+  /// b = T z_b level by level, so every column of b starts with mean zero
+  /// over the levels at any drawn covariance factor T, while the effects keep
+  /// their spread about it. Every coordinate is drawn from \p rng in order,
+  /// so the start is a function of the rng's state alone.
+  Eigen::VectorXd initialPosition(std::mt19937_64& rng, double init_radius) const {
+    Eigen::VectorXd position(dim_);
+    std::uniform_real_distribution<double> unif(-init_radius, init_radius);
+    for (int i = 0; i < dim_; ++i) position[i] = unif(rng);
+
+    int mark = off_z_b;
+    for (int i = 0; i < t; ++i) {
+      const int nc = p[i], levels = l[i];
+      for (int c = 0; c < nc; ++c) {
+        double mean = 0.0;
+        for (int lev = 0; lev < levels; ++lev) mean += position[mark + lev * nc + c];
+        mean /= levels;
+        for (int lev = 0; lev < levels; ++lev) position[mark + lev * nc + c] -= mean;
+      }
+      mark += nc * levels;
+    }
+    return position;
+  }
 
   /// \brief The raw/unconstrained prefix (z_beta, z_b, z_T, rho, zeta, tau,
   ///        [aux_unscaled]) that precedes the transformed block; stored only

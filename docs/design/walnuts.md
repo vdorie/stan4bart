@@ -31,7 +31,8 @@ units of `beta`: `z_beta = r * u_beta + z0` with `z0` the family's preimage of
 `r = coef_coordinate_scale / (prior_scale * dCFt(z0))`, `dCFt = 1` for the normal.
 Under a flat prior `beta = coef_coordinate_scale * u_beta`.
 
-The sampler starts each coordinate uniformly within `init_r` of zero and seeds its
+The sampler starts each coordinate uniformly within `init_r` of zero, then centers
+the standardized group effects over their levels (below), and seeds its
 mass from the gradient there, so `z_beta`, measured in prior scales from the prior's
 location, fails under a prior much wider than the posterior: with `normal(0, 1000)`
 on a coefficient whose posterior sd is 0.025 the start lies 1e4 to 1e5 posterior sds
@@ -41,6 +42,26 @@ started. A wide prior centered away from the estimate, `normal(500, 20)` or
 `cauchy(500, 1e3)`, fails the same way from its location, hence the origin at zero.
 Stan's NUTS reached the posterior from such starts at 1e3 and 1e4 (at 15 to 160
 times the cost), not reliably at 1e8.
+
+The standardized group effects are then centered over their factor's levels,
+coefficient by coefficient (`ParametricModel::initialPosition`), so every column
+of `b = T z_b` starts with mean zero at any drawn scale. The mean of a factor's
+effects trades with the forest's overall level at no change in the likelihood
+and moves along that direction only slowly. From the plain uniform start that
+mean began up to tens of posterior sds out, the forest took up the opposite
+level, and some chains ended warmup still displaced: with n 500, 20 groups and a
+random intercept, 16 of 1200 chains ended warmup with the intercepts' mean
+beyond 0.5 (3.5 to 4 posterior sds), against 0 of 480 under Stan's NUTS in
+0.0-13.1 and 1 of 1200 from the centered start. Starting the effects at zero
+also removes the mean (0 of 1200 there), but at `b = 0` the likelihood says
+nothing about the effects' scale: with a correlated intercept and slope the
+scale stayed far above its posterior for about a hundred sweeps while the level
+drifted, and 126 of 400 chains ended warmup more than four within-chain sds out,
+against 42 from the uniform start and 29 from the centered one. Across a
+varying-slope fit with the slope's variable in the forest, two crossed factors
+and a binary response, the centered start ended warmup displaced no more often
+than the uniform start (one-sided Fisher p at least 0.69 in every cell). Only
+the start moves, so the stationary distribution is unchanged.
 
 Transforms (parametric_model.hpp:246-266): `rho = inv_logit(rho_free)`,
 `zeta = exp(zeta_free)`, `tau = exp(tau_free)` (all per-block/per-element), and for
@@ -318,8 +339,8 @@ naming every deprecated arg the caller supplied: `"'<arg>' is ignored by the
 gradient-based sampler and is deprecated; it will be removed in a future
 release"`. `init_r` is deliberately excluded - it still has an effect: it sizes
 the uniform half-width WALNUTS draws its initial unconstrained position from
-(`WalnutsSampler`'s ctor, walnuts_sampler.cpp:236-240), mirroring Stan's `init_r`
-random-start radius. `seed`/`skip` are loop-level (threaded to the WALNUTS rng
+(`WalnutsSampler`'s ctor; the standardized group effects are then centered), mirroring
+Stan's `init_r` random-start radius. `seed`/`skip` are loop-level (threaded to the WALNUTS rng
 seed and the outer sweep-skip cadence respectively) and also excluded, alongside
 the top-level `iter`/`warmup`/`chains`/`cores`/`refresh`/`verbose` arguments,
 which were never part of `stan_args` in the first place.

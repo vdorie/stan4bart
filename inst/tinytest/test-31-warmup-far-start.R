@@ -137,3 +137,34 @@ if (at_home()) local({
                                min(ratio), max(ratio)))
   }
 })
+
+if (at_home()) local({
+  # The mean of a factor's random intercepts trades with the forest's overall
+  # level at no change in the likelihood. Started from uniform standardized
+  # effects times a random scale, that mean began 9.7 and 19.4 out at seeds 5
+  # and 9 here, where its posterior sd is about 0.13, and some chains ended
+  # warmup still displaced. The effects start centered over the levels, so
+  # after the first sweep the mean of each chain's intercepts is near zero
+  # (under 1.8 in 1200 chains across three noise levels).
+  set.seed(7)
+  n <- 500L
+  x <- matrix(rnorm(2L * n), n, 2L, dimnames = list(NULL, c("x1", "x2")))
+  df <- data.frame(x, xb = runif(n))
+  df$g <- factor(sample.int(20L, n, TRUE), levels = 1:20)
+  df$y <- c(x %*% c(1, -1) + sin(2 * pi * df$xb) + rnorm(20L, 0, 0.7)[df$g] + rnorm(n, 0, 0.1))
+  for (seed in c(5L, 9L)) {
+    level <- numeric(0)
+    sweep <- 0L
+    record_first <- function(yhat_train, yhat_test, stan_pars) {
+      if (sweep %% 11L == 0L) level <<- c(level, mean(stan_pars[startsWith(names(stan_pars), "b.")]))
+      sweep <<- sweep + 1L
+      NULL
+    }
+    stan4bart(y ~ x1 + x2 + (1 | g) + bart(xb), df, chains = 4L, warmup = 10L, iter = 11L, seed = seed,
+              cores = 1L, verbose = -1L, bart_args = list(n.trees = 25L, n.threads = 1L),
+              callback = record_first)
+    expect_true(length(level) == 4L && all(abs(level) < 2),
+                info = sprintf("seed %d: mean of the intercepts after the first sweep %s", seed,
+                               paste(format(level, digits = 3), collapse = ", ")))
+  }
+})

@@ -25,7 +25,8 @@ namespace stan4bart {
 struct WalnutsSampler : public ParametricSampler {
   /// \param dataExpr the marshaled Stan data list (built by the R side).
   /// \param random_seed the per-chain seed (threaded exactly as Stan's was).
-  /// \param init_radius unconstrained init half-width (Stan's init_r).
+  /// \param init_radius unconstrained init half-width (Stan's init_r); the
+  ///        standardized group effects are then centered over their levels.
   /// \param num_warmup the outer loop's warmup sweep count.
   /// \param step_accept_rate_target the Adam step-size acceptance-rate target
   ///        (Stan's adapt_delta analog); 0.8 reproduces the prior fixed default.

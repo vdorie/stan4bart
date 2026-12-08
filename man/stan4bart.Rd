@@ -262,7 +262,9 @@ stan4bart(formula,
   value takes larger, cheaper steps.}
   \item{init_r}{half-width of the interval, centered at zero, that the
   parametric sampler's initial position is drawn from uniformly, on the
-  unconstrained scale; at least zero, default \code{2}.}
+  unconstrained scale; at least zero, default \code{2}. The group effects
+  start centered: each coefficient's effects have mean zero over the levels
+  of its grouping factor.}
   \item{bart_range}{for a continuous response, the range of values the BART
   component is calibrated to: a pair of numbers \code{c(lower, upper)}, or
   the name of an estimate, one of \code{"mixed"}, \code{"lm"}, or

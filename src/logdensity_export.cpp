@@ -1,16 +1,20 @@
 /// \file logdensity_export.cpp
 /// \brief Internal .Call gate surface for the WALNUTS parametric target.
 ///
-/// One dot-prefixed entry, taking the marshaled data list (the same named list
-/// the sampler consumes) plus an unconstrained position:
+/// Two dot-prefixed entries, each taking the marshaled data list (the same
+/// named list the sampler consumes):
 ///   .stan4bart_logdensity_grad(data, par) -> list(value, gradient)
-///       evaluates the hand-written ParametricModel functor.
-/// This is the finite-difference correctness gate; it carries no man page. The
-/// former Stan log_prob cross-check oracle went with the deleted Stan model.
+///       evaluates the hand-written ParametricModel functor at an
+///       unconstrained position; the finite-difference correctness gate.
+///   .stan4bart_initial_position(data, seed, init_r) -> numeric
+///       the sampler's initial position for a chain seed.
+/// Neither carries a man page. The former Stan log_prob cross-check oracle
+/// went with the deleted Stan model.
 
 #include <ext/Rinternals.h>
 
 #include <cstring>
+#include <random>
 #include <vector>
 
 #include "parametric_model.hpp"
@@ -45,6 +49,20 @@ SEXP stan4bart_logdensity_grad(SEXP dataExpr, SEXP parExpr) {
   Rf_setAttrib(out, R_NamesSymbol, nms);
 
   UNPROTECT(4);
+  return out;
+}
+
+SEXP stan4bart_initial_position(SEXP dataExpr, SEXP seedExpr, SEXP radiusExpr) {
+  stan4bart::ParametricModel pm = stan4bart::buildParametricModel(dataExpr);
+
+  // seeded as WalnutsSampler seeds a chain's rng
+  std::mt19937_64 rng(static_cast<std::mt19937_64::result_type>(
+      static_cast<unsigned int>(Rf_asInteger(seedExpr))));
+  const Eigen::VectorXd position = pm.initialPosition(rng, Rf_asReal(radiusExpr));
+
+  SEXP out = PROTECT(Rf_allocVector(REALSXP, pm.dim()));
+  for (int i = 0; i < pm.dim(); ++i) REAL(out)[i] = position[i];
+  UNPROTECT(1);
   return out;
 }
 

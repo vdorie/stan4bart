@@ -308,10 +308,21 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
 
   // Initial position: uniform(-init_radius, init_radius) per coordinate from
   // the seeded rng, mirroring Stan's init_r random start (also keeps z_T off
-  // the onion's dot_self == 0 singularity).
-  impl_->position.resize(dim);
-  std::uniform_real_distribution<double> unif(-init_radius, init_radius);
-  for (int i = 0; i < dim; ++i) impl_->position[i] = unif(impl_->rng);
+  // the onion's dot_self == 0 singularity), with the standardized group
+  // effects then centered over their factor's levels, so every column of b
+  // starts with mean zero at any drawn scale (ParametricModel::initialPosition).
+  //
+  // The mean of a factor's effects trades with the forest's overall level at
+  // no change in the likelihood, and moves along that direction only slowly.
+  // A uniform z_b times a random scale can start that mean tens of posterior
+  // sds out; the forest takes up the opposite level, and once the residual sd
+  // has tightened, some chains end warmup still displaced. Centering removes
+  // the mean and keeps the spread. Starting z_b at zero would remove both, and
+  // at b = 0 the likelihood says nothing about the effects' scale: in a fit
+  // with varying slopes the scale then stayed far above its posterior for
+  // about a hundred sweeps while the level drifted, more chains ending warmup
+  // displaced than from the uniform start.
+  impl_->position = impl_->model.initialPosition(impl_->rng, init_radius);
   impl_->grad.resize(dim);
 
   // step_accept_rate_target is the Adam acceptance-rate target (adapt_delta);
@@ -363,14 +374,14 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
   // Seed adaptation's initial mass from upstream's callable Nutpie heuristic
   // instead of the historical identity metric: mass = (1 - s)|grad| + s
   // (config.hpp InitConfigBuilder::masses, one gradient eval), evaluated at the
-  // chain's initial unconstrained position. That position is the
-  // uniform(-init_radius, init_radius) draw, NOT a centered zero: unconstrained
-  // zero is exactly the onion dot_self == 0 singularity (parametric_model.hpp
-  // make_theta_L, sf = sqrt(rho / D) with D == 0) that the random start is
-  // chosen to avoid, so seeding at zero would throw and fall back for every
-  // nc >= 3 block. The actual init point is finite for every reachable model
-  // and stays reproducible (the draw is a deterministic function of the chain
-  // seed). The smoothing s reuses upstream's own mass additive-smoothing
+  // chain's initial unconstrained position. That position is the start above,
+  // NOT zero: unconstrained zero is exactly the onion dot_self == 0
+  // singularity (parametric_model.hpp make_theta_L, sf = sqrt(rho / D) with
+  // D == 0) that the random start is chosen to avoid, so seeding at zero would
+  // throw and fall back for every nc >= 3 block. The actual init point is
+  // finite for every reachable model and stays reproducible (the draw is a
+  // deterministic function of the chain seed). The smoothing s reuses
+  // upstream's own mass additive-smoothing
   // default (WarmupConfig::mass_additive_smoothing, 1e-5) - the same
   // (1 - s)x + s interpolation the online mass estimator applies - so a
   // near-zero gradient coordinate keeps a positive floor rather than a

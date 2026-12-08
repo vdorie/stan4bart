@@ -211,3 +211,36 @@ local({
 
 # The Stan log_prob cross-check that formerly ran here was removed with the
 # Stan machinery (C4); see the header comment above.
+
+# ---- (b) INITIAL POSITION --------------------------------------------------
+# A chain starts with every coordinate drawn within init_r of zero, then the
+# standardized group effects centered over their factor's levels, coefficient
+# by coefficient, so every column of b = T z_b starts with mean zero at any
+# drawn T. The effects keep their spread, and the start is a function of the
+# chain's seed.
+C_start <- function(d, seed, init_r) .Call(stan4bart:::C_stan4bart_initial_position, d, seed, init_r)
+
+local({
+  init_r <- 2
+  for (nm in c("nc_mixed", "nc3_onion", "binary")) {
+    d <- fixtures[[nm]]$data
+    z_b_index <- d$K + seq_len(d$q)
+    boff <- c(0L, cumsum(d$p * d$l))
+    for (seed in 1:3) {
+      par <- C_start(d, seed, init_r)
+      expect_identical(par, C_start(d, seed, init_r))
+      expect_equal(length(par), model_dim(d))
+      expect_true(all(abs(par[-z_b_index]) < init_r), info = nm)
+      for (bi in seq_len(d$t)) {
+        # coefficient x level, the layout make_b reads
+        z <- matrix(par[z_b_index][boff[bi] + seq_len(d$p[bi] * d$l[bi])], d$p[bi])
+        expect_true(all(abs(rowMeans(z)) < 1e-12),
+                    info = sprintf("%s, seed %d, block %d: column means of z_b %s", nm, seed, bi,
+                                   paste(format(rowMeans(z), digits = 3), collapse = ", ")))
+        expect_true(all(apply(z, 1L, sd) > 0.1),
+                    info = sprintf("%s, seed %d, block %d: spread of z_b kept", nm, seed, bi))
+      }
+    }
+    expect_false(identical(C_start(d, 1L, init_r), C_start(d, 2L, init_r)))
+  }
+})
