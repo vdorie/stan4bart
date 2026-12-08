@@ -17,3 +17,14 @@ fit <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1
 expect_inherits(fit, "stan4bartFit")
 
 expect_inherits(fitted(fit, sample = "test"), "numeric")
+
+# a treatment that is no column of the fit's frame is refused, saying which
+# way it fails
+df$u <- as.numeric(df$z)
+form <- y ~ bart(X1 + X2 + X3) + X4 + z + (1 | g.1)
+expect_error(stan4bart(form, df, cores = 1, verbose = -1L, chains = 1, warmup = 1, iter = 2,
+                       bart_args = list(n.trees = 3), treatment = u),
+             "'u' is not a variable of the formula", fixed = TRUE)
+expect_error(stan4bart(form, df, cores = 1, verbose = -1L, chains = 1, warmup = 1, iter = 2,
+                       bart_args = list(n.trees = 3), treatment = 3),
+             "'treatment' argument must be a character or symbol", fixed = TRUE)

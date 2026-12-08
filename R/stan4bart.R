@@ -569,11 +569,12 @@ getTreatmentData <- function(object, treatment) {
   if (!is.null(mc$treatment)) {
     if (is.symbol(mc$treatment)) treatment <- as.character(mc$treatment)
     if (!is.character(treatment))
-      stop("'treament' argument must be a character or symbol")
+      stop("'treatment' argument must be a character or symbol")
   }
   
   if (treatment %not_in% colnames(object$frame))
-      stop("treament must be the name of a column in data")
+      stop("treatment must be the name of a column in data that the model formula uses: '",
+           treatment, "' is not a variable of the formula, so the fit's frame does not hold it")
   uq <- sort(unique(object$frame[[treatment]]))
   if (length(uq) != 2L || !all(uq == c(0, 1)))
     stop("treatment must in { 0, 1 }^n")
