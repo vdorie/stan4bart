@@ -26,8 +26,8 @@
             \code{resid.dist}) are refused. A name in \code{bart_args} that
             nothing recognizes is now an error; before it was silently ignored.
       \item \code{prior = student_t(df)} now needs \code{df} of at least 1.
-            A smaller \code{df}, including one passed as 0.0-13 took it,
-            \code{stan_args = list(prior = student_t(0.5))}, stops with
+            A smaller \code{df}, including one passed through \code{stan_args} as in 0.0-13
+            (\code{stan_args = list(prior = student_t(0.5))}), stops with
             \dQuote{student_t() needs df of at least 1}. As in 0.0-13 and
             \pkg{rstanarm}, the coefficients are drawn through an
             approximation to the t distribution, which below 1 is no longer

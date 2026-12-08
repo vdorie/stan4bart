@@ -185,11 +185,8 @@ jobs:
       # stan4bart carries its own copies of rstanarm's prior constructors; a
       # change of rstanarm's formals fails here, naming the constructors. It
       # runs last, whatever came before, so it never hides the posterior
-      # comparison.
-      # rstanarm is not in DESCRIPTION: setup-r points
-      # install.packages at the public binary repository.
+      # comparison. rstanarm is neither installed nor loaded: the script reads
+      # the constructors' formals from its CRAN source package.
       - name: Prior constructors match rstanarm's
         if: ${{ !cancelled() }}
-        run: |
-          Rscript -e 'install.packages("rstanarm")'
-          Rscript benchmarks/R/check-rstanarm-priors.R
+        run: Rscript benchmarks/R/check-rstanarm-priors.R
