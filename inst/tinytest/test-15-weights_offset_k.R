@@ -80,8 +80,16 @@ local({
   
   df.test$wt <- NULL
   res <- fit_with_test(quote(wt), df.test)
-  expect_equal(res$caught, "weights specified but not found in test data - ignoring")
+  expect_equal(res$caught, "weights specified but not found in test data - ignoring; add the column 'wt' to 'test'")
   expect_true(is.null(res$fit$test$frame[["(weights)"]]))
+
+  # a variable of the column's name outside the test frame is not the column,
+  # even with the test frame's row count: the rows carry no weight
+  wt <- rep(100, nrow(df.test))
+  res <- fit_with_test(quote(wt), df.test)
+  expect_equal(res$caught, "weights specified but not found in test data - ignoring; add the column 'wt' to 'test'")
+  expect_true(is.null(res$fit$test$frame[["(weights)"]]))
+  rm(wt)
 
   # a missing test weight stops the fit, naming the rows, where it left NaN
   # predictive draws; a row dropped for a missing fixed predictor does not count

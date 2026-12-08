@@ -530,6 +530,10 @@
   row taking its unit's own weight as the fitted rows do. A fit with `test`
   data reads the weights from the test data by the same expression as for the
   fit, so a weights column the formula does not name is no longer dropped.
+  When the weights name a column of the data that the `test` data lacks, the
+  test rows are read at weight 1 with a warning saying to add the column; a
+  variable of that name outside `test` with the test rows' count was read
+  silently before, so the test draws of such a fit change.
 
 * `extract(type = "ppd", sample = "test")` on a weighted fit with
   `na.action = "na.omit"`, the default, gave every row after a row dropped for

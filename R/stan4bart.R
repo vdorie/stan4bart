@@ -184,10 +184,24 @@ stan4bart <-
         # same expression, in the formula's environment
         weights_env <- environment(formula)
         if (is.null(weights_env)) weights_env <- parent.frame()
-        try_result <- tryCatch(result$test$frame[["(weights)"]] <- eval(mc$weights, test, weights_env),
-                               error = function(e) e)
+        # a column of the fit's data that the expression names has to be in the
+        # test frame: a variable of that name elsewhere is not the column, so
+        # the test rows would read weights the fit never meant for them
+        test_names <- if (is.data.frame(test)) names(test) else colnames(test)
+        named_columns <- intersect(all.vars(mc$weights), names(data))
+        absent <- setdiff(named_columns, test_names)
+        try_result <- if (length(absent) > 0L) {
+          simpleError("absent")
+        } else {
+          tryCatch(result$test$frame[["(weights)"]] <- eval(mc$weights, test, weights_env),
+                   error = function(e) e)
+        }
         if (inherits(try_result, "error"))
-          warning("weights specified but not found in test data - ignoring")
+          warning("weights specified but not found in test data - ignoring",
+                  if (length(absent) > 0L)
+                    paste0("; add the column", if (length(absent) > 1L) "s", " ",
+                           paste0("'", absent, "'", collapse = ", "), " to 'test'"),
+                  call. = FALSE)
         else {
           # a missing weight leaves its row's predictive draws NaN, so it is
           # refused, unless the row is dropped for a missing predictor anyway
