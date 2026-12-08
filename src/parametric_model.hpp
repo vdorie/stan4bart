@@ -277,15 +277,25 @@ struct ParametricModel {
 
   int dim() const { return dim_; }
 
+  /// The widest start of the free log residual-sd coordinate: the default
+  /// init_r. Out at +-init_r for a large radius, the residual sd starts so
+  /// small or so large that every gradient is huge, adaptation drives the
+  /// inverse mass toward zero, and the chain never moves.
+  static constexpr double max_aux_init_radius = 2.0;
+
   /// \brief The sampler's initial position: each coordinate uniform on
   ///        (-init_radius, init_radius), as Stan's init_r random start, with
   ///        the standardized group effects z_b then centered over their
-  ///        factor's levels.
+  ///        factor's levels and the residual-sd coordinate's radius capped at
+  ///        max_aux_init_radius.
   ///
   /// b = T z_b level by level, so every column of b starts with mean zero
   /// over the levels at any drawn covariance factor T, while the effects keep
-  /// their spread about it. Every coordinate is drawn from \p rng in order,
-  /// so the start is a function of the rng's state alone.
+  /// their spread about it. The residual-sd coordinate keeps its draw scaled
+  /// by max_aux_init_radius / init_radius when init_radius is larger, so the
+  /// start at a radius up to the cap is the plain draw. Every coordinate is
+  /// drawn from \p rng in order, so the start is a function of the rng's
+  /// state alone.
   ///
   /// \param rng the chain's rng, seeded by seedChainRng; advanced by dim()
   ///        draws.
@@ -307,6 +317,9 @@ struct ParametricModel {
       }
       mark += nc * levels;
     }
+
+    if (!is_binary && init_radius > max_aux_init_radius)
+      position[off_aux] *= max_aux_init_radius / init_radius;
     return position;
   }
 
