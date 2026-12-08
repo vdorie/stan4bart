@@ -383,6 +383,43 @@ pad_kept_rows <- function(object, x, fill) {
   result
 }
 
+# The posterior predictive draws at the rows of 'result', the draws of their
+# expected value (a binary fit's of the probability of a 1), rows x samples x
+# chains. 'weights' holds one weight a row, with the fit's meaning, or none: a
+# precision, the row's noise drawn at sigma / sqrt(w), and on a binary fit a 0
+# or 1. A row of weight 0 is drawn as at weight 1 and then set to NA, so the
+# random stream, and with it every other row's draw, is the same whichever rows
+# are held out. A row whose expected value is missing stays missing.
+draw_ppd <- function(object, result, weights) {
+  held <- if (length(weights) > 0L) which(weights == 0) else integer(0L)
+  if (object$family$family == "binomial") {
+    # storage.mode<- keeps the shape in place, where array() would copy
+    draws <- result
+    storage.mode(draws) <- "integer"
+    drawn <- !is.na(result)
+    draws[drawn] <- rbinom(sum(drawn), 1L, result[drawn])
+  } else if (length(weights) == 0L) {
+    sigma <- extract(object, "sigma", combine_chains = TRUE)
+    noise <- rnorm(length(result), 0, rep(as.vector(sigma), each = dim(result)[1L]))
+    dim(noise) <- dim(result)
+    draws <- result + noise
+  } else {
+    n_obs <- dim(result)[1L]
+    sigma <- extract(object, "sigma", combine_chains = TRUE)
+    n_draws <- length(sigma)
+    weights[held] <- 1
+    scale <- rep_len(sigma, n_obs * n_draws) * rep(sqrt(1 / weights), each = n_draws)
+    # The draws come out in (sample:chain, obs) order to match the scale above;
+    # that order fixes the stream, so the noise is what gets permuted into
+    # observation-major order.
+    noise <- rnorm(n_obs * n_draws, 0, scale)
+    dim(noise) <- c(dim(result)[2L:3L], n_obs)
+    draws <- result + aperm(noise, c(3L, 1L, 2L))
+  }
+  if (length(held) > 0L) draws[held, , ] <- NA
+  draws
+}
+
 extract.stan4bartFit <-
   function(object,
            type = c("ev", "ppd", "fixef", "indiv.fixef", "ranef", "indiv.ranef",
@@ -539,12 +576,9 @@ extract.stan4bartFit <-
     return(result)
   }
   
-  bart_dims <- bart_sample_chain_dims(object)
-  n_samples <- bart_dims[1L]
-  n_chains  <- bart_dims[2L]
+  # refuses a fit that stored no per-draw BART component
+  bart_sample_chain_dims(object)
   n_fixef <- sum(fixef_parameters)
-  n_warmup <- if (!is.null(object$warmup$bart_train)) dim(object$warmup$bart_train)[2L] else 0L
-  n_bart_vars <- dim(object$bart_varcount)[1L]
   
   if (!is.null(object$reTrms) && length(object$reTrms) > 0L) {
     n_ranef_levels <- length(object$reTrms$cnms)
@@ -752,7 +786,6 @@ extract.stan4bartFit <-
   if (type %in% c("ev", "ppd") && is_bernoulli)
     result <- pnorm(result)
   if (type %in% "ppd") {
-    # a dropped row's draws are NA whatever its weight
     weights <- if (sample == "test") {
       # the test frame holds every row, and under na.omit the sample only the
       # rows no component dropped
@@ -768,48 +801,7 @@ extract.stan4bartFit <-
     } else {
       pad_kept_rows(object, object$weights, 1)
     }
-    if (is.null(weights) || length(weights) == 0L) {
-      if (is_bernoulli) {
-        # array(x, dim, dimnames) always copies x even when its length already
-        # matches; dim<-/dimnames<- attach the same shape in place.
-        # a missing probability, a dropped row's, stays missing
-        rb <- result
-        storage.mode(rb) <- "integer"
-        draw <- !is.na(result)
-        rb[draw] <- rbinom(sum(draw), 1L, result[draw])
-        result <- rb
-      } else {
-        sigma <- extract(object, "sigma", combine_chains = TRUE)
-        noise <- rnorm(dim(result)[1L] * n_samples * n_chains, 0,
-                       rep(as.vector(sigma), each = dim(result)[1L]))
-        dim(noise) <- c(dim(result)[1L], n_samples, n_chains)
-        result <- result + noise
-      }
-    } else {
-      if (is_bernoulli) {
-        # a missing probability, a dropped row's, stays missing
-        rb <- result
-        storage.mode(rb) <- "integer"
-        draw <- !is.na(result)
-        rb[draw] <- rbinom(sum(draw), 1L, result[draw])
-        result <- rb
-        result <- weights * result
-      } else {
-        n_obs <- dim(result)[1L]
-        n_total_samples <- n_samples * n_chains
-        sigma <- extract(object, "sigma", combine_chains = TRUE)
-        sigma <- rep_len(sigma, n_obs * n_total_samples) * rep(sqrt(1 / weights), each = n_total_samples)
-        # The rnorm draws come out in (sample:chain, obs) order to match sigma
-        # above - that order is fixed by the RNG stream position, so it is the
-        # (same-size) noise array, not `result`, that gets permuted into
-        # observation-major order. One aperm of `noise` replaces the original
-        # two aperms of `result` at the same values, measurably faster even
-        # though total bytes allocated is about the same.
-        noise <- rnorm(n_obs * n_total_samples, 0, sigma)
-        dim(noise) <- c(n_samples, n_chains, n_obs)
-        result <- result + aperm(noise, c(3L, 1L, 2L))
-      }
-    }
+    result <- draw_ppd(object, result, weights)
   }
     
   if (combine_chains) {
@@ -858,14 +850,9 @@ fitted.stan4bartFit <-
   type <- match_type(type, eval(formals(fitted.stan4bartFit)$type))
   sample <- match.arg(sample)
 
-  # skipped for weighted binomial, where the ppd mean is the weights times the
-  # ev mean rather than the ev mean itself
   if (type == "ppd" && !isTRUE(.message_env$ppd_mean)) {
-    weights <- if (sample == "test") object$test$frame[["(weights)"]] else object$frame[["(weights)"]]
-    if (!(object$family$family == "binomial" && !is.null(weights) && length(weights) > 0L)) {
-      .message_env$ppd_mean <- TRUE
-      message("the \"ppd\" mean equals the \"ev\" mean; fitted(type = \"ev\") computes it exactly and faster (once per session)")
-    }
+    .message_env$ppd_mean <- TRUE
+    message("the \"ppd\" mean equals the \"ev\" mean; fitted(type = \"ev\") computes it exactly and faster (once per session)")
   }
 
   # store = "trees": for the BART-bearing linear surfaces, stream the posterior
@@ -1107,6 +1094,36 @@ residuals.stan4bartFit <- function(object, ...)
   pad_kept_rows(object, object$y, NA_real_) - fitted(object, type = "ev", sample = "train")
 }
 
+# The weights a predictive draw reads at 'n' rows: one number or one per row,
+# held to the fit's rule for them. A missing weight is refused, naming its
+# rows, since a draw has nothing to read there; 'what' names the weights in a
+# refusal, 'row' what its rows are of and 'from' what to drop them from.
+predictive_weights <- function(object, weights, n, what, row, from) {
+  if (!is.numeric(weights) || !is.null(dim(weights)) || !length(weights) %in% c(1L, n))
+    stop(what, " must be one number or one per ", row, " (", n, ")", call. = FALSE)
+  weights <- rep_len(as.double(weights), n)
+  missing_rows <- which(is.na(weights))
+  if (length(missing_rows) > 0L)
+    stop(missing_test_rows_message("weight", missing_rows, from, row), call. = FALSE)
+  refuse_weight_values(weights, object$family$family == "binomial", what)
+  weights
+}
+
+# The fit's weights read from new data that hold every column of the fit's
+# data the weights expression names: the expression evaluated on the new data,
+# so a variable of that name elsewhere is never read, as a test frame's
+# weights are. NULL where the fit's weights named no column or the new data
+# lack one.
+newdata_weights <- function(object, newdata, n) {
+  columns <- object$weights_columns
+  frame <- if (is.matrix(newdata)) as.data.frame(newdata) else newdata
+  if (length(columns) == 0L || !all(columns %in% names(frame)))
+    return(NULL)
+  predictive_weights(object, eval(object$call$weights, frame, environment(object$formula)), n,
+                     paste0("the weights read from 'newdata' (", deparse1(object$call$weights), ")"),
+                     "newdata row", "'newdata', or state the weights in 'weights'")
+}
+
 predict.stan4bartFit <-
   # 'offset' must stay behind the defaulted arguments: undefaulted and third,
   # it captures a positionally-supplied 'type', e.g. predict(fit, newdata, "ev").
@@ -1115,6 +1132,7 @@ predict.stan4bartFit <-
            combine_chains = TRUE,
            sample_new_levels = TRUE,
            offset,
+           weights = NULL,
            ...)
 {
   warn_unused_arguments(list(...), names(formals(predict.stan4bartFit)))
@@ -1126,8 +1144,16 @@ predict.stan4bartFit <-
   
   mc <- match.call()
 
-  if (is.null(mc[["newdata"]]) || is.null(newdata))
-    return(extract(object, type = type, combine_chains = combine_chains))
+  if (is.null(mc[["newdata"]]) || is.null(newdata)) {
+    if (type != "ppd" || is.null(weights))
+      return(extract(object, type = type, combine_chains = combine_chains))
+    # the training rows drawn at the weights given, in place of the fit's
+    result <- extract(object, type = "ev", combine_chains = FALSE)
+    weights <- predictive_weights(object, weights, dim(result)[1L], "'weights'",
+                                  "training row", NULL)
+    result <- draw_ppd(object, result, weights)
+    return(if (combine_chains) combine_chains_f(result) else result)
+  }
   
   testFrames <- switch(type,
                        indiv.fixef = "fixed",
@@ -1135,14 +1161,19 @@ predict.stan4bartFit <-
                        indiv.bart  = "bart",
                        "all")
   testData <- getTestDataFrames(object, newdata, type = testFrames)
+  # A draw reads the weights given, or with none the fit's weights read from
+  # the new data's columns; new data without them draw at weight 1.
+  if (type == "ppd") {
+    n_rows <- nrow(testData$frame)
+    weights <- if (!is.null(weights))
+      predictive_weights(object, weights, n_rows, "'weights'", "newdata row", "'newdata' and 'weights'")
+    else
+      newdata_weights(object, newdata, n_rows)
+  }
   
-  bart_dims <- bart_sample_chain_dims(object)
-  n_samples <- bart_dims[1L]
-  n_chains  <- bart_dims[2L]
-  n_obs     <- dim(testData$X.bart)[1L]
+  # refuses a fit that stored no per-draw BART component
+  bart_sample_chain_dims(object)
   n_fixef <- sum(grepl("^(beta|gamma)\\.", dimnames(object$stan)[[1L]]))
-  n_warmup  <- if (!is.null(object$warmup$bart_train)) dim(object$warmup$bart_train)[2L] else 0L
-  n_bart_vars <- dim(object$bart_varcount)[1L]
   is_bernoulli <- object$family$family == "binomial"
   
   if (!is.null(object$reTrms) && length(object$reTrms) > 0L) {
@@ -1194,16 +1225,8 @@ predict.stan4bartFit <-
   
   if (type %in% c("ev", "ppd") && is_bernoulli)
     result <- pnorm(result)
-  if (type %in% "ppd") {
-    if (is_bernoulli) {
-      result <- array(rbinom(length(result), 1L, result), dim(result), dimnames = dimnames(result))
-    } else {
-      sigma <- extract(object, "sigma", combine_chains = TRUE)
-      result <- result + 
-        array(rnorm(n_obs * n_samples * n_chains, 0, rep(as.vector(sigma), each = n_obs)),
-             c(n_obs, n_samples, n_chains))
-    }
-  }
+  if (type %in% "ppd")
+    result <- draw_ppd(object, result, weights)
   
   dimnames(result)[[3L]] <- paste0("chain:", seq_len(dim(result)[3L]))
 

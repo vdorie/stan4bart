@@ -41,6 +41,7 @@
   combine_chains = TRUE,
   sample_new_levels = TRUE,
   offset,
+  weights = NULL,
   \dots)
 }
 \arguments{
@@ -59,6 +60,16 @@
   \code{"only"}, only the warmup samples will be returned.}
   \item{newdata}{data frame for making out of sample predictions.}
   \item{offset}{optional vector which will be added to test predictors.}
+  \item{weights}{optional weights for the \code{"ppd"} draws: one number, or one
+  per row of \code{newdata} or, with no \code{newdata}, of the training sample,
+  in place of the fit's. They mean what the fit's weights mean: a precision, a
+  row of weight \eqn{w} drawing its noise at \eqn{\sigma / \sqrt{w}}{sigma /
+  sqrt(w)}, and for a binary response a 0 or 1. With none given and the fit's
+  \code{weights} naming columns of its data, the weights are read from
+  \code{newdata} where it holds those columns, by the fit's expression and never
+  from a variable of the same name elsewhere; otherwise new rows draw at weight
+  1. A missing weight is refused, naming its rows. Other types read no
+  weights.}
   \item{\dots}{not currently in use, but provided to match signatures of
   other generics.}
 }
@@ -78,9 +89,12 @@
       distribution of the parameters given the data
       \item \code{"ppd"} - draws from the individual level posterior predictive
       distribution, generally speaking adding noise to the result for
-      \code{"ev"} or simulating new Bernoulli trials. The mean of these draws
-      estimates the same quantity as the mean of the \code{"ev"} draws (times
-      the weights, for a weighted binomial model), so if only the
+      \code{"ev"} or simulating new Bernoulli trials. A row's weight scales its
+      noise as in the fit, and a row of weight 0, training, test, a treatment
+      fit's counterfactual or new, has \code{NA} draws: it is drawn as at
+      weight 1 and then set missing, so every other row draws what it would
+      otherwise. The mean of these draws
+      estimates the same quantity as the mean of the \code{"ev"} draws, so if only the
       posterior-predictive mean is needed, \code{fitted(type = "ev")} computes
       it exactly and faster; \code{fitted(type = "ppd")} notes this once per
       session. \code{fitted(type = "ppd")} averages freshly drawn samples, so

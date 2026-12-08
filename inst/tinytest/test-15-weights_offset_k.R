@@ -212,6 +212,159 @@ if (at_home()) {
   expect_true(ratio > 0.7 && ratio < 1.4)
 }
 
+# predictive draws read weights with the fit's meaning -----------------------
+
+# predict reads the weights it is given, or with none the fit's weights column
+# from new data that hold it, as a precision: a row's noise is sigma / sqrt(w).
+# A row of weight 0 has NA draws by every route, drawn and then set to NA, with
+# no warning, so every other row draws what it would at weight 1 there.
+local({
+  set.seed(5)
+  n <- 60L
+  d <- data.frame(g = factor(sample(4L, n, TRUE)), x = rnorm(n), u = runif(n),
+                  w = rep(c(1, 4), n / 2L), t = rep(0:1, each = n / 2L))
+  d$y <- d$x + 3 * d$u + rnorm(4L)[d$g] + rnorm(n, 0, 1 / sqrt(d$w))
+  d$w[3L] <- 0
+  args <- list(cores = 1L, verbose = -1L, chains = 1L, warmup = 5L, iter = 10L, seed = 2L,
+               bart_args = list(n.trees = 5L, keepTrees = TRUE))
+  fit <- do.call(stan4bart, c(list(y ~ x + bart(u) + (1 | g), d, weights = quote(w),
+                                   test = d[1:6, ]), args))
+  draw <- function(...) {
+    set.seed(9)
+    caught <- character()
+    value <- withCallingHandlers(predict(fit, type = "ppd", ...), warning = function(cond) {
+      caught <<- c(caught, conditionMessage(cond))
+      invokeRestart("muffleWarning")
+    })
+    expect_identical(caught, character())
+    value
+  }
+  nd <- d[1:8, ]
+  nd$w[3L] <- 1
+  ev <- predict(fit, nd, type = "ev")
+
+  # the column, read as the same weights stated; the noise at weight w is the
+  # noise at weight 1 over sqrt(w), from the same stream
+  by_column <- draw(nd)
+  expect_identical(by_column, draw(nd, weights = nd$w))
+  at_one <- draw(nd, weights = 1)
+  expect_equal((by_column - ev) * sqrt(nd$w), at_one - ev, tolerance = 1e-12)
+  expect_false(isTRUE(all.equal(by_column, at_one)))
+
+  # a weight of 0 holds its row out
+  nd$w[3L] <- 0
+  held <- draw(nd)
+  expect_true(all(is.na(held[3L, ])))
+  expect_identical(held[-3L, ], by_column[-3L, ])
+  expect_identical(draw(nd, weights = replace(nd$w, 3L, 1))[-3L, ], held[-3L, ])
+
+  # weights stated beside the column win
+  expect_identical(draw(nd, weights = 1), at_one)
+
+  # new data without the column draw at weight 1, never reading a variable of
+  # its name elsewhere
+  nd_without <- nd
+  nd_without$w <- NULL
+  without <- draw(nd_without)
+  w <- rep(100, nrow(nd_without))
+  expect_identical(draw(nd_without), without)
+  rm(w)
+  sigma <- as.vector(extract(fit, "sigma"))
+  set.seed(9)
+  expect_equal(without - ev, matrix(rnorm(nrow(nd) * length(sigma), 0, rep(sigma, each = nrow(nd))),
+                                    nrow(nd)), check.attributes = FALSE)
+
+  # the expected value reads no weight
+  expect_identical(predict(fit, nd, type = "ev", weights = 2), ev)
+
+  # refusals: a missing weight, naming its rows, and weights the fit cannot read
+  nd_missing <- nd
+  nd_missing$w[c(2L, 5L)] <- NA
+  expect_error(predict(fit, nd_missing, type = "ppd"),
+               "the weights of the newdata rows 2, 5 are missing; fill them or drop those rows from 'newdata', or state the weights in 'weights'",
+               fixed = TRUE)
+  expect_error(predict(fit, nd, type = "ppd", weights = replace(nd$w, 4L, NA)),
+               "the weight of newdata row 4 is missing; fill it or drop that row from 'newdata' and 'weights'",
+               fixed = TRUE)
+  expect_error(predict(fit, nd, type = "ppd", weights = c(1, 2)),
+               "'weights' must be one number or one per newdata row (8)", fixed = TRUE)
+  expect_error(predict(fit, nd, type = "ppd", weights = -1),
+               "'weights' must be non-negative and finite", fixed = TRUE)
+  expect_error(predict(fit, nd, type = "ppd", weights = Inf),
+               "'weights' must be non-negative and finite", fixed = TRUE)
+  expect_error(predict(fit, nd, type = "ppd", weights = "1"),
+               "'weights' must be one number or one per newdata row (8)", fixed = TRUE)
+  nd_character <- nd
+  nd_character$w <- as.character(nd$w)
+  expect_error(predict(fit, nd_character, type = "ppd"),
+               "the weights read from 'newdata' (w) must be one number or one per newdata row (8)",
+               fixed = TRUE)
+
+  # the training rows: weight 0 drawn and then NA, and weights stated in
+  # place of the fit's
+  set.seed(9)
+  train <- extract(fit, "ppd")
+  expect_true(all(is.na(train[3L, ])))
+  expect_identical(draw(), train)
+  expect_identical(draw(weights = replace(d$w, 3L, 1))[-3L, ], train[-3L, ])
+  expect_error(predict(fit, type = "ppd", weights = replace(d$w, 7L, NA)),
+               "the weight of training row 7 is missing; fill it", fixed = TRUE)
+
+  # the test rows
+  set.seed(9)
+  test <- extract(fit, "ppd", sample = "test")
+  expect_true(all(is.na(test[3L, ])))
+  expect_true(all(is.finite(test[-3L, ])))
+
+  # a treatment fit's counterfactual rows carry the fit's weights
+  fit_t <- do.call(stan4bart, c(list(y ~ t + x + bart(u) + (1 | g), d, weights = quote(w),
+                                     treatment = quote(t)), args))
+  counterfactual <- extract(fit_t, "ppd", sample = "test")
+  expect_true(all(is.na(counterfactual[3L, ])))
+  expect_true(all(is.finite(counterfactual[-3L, ])))
+
+  # test weights are held to the same rule at fit time
+  test_negative <- d[1:6, ]
+  test_negative$w[2L] <- -1
+  expect_error(do.call(stan4bart, c(list(y ~ x + bart(u) + (1 | g), d, weights = quote(w),
+                                         test = test_negative), args)),
+               "the test weights must be non-negative and finite", fixed = TRUE)
+})
+
+# on a binary fit a weight is 0 or 1: a 0 holds its row out of the likelihood
+# and gives NA predictive draws by every route, where it gave draws of 0
+local({
+  set.seed(6)
+  n <- 80L
+  d <- data.frame(g = factor(sample(4L, n, TRUE)), x = rnorm(n), u = runif(n),
+                  m = rep(c(1, 1, 0, 1), n / 4L))
+  d$y <- as.double(d$x + 3 * d$u + rnorm(n) > 1.5)
+  fit <- stan4bart(y ~ x + bart(u) + (1 | g), d, weights = m, test = d[1:8, ],
+                   cores = 1L, verbose = -1L, chains = 1L, warmup = 5L, iter = 10L, seed = 2L,
+                   bart_args = list(n.trees = 5L, keepTrees = TRUE))
+  held <- d$m == 0
+  set.seed(9)
+  train <- extract(fit, "ppd")
+  expect_identical(storage.mode(train), "integer")
+  expect_true(all(is.na(train[held, ])))
+  expect_true(all(train[!held, ] %in% 0:1))
+  set.seed(9)
+  expect_true(all(is.na(extract(fit, "ppd", sample = "test")[held[1:8], ])))
+  set.seed(9)
+  by_column <- predict(fit, d[1:8, ], type = "ppd")
+  expect_true(all(is.na(by_column[held[1:8], ])))
+  set.seed(9)
+  expect_identical(by_column[!held[1:8], ], predict(fit, d[1:8, ], type = "ppd", weights = 1)[!held[1:8], ])
+  expect_error(predict(fit, d[1:8, ], type = "ppd", weights = 2),
+               "'weights' of a binary fit must be 0 or 1, which keep a row or hold it out", fixed = TRUE)
+  test_two <- d[1:8, ]
+  test_two$m[1L] <- 2
+  expect_error(stan4bart(y ~ x + bart(u) + (1 | g), d, weights = m, test = test_two,
+                         cores = 1L, verbose = -1L, chains = 1L, warmup = 5L, iter = 10L, seed = 2L,
+                         bart_args = list(n.trees = 5L)),
+               "the test weights of a binary fit must be 0 or 1", fixed = TRUE)
+})
+
 # offset / offset_type -------------------------------------------------------
 
 off <- rnorm(nrow(df))
@@ -333,12 +486,17 @@ local({
       warned <<- c(warned, conditionMessage(w))
       invokeRestart("muffleWarning")
     })
+    # a row of weight zero is drawn as at weight 1 and its draws then set to NA,
+    # with no warning, so every other row draws what it would otherwise
+    w_drawn <- d$w[kept]
+    w_drawn[w_drawn == 0] <- 1
     set.seed(11)
-    noise <- suppressWarnings(rnorm(length(kept) * length(sigma), 0,
-                                    rep(sigma, length(kept)) * rep(sqrt(1 / d$w[kept]), each = length(sigma))))
-    # a row of weight zero has no predictive draw: its one warning is rnorm's
-    expect_identical(warned, "NAs produced", info = info)
-    expect_equal(ppd - ev, t(matrix(noise, length(sigma))), check.attributes = FALSE, info = info)
+    noise <- rnorm(length(kept) * length(sigma), 0,
+                   rep(sigma, length(kept)) * rep(sqrt(1 / w_drawn), each = length(sigma)))
+    expected <- t(matrix(noise, length(sigma)))
+    expected[d$w[kept] == 0, ] <- NA
+    expect_identical(warned, character(), info = info)
+    expect_equal(ppd - ev, expected, check.attributes = FALSE, info = info)
 
     # under na.exclude the dropped rows are reported as missing and the kept
     # ones as above
@@ -355,7 +513,7 @@ local({
       warned <<- c(warned, conditionMessage(w))
       invokeRestart("muffleWarning")
     })
-    expect_identical(warned, "NAs produced", info = info)
+    expect_identical(warned, character(), info = info)
     expect_identical(which(is.na(ppd[, 1L])),
                      sort(match(c(2L, intersect(dropped, rows)), rows)), info = info)
   }

@@ -122,6 +122,10 @@ stan4bart <-
   result <- nlist(y, weights, offset, offset_type = offset_type,
                   frame = glmod$fr, formula, na.action = na_recorded,
                   call = mc, family, bartData)
+  # The columns of 'data' the weights expression names: test data and new data
+  # are read for weights only where they hold every one.
+  weights_columns <- if (length(weights) > 0L) intersect(all.vars(mc$weights), names(data))
+  if (length(weights_columns) > 0L) result$weights_columns <- weights_columns
   if (!is.null(glmod$X)) {
     result$X <- glmod$X
     result$X_means <- apply(glmod$X, 2L, mean)
@@ -188,8 +192,7 @@ stan4bart <-
         # test frame: a variable of that name elsewhere is not the column, so
         # the test rows would read weights the fit never meant for them
         test_names <- if (is.data.frame(test)) names(test) else colnames(test)
-        named_columns <- intersect(all.vars(mc$weights), names(data))
-        absent <- setdiff(named_columns, test_names)
+        absent <- setdiff(result$weights_columns, test_names)
         try_result <- if (length(absent) > 0L) {
           simpleError("absent")
         } else {
@@ -210,6 +213,7 @@ stan4bart <-
                                   as.vector(testDataFrames$na.action.all))
           if (length(missing_rows) > 0L)
             stop(missing_test_rows_message("weight", missing_rows, "'test'"), call. = FALSE)
+          refuse_weight_values(test_weights, is_bernoulli, "the test weights")
         }
       }
     }
@@ -603,12 +607,28 @@ getTreatmentData <- function(object, treatment) {
 }
 
 # "the weight of test row 3 is missing; ..." or "the weights of the test rows
-# 2, 5 are missing; ...", naming up to five rows
-missing_test_rows_message <- function(what, rows, from) {
+# 2, 5 are missing; ...", naming up to five rows; 'row' names what a row is
+# of, and 'from', where there is one, what to drop the rows from.
+missing_test_rows_message <- function(what, rows, from, row = "test row") {
   one <- length(rows) == 1L
-  paste0("the ", what, if (!one) "s", " of ", if (!one) "the ", "test row", if (!one) "s", " ",
+  paste0("the ", what, if (!one) "s", " of ", if (!one) "the ", row, if (!one) "s", " ",
          paste0(rows[seq_len(min(5L, length(rows)))], collapse = ", "),
          if (length(rows) > 5L) paste0(" and ", length(rows) - 5L, " more"),
-         if (one) " is missing; fill it or drop that row from " else " are missing; fill them or drop those rows from ",
-         from)
+         if (one) " is missing; fill it" else " are missing; fill them",
+         if (!is.null(from)) paste0(if (one) " or drop that row from " else " or drop those rows from ", from))
+}
+
+# Refuses weights a predictive draw cannot read with the fit's meaning: they
+# are numbers, a precision, so non-negative and finite, and on a binary fit 0
+# or 1, which keep a row or hold it out. A missing weight is left to the
+# caller, which knows whether its row is drawn at all.
+refuse_weight_values <- function(weights, is_bernoulli, what) {
+  if (!is.numeric(weights))
+    stop(what, " must be numeric", call. = FALSE)
+  observed <- weights[!is.na(weights)]
+  if (any(observed < 0) || !all(is.finite(observed)))
+    stop(what, " must be non-negative and finite", call. = FALSE)
+  if (is_bernoulli && !all(observed == 0 | observed == 1))
+    stop(what, " of a binary fit must be 0 or 1, which keep a row or hold it out", call. = FALSE)
+  invisible(NULL)
 }

@@ -83,7 +83,8 @@ stan4bart(formula,
   same holds for \code{test} and \code{treatment} data; a missing BART
   predictor value in a test row is routed only for a predictor that had missing
   values in the training rows, and is otherwise refused. A test row's missing weight
-  stops the fit unless a missing predictor drops the row. The initial fit for
+  stops the fit unless a missing predictor drops the row, and test weights
+  must be non-negative and finite, and 0 or 1 for a binary response. The initial fit for
   \code{bart_range} reads the rows complete in the BART predictors. \code{weights} and
   \code{offset} are used as double precision numbers whatever type they are
   given in. For a binary

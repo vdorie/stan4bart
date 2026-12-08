@@ -107,19 +107,6 @@ items
     'a b' not found"; bart(log(`a b`^2 + 1) + f) gives "undefined
     columns selected"), and offset() inside bart() ("object 'w' not
     found").
-  predict-newdata-weights: dec-B648 in dbarts's ledger (VD 2026-11-07,
-    "do have predict use weights dbarts and for stan4bart on new data
-    when applicable (option (c))"). predict(fit, newdata, type = "ppd")
-    ignores weights, so a weighted fit's noise depends on the weights'
-    arbitrary scale. predict gains weights, read with the fit's meaning
-    (a precision; 0 or 1 on a binary fit); with none given and newdata
-    holding the fit's weights column, it reads that column from newdata
-    alone, never the calling environment, as the test sample does. A
-    row of weight 0 has NA predictive draws by every route (training,
-    test, a treatment fit's counterfactual rows, predict) with no
-    warning, drawn and then set to NA so every other draw is unchanged,
-    where today a continuous fit gives NaN with "NAs produced" and a
-    binary fit a 0. About 40 to 60 lines, tests, help and NEWS.
   test-oracle-old-lme4: the at-home block of
     inst/tinytest/test-02-binary.R calls lme4::glmer itself for its
     deviance comparison. On lme4 1.1-35.5 that call stopped ("Downdated

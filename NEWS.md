@@ -156,6 +156,26 @@
   (a row dropped for a missing predictor does not count), where its
   predictive draws were `NaN` with a warning.
 
+* `predict()` takes `weights` for `type = "ppd"`, meant as the fit's weights
+  are: a precision, a row of weight `w` drawing its noise at
+  `sigma / sqrt(w)`, and 0 or 1 for a binary response. Given none, a fit whose
+  `weights` named columns of its data reads them from `newdata` where it holds
+  those columns, by the fit's expression and never from a variable of that
+  name elsewhere, as `test` data are read; weights given beside the column
+  win. 0.0-13 drew every new row at weight 1 and ignored `weights` with a
+  warning, so new rows of a weighted fit drew noise at the scale of a weight
+  of 1 whatever the weights' units; those draws change. With no `newdata`,
+  `weights` replace the fit's at the training rows. A missing weight is
+  refused, naming its rows. Test weights that are negative, infinite or, for a
+  binary response, other than 0 or 1 now stop the fit.
+
+* A row of weight 0 has `NA` predictive draws (`type = "ppd"`) on the
+  training, test and counterfactual rows and in `predict()`, with no warning.
+  It is drawn as at weight 1 and then set missing, so the other rows draw what
+  they would otherwise; in 0.0-13 a continuous response's such row was `NaN`
+  with R's "NAs produced" warning, and a fixed seed's draws on such fits
+  change.
+
 * The help for `prior` and `prior_aux` said a written constructor has
   `autoscale = TRUE`. It is read as written, with `autoscale = FALSE` unless
   you set it, as in `rstanarm`, so `prior_aux = exponential(1)` fits a rate of
