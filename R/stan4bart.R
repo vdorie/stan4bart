@@ -157,11 +157,8 @@ stan4bart <-
       # the row is dropped for a missing predictor anyway
       missing_rows <- setdiff(which(is.na(offset_test)), as.vector(testDataFrames$na.action.all))
       if (length(missing_rows) > 0L)
-        stop("the offsets of the test rows ",
-             paste0(missing_rows[seq_len(min(5L, length(missing_rows)))], collapse = ", "),
-             if (length(missing_rows) > 5L) paste0(" and ", length(missing_rows) - 5L, " more"),
-             " are missing; fill them or drop those rows from '", if (is_treatment) "data" else "test",
-             "' and 'offset_test'", call. = FALSE)
+        stop(missing_test_rows_message("offset", missing_rows,
+               paste0("'", if (is_treatment) "data" else "test", "' and 'offset_test'")), call. = FALSE)
     } else if (is_treatment) {
       # the counterfactual rows are the fit's own with the treatment flipped,
       # so their offset is the fit's, offset() terms included
@@ -195,10 +192,7 @@ stan4bart <-
           missing_rows <- setdiff(which(is.na(test_weights)),
                                   as.vector(testDataFrames$na.action.all))
           if (length(missing_rows) > 0L)
-            stop("the weights of the test rows ",
-                 paste0(missing_rows[seq_len(min(5L, length(missing_rows)))], collapse = ", "),
-                 if (length(missing_rows) > 5L) paste0(" and ", length(missing_rows) - 5L, " more"),
-                 " are missing; fill them or drop those rows from 'test'", call. = FALSE)
+            stop(missing_test_rows_message("weight", missing_rows, "'test'"), call. = FALSE)
         }
       }
     }
@@ -590,3 +584,13 @@ getTreatmentData <- function(object, treatment) {
   nlist(fr.test, treatment)
 }
 
+# "the weight of test row 3 is missing; ..." or "the weights of the test rows
+# 2, 5 are missing; ...", naming up to five rows
+missing_test_rows_message <- function(what, rows, from) {
+  one <- length(rows) == 1L
+  paste0("the ", what, if (!one) "s", " of ", if (!one) "the ", "test row", if (!one) "s", " ",
+         paste0(rows[seq_len(min(5L, length(rows)))], collapse = ", "),
+         if (length(rows) > 5L) paste0(" and ", length(rows) - 5L, " more"),
+         if (one) " is missing; fill it or drop that row from " else " are missing; fill them or drop those rows from ",
+         from)
+}

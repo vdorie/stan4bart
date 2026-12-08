@@ -177,7 +177,7 @@ expect_identical(extract(fit_keep, "ev"), extract(fit_omit, "ev"))
 # the row, and a response missing in the training data does not matter
 dtw <- d[1:10, ]
 dtw$w[3L] <- NA
-expect_error(fit_it(d, weighted = TRUE, test = dtw), "the weights of the test rows 3 are missing")
+expect_error(fit_it(d, weighted = TRUE, test = dtw), "the weight of test row 3 is missing")
 dtw$z[3L] <- NA
 fit <- fit_it(d, weighted = TRUE, test = dtw)
 expect_identical(which(rowSums(is.na(extract(fit, "ev", sample = "test"))) > 0L), 3L)
@@ -326,7 +326,7 @@ expect_equal(shift, ot[-3L], tolerance = 1e-6)
 dto <- d
 dto$z[3L] <- NA
 expect_error(fit_it(dto, ftr, treatment = quote(tr), offset_test = replace(rep(0, n), 5L, NA)),
-             "the offsets of the test rows 5 are missing; fill them or drop those rows from 'data' and 'offset_test'", fixed = TRUE)
+             "the offset of test row 5 is missing; fill it or drop that row from 'data' and 'offset_test'", fixed = TRUE)
 
 # a treatment fit's counterfactual rows take the fit's offset
 dof <- d

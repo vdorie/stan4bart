@@ -91,7 +91,7 @@ local({
                "the weights of the test rows 2, 5 are missing; fill them or drop those rows from 'test'", fixed = TRUE)
   df.test$wt[5L] <- 1
   expect_error(fit_with_test(quote(wt), df.test),
-               "the weights of the test rows 2 are missing; fill them or drop those rows from 'test'", fixed = TRUE)
+               "the weight of test row 2 is missing; fill it or drop that row from 'test'", fixed = TRUE)
   df.test$wt[c(2L, 5L, 7L, 9L, 11L, 13L, 15L)] <- NA
   expect_error(fit_with_test(quote(wt), df.test),
                "the weights of the test rows 2, 5, 7, 9, 11 and 2 more are missing", fixed = TRUE)
