@@ -1,12 +1,12 @@
-# Warmup recovers from a start far from the posterior. A chain whose residual
-# scale starts far below its posterior faces a gradient on the log scale of
-# about the residual sum of squares over the squared scale; held to the
-# two-sided energy bound it rejected every step and froze where it started,
-# and the mass estimate kept the start's squared gradient, freezing an inverse
-# mass far below the posterior variance into sampling. The first 30% of warmup
-# now takes a one-sided bound and there the mass estimate sees gradients
-# clipped at 1e6; the mass and step size estimates restart at 50, 100, 200,
-# ... below half of warmup.
+# Warmup recovers from a start far from the posterior. A chain started far out
+# faces a huge gradient; held to the two-sided energy bound it rejected every
+# step and froze where it started, and the mass estimate kept the start's
+# squared gradient, freezing an inverse mass far below the posterior variance
+# into sampling. The first 30% of warmup now takes a one-sided bound and there
+# the mass estimate sees gradients clipped at 1e6; the mass and step size
+# estimates restart at 50, 100, 200, ... below half of warmup. init_r reaches
+# the residual sd only up to 2, its default, so a far start is one in the
+# coefficients.
 
 if (at_home()) local({
   # the data of test-28: the posterior sd of each coefficient is about its
@@ -24,12 +24,9 @@ if (at_home()) local({
   # coefficient is about the posterior variance: at init_r 8 within a quarter
   # to four times it; at init_r 15 at least half of it, since across seeds a
   # chain there can end warmup with an inverse mass tens of times too large
-  # and still sample correctly. At init_r 8, seeds 1 and 4 each started a chain
-  # so far down the scale that, held to the two-sided bound in early warmup, it
-  # does not reach the posterior: seed 1's is over ten standard errors off, and
-  # seed 4's does not move at all. At init_r 15, seed 21 started one that, with
-  # the early gradients unclipped, keeps a collapsed inverse mass and does not
-  # move. The step size restart and the discount restart that come with each
+  # and still sample correctly. At init_r 8 and 15 the coefficients start
+  # hundreds to thousands of standard errors out. The step size restart and
+  # the discount restart that come with each
   # mass restart are not pinned here: across seeds, removing either fails
   # these checks about as often as the tip does, so the warmup study covers
   # them.
@@ -60,16 +57,30 @@ if (at_home()) local({
 
   # Sampling holds every macro step to the two-sided bound, which keeps the
   # kernel reversible; only warmup takes the one-sided bound. With no warmup,
-  # both chains of seed 4 at init_r 8 start with the residual scale hundreds of
-  # times below its posterior, where no step up the gradient meets the
-  # two-sided bound, so neither moves; a one-sided bound would let both climb.
-  fit <- stan4bart(y ~ x1 + x2 + bart(xb), df, init_r = 8, seed = 4L, chains = 2L,
+  # both chains of seed 4 at init_r 30 start with x1 over 150 out, thousands of
+  # standard errors, where no step down the gradient meets the two-sided
+  # bound, so neither moves.
+  fit <- stan4bart(y ~ x1 + x2 + bart(xb), df, init_r = 30, seed = 4L, chains = 2L,
                    warmup = 0L, iter = 20L, cores = 1L, verbose = -1L,
                    bart_args = list(n.trees = 20L, n.threads = 1L))
   draws <- as.array(fit, pars = c("fixef", "sigma"))
-  expect_true(all(draws[, , "sigma"] < 0.01) && all(apply(draws, c(2L, 3L), function(v) all(v == v[1L]))),
-              info = sprintf("no warmup, init_r 8, seed 4: sigma in %.3g to %.3g", min(draws[, , "sigma"]),
-                             max(draws[, , "sigma"])))
+  z <- abs(draws[, , "x1"] - b[["x1"]]) / se[["x1"]]
+  expect_true(all(z > 1000) && all(apply(draws, c(2L, 3L), function(v) all(v == v[1L]))),
+              info = sprintf("no warmup, init_r 30, seed 4: x1 %.3g to %.3g standard errors out", min(z), max(z)))
+
+  # A radius far past the default reaches the coefficients but not the
+  # residual sd, which starts within the default radius: at init_r 30, 100 and
+  # 224 a start of the residual sd at +-init_r on the log scale froze 16, 20
+  # and 20 of 20 fits, 4 and 18 of them failing with a zero inverse mass. A
+  # short warmup recovers: every chain's mean within four standard errors.
+  for (seed in 1:2) {
+    fit <- stan4bart(y ~ x1 + x2 + bart(xb), df, init_r = 100, seed = seed, warmup = 300L, iter = 500L,
+                     cores = 1L, verbose = -1L, bart_args = list(n.trees = 20L, n.threads = 1L))
+    fixef <- extract(fit, "fixef", combine_chains = FALSE)[names(b), , , drop = FALSE]
+    z <- abs(apply(fixef, c(1L, 3L), mean) - b) / se
+    expect_true(all(z < 4),
+                info = sprintf("init_r 100, seed %d: max |chain mean - lm| / se = %.3g", seed, max(z)))
+  }
 })
 
 if (at_home()) local({

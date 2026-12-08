@@ -220,8 +220,14 @@ local({
 # standardized group effects centered over their factor's levels, coefficient
 # by coefficient, so every column of b = T z_b starts with mean zero at any
 # drawn T. The effects keep their spread, and the start is a function of the
-# chain's seed.
+# chain's seed. The scale coordinates (the covariance shares, concentrations,
+# group scales and residual sd, which trail the vector) keep their draw but
+# reach at most 2, the default radius.
 C_start <- function(d, seed, init_r) .Call(stan4bart:::C_stan4bart_initial_position, d, seed, init_r)
+scale_index <- function(d) {
+  len_z_T <- sum(vapply(d$p, function(pi) if (pi >= 3L) (pi - 2L) * (pi - 1L) else 0L, integer(1)))
+  seq.int(d$K + d$q + len_z_T + 1L, model_dim(d))
+}
 
 local({
   init_r <- 2
@@ -245,6 +251,17 @@ local({
       }
     }
     expect_false(identical(C_start(d, 1L, init_r), C_start(d, 2L, init_r)))
+  }
+  # a radius of at most 2 reaches every coordinate; a larger one scales the
+  # draw, except on the scale coordinates, which keep the draw at radius 2
+  for (nm in c("nc_mixed", "nc3_onion", "binary")) {
+    d <- fixtures[[nm]]$data
+    sc <- scale_index(d)
+    at_2 <- C_start(d, 1L, 2)
+    expect_identical(C_start(d, 1L, 1), at_2 / 2, info = nm)
+    at_100 <- C_start(d, 1L, 100)
+    expect_equal(at_100[-sc], 50 * at_2[-sc], tolerance = 1e-12, info = nm)
+    expect_equal(at_100[sc], at_2[sc], tolerance = 1e-12, info = nm)
   }
   # a negative or missing radius is refused
   d <- fixtures[["nc1"]]$data
