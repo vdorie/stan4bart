@@ -2,8 +2,10 @@
 
 # Correctness gate for src/parametric_model.hpp on self-contained fixtures
 # spanning every gradient tier:
-#   FD GATE: the hand-written gradient vs central finite differences of the
-#            hand-written value, at fixed-seed random unconstrained points.
+#   (a) FD GATE: the hand-written gradient vs central finite differences of
+#       the hand-written value, at fixed-seed random unconstrained points.
+#   (b) INITIAL POSITION: the sampler's start, read through the internal
+#       entry, has every column of the group effects centered over its levels.
 #
 # A second proof used to live here - a cross-check of value(mine) against
 # Stan's own log_prob<false, true> at the same points (constant-difference
@@ -243,4 +245,8 @@ local({
     }
     expect_false(identical(C_start(d, 1L, init_r), C_start(d, 2L, init_r)))
   }
+  # a negative or missing radius is refused
+  d <- fixtures[["nc1"]]$data
+  expect_error(C_start(d, 1L, -1), "init_r")
+  expect_error(C_start(d, 1L, NA_real_), "init_r")
 })

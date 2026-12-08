@@ -1,15 +1,17 @@
 /// \file logdensity_export.cpp
 /// \brief Internal .Call gate surface for the WALNUTS parametric target.
 ///
-/// Two dot-prefixed entries, each taking the marshaled data list (the same
+/// Two entries, registered as C_stan4bart_logdensity_grad and
+/// C_stan4bart_initial_position, each taking the marshaled data list (the same
 /// named list the sampler consumes):
-///   .stan4bart_logdensity_grad(data, par) -> list(value, gradient)
+///   stan4bart_logdensity_grad(data, par) -> list(value, gradient)
 ///       evaluates the hand-written ParametricModel functor at an
 ///       unconstrained position; the finite-difference correctness gate.
-///   .stan4bart_initial_position(data, seed, init_r) -> numeric
-///       the sampler's initial position for a chain seed.
-/// Neither carries a man page. The former Stan log_prob cross-check oracle
-/// went with the deleted Stan model.
+///   stan4bart_initial_position(data, seed, init_r) -> numeric
+///       the sampler's initial position for a chain seed; init_r must be at
+///       least zero.
+/// Neither is exported or carries a man page. The former Stan log_prob
+/// cross-check oracle went with the deleted Stan model.
 
 #include <ext/Rinternals.h>
 
@@ -18,7 +20,7 @@
 #include <vector>
 
 #include "parametric_model.hpp"
-#include "parametric_model_io.hpp"    // buildParametricModel (shared with walnuts_sampler.cpp)
+#include "parametric_model_io.hpp"    // buildParametricModel, seedChainRng (shared with walnuts_sampler.cpp)
 
 extern "C" {
 
@@ -55,10 +57,13 @@ SEXP stan4bart_logdensity_grad(SEXP dataExpr, SEXP parExpr) {
 SEXP stan4bart_initial_position(SEXP dataExpr, SEXP seedExpr, SEXP radiusExpr) {
   stan4bart::ParametricModel pm = stan4bart::buildParametricModel(dataExpr);
 
-  // seeded as WalnutsSampler seeds a chain's rng
-  std::mt19937_64 rng(static_cast<std::mt19937_64::result_type>(
-      static_cast<unsigned int>(Rf_asInteger(seedExpr))));
-  const Eigen::VectorXd position = pm.initialPosition(rng, Rf_asReal(radiusExpr));
+  const double init_radius = Rf_asReal(radiusExpr);
+  if (!(init_radius >= 0.0)) Rf_error("init_r must be at least zero");
+
+  // the chain's seeding is shared, so this is the start WalnutsSampler draws
+  std::mt19937_64 rng;
+  stan4bart::seedChainRng(rng, static_cast<unsigned int>(Rf_asInteger(seedExpr)));
+  const Eigen::VectorXd position = pm.initialPosition(rng, init_radius);
 
   SEXP out = PROTECT(Rf_allocVector(REALSXP, pm.dim()));
   for (int i = 0; i < pm.dim(); ++i) REAL(out)[i] = position[i];

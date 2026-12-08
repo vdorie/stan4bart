@@ -304,7 +304,7 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
   // Seed the WALNUTS rng from the per-chain seed exactly as Stan's was threaded
   // (control.stan$seed, drawn deterministically from the master seed), so
   // same seed -> identical draws (test-05-rng).
-  impl_->rng.seed(static_cast<std::mt19937_64::result_type>(random_seed));
+  seedChainRng(impl_->rng, random_seed);
 
   // Initial position: uniform(-init_radius, init_radius) per coordinate from
   // the seeded rng, mirroring Stan's init_r random start (also keeps z_T off
@@ -381,8 +381,8 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
   // throw and fall back for every nc >= 3 block. The actual init point is
   // finite for every reachable model and stays reproducible (the draw is a
   // deterministic function of the chain seed). The smoothing s reuses
-  // upstream's own mass additive-smoothing
-  // default (WarmupConfig::mass_additive_smoothing, 1e-5) - the same
+  // upstream's own mass additive-smoothing default
+  // (WarmupConfig::mass_additive_smoothing, 1e-5) - the same
   // (1 - s)x + s interpolation the online mass estimator applies - so a
   // near-zero gradient coordinate keeps a positive floor rather than a
   // degenerate zero mass. mass_init_count (4) regularizes the mass estimate

@@ -144,8 +144,9 @@ if (at_home()) local({
   # effects times a random scale, that mean began 9.7 and 19.4 out at seeds 5
   # and 9 here, where its posterior sd is about 0.13, and some chains ended
   # warmup still displaced. The effects start centered over the levels, so
-  # after the first sweep the mean of each chain's intercepts is near zero
-  # (under 1.8 in 1200 chains across three noise levels).
+  # after the first sweep the mean of each chain's intercepts is near zero: at
+  # these settings, over 4000 chains of seeds 1001 to 2000, one exceeded 2
+  # (3.49) and none exceeded 4.
   set.seed(7)
   n <- 500L
   x <- matrix(rnorm(2L * n), n, 2L, dimnames = list(NULL, c("x1", "x2")))
@@ -163,7 +164,7 @@ if (at_home()) local({
     stan4bart(y ~ x1 + x2 + (1 | g) + bart(xb), df, chains = 4L, warmup = 10L, iter = 11L, seed = seed,
               cores = 1L, verbose = -1L, bart_args = list(n.trees = 25L, n.threads = 1L),
               callback = record_first)
-    expect_true(length(level) == 4L && all(abs(level) < 2),
+    expect_true(length(level) == 4L && all(abs(level) < 4),
                 info = sprintf("seed %d: mean of the intercepts after the first sweep %s", seed,
                                paste(format(level, digits = 3), collapse = ", ")))
   }

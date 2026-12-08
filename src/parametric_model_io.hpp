@@ -9,11 +9,22 @@
 
 #include <ext/Rinternals.h>  // SEXP
 
+#include <random>  // std::mt19937_64
+
 #include "parametric_model.hpp"
 
 namespace stan4bart {
 
 ParametricModel buildParametricModel(SEXP dataExpr);
+
+/// \brief Seeds a chain's parametric rng from its per-chain seed
+///        (control.stan$seed, drawn from the master seed on the R side).
+///
+/// The sampler and the initial-position gate entry both seed through here, so
+/// the entry returns the start the sampler draws for the same seed.
+inline void seedChainRng(std::mt19937_64& rng, unsigned int random_seed) {
+  rng.seed(static_cast<std::mt19937_64::result_type>(random_seed));
+}
 
 }  // namespace stan4bart
 
