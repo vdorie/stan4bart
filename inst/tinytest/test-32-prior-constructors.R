@@ -1,0 +1,43 @@
+# The prior constructors are copies of rstanarm's, so a constructor written in
+# a prior argument reads as it does there. The table is rstanarm 2.32.2's
+# formals (name, deparsed default), read once from the package; the nightly
+# gates leg compares it with the current CRAN release
+# (benchmarks/R/check-rstanarm-priors.R).
+rstanarm_formals <- list(
+  normal         = c(location = "0", scale = "NULL", autoscale = "FALSE"),
+  student_t      = c(df = "1", location = "0", scale = "NULL", autoscale = "FALSE"),
+  cauchy         = c(location = "0", scale = "NULL", autoscale = "FALSE"),
+  hs             = c(df = "1", global_df = "1", global_scale = "0.01",
+                     slab_df = "4", slab_scale = "2.5"),
+  hs_plus        = c(df1 = "1", df2 = "1", global_df = "1", global_scale = "0.01",
+                     slab_df = "4", slab_scale = "2.5"),
+  laplace        = c(location = "0", scale = "NULL", autoscale = "FALSE"),
+  lasso          = c(df = "1", location = "0", scale = "NULL", autoscale = "FALSE"),
+  product_normal = c(df = "2", location = "0", scale = "1"),
+  exponential    = c(rate = "1", autoscale = "FALSE"),
+  decov          = c(regularization = "1", concentration = "1", shape = "1",
+                     scale = "1"),
+  lkj            = c(regularization = "1", scale = "10", df = "1", autoscale = "TRUE"),
+  dirichlet      = c(concentration = "1"),
+  R2             = c(location = "NULL", what = 'c("mode", "mean", "median", "log")')
+)
+
+formals_of <- function(f)
+  vapply(formals(f), function(x) paste(deparse(x), collapse = ""), "")
+
+for (nm in names(rstanarm_formals)) {
+  f <- get(nm, envir = asNamespace("stan4bart"), inherits = FALSE)
+  expect_identical(formals_of(f), rstanarm_formals[[nm]], info = nm)
+}
+
+# a written constructor is read as written; exponential too
+expect_false(stan4bart:::normal(0, 1)$autoscale)
+expect_false(stan4bart:::student_t(4)$autoscale)
+expect_false(stan4bart:::cauchy()$autoscale)
+expect_false(stan4bart:::exponential(1)$autoscale)
+expect_equal(stan4bart:::exponential(2)$scale, 0.5)
+expect_true(stan4bart:::exponential(1, autoscale = TRUE)$autoscale)
+
+# the defaults of a fit that writes no prior are autoscaled
+expect_true(stan4bart:::default_prior_coef_gaussian()$autoscale)
+expect_true(stan4bart:::default_prior_intercept_gaussian()$autoscale)

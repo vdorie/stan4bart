@@ -152,6 +152,13 @@
   (a row dropped for a missing predictor does not count), where its
   predictive draws were `NaN` with a warning.
 
+* A prior constructor written in `prior` or `prior_aux` is read as written,
+  with `autoscale = FALSE` unless you set it, as in `rstanarm`; the help
+  said `autoscale = TRUE`. `exponential()` now defaults to
+  `autoscale = FALSE` like `rstanarm`'s, so `prior_aux = exponential(1)`
+  fits a rate of 1 in the response's units rather than scaled by its standard
+  deviation. The default prior stays autoscaled.
+
 ## Deprecated
 
 * The NUTS-specific `stan_args` entries - `adapt_gamma`,

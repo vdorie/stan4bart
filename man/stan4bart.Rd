@@ -198,10 +198,13 @@ stan4bart(formula,
   details below.}
   \item{prior}{the prior on the fixed effect coefficients, as in
   \code{stan_glmer} of the \code{rstanarm} package. One of
-  \code{normal(location = 0, scale = NULL, autoscale = TRUE)},
-  \code{student_t(df = 1, location = 0, scale = NULL, autoscale = TRUE)} or
-  \code{cauchy(location = 0, scale = NULL, autoscale = TRUE)}; the default is
-  \code{normal(0, 2.5, autoscale = TRUE)}. \code{NULL} is a flat (improper) prior, as in \code{rstanarm}. The
+  \code{normal(location = 0, scale = NULL, autoscale = FALSE)},
+  \code{student_t(df = 1, location = 0, scale = NULL, autoscale = FALSE)} or
+  \code{cauchy(location = 0, scale = NULL, autoscale = FALSE)}; the default is
+  \code{normal(0, 2.5, autoscale = TRUE)}. A constructor written in the call
+  is read as written, with \code{autoscale = FALSE} unless you set it, as in
+  \code{rstanarm}; only the default prior is autoscaled.
+  \code{NULL} is a flat (improper) prior, as in \code{rstanarm}. The
   shrinkage families (\code{hs}, \code{hs_plus}, \code{lasso},
   \code{laplace}, \code{product_normal}) are not supported by the
   gradient-based sampler and raise an error. The constructor is written in the
@@ -218,7 +221,11 @@ stan4bart(formula,
   \item{prior_aux}{the prior on the residual standard deviation (continuous
   responses only): \code{exponential(rate = 1, autoscale = TRUE)}, the default,
   \code{normal}, \code{student_t} or \code{cauchy}, as in \code{rstanarm};
-  \code{NULL} is a flat (improper) prior, as in \code{rstanarm}.}
+  \code{NULL} is a flat (improper) prior, as in \code{rstanarm}. A constructor
+  written in the call is read as written: \code{exponential(rate = 1)} has
+  \code{autoscale = FALSE}, as in \code{rstanarm}, and fits the rate as
+  given; write \code{autoscale = TRUE} to scale it by the standard deviation
+  of the response.}
   \item{prior_covariance}{the prior on the random effect covariance matrices:
   \code{decov(regularization = 1, concentration = 1, shape = 1, scale = 1)},
   the default and the only choice.}

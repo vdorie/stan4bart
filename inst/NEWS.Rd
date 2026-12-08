@@ -25,6 +25,13 @@
             model arguments (\code{sigma}, \code{resid.prior},
             \code{resid.dist}) are refused. A name in \code{bart_args} that
             nothing recognizes is now an error; before it was silently ignored.
+      \item A prior constructor written in \code{prior} or \code{prior_aux}
+            is read as written, with \code{autoscale = FALSE} unless set, as in
+            \pkg{rstanarm}; the help said \code{autoscale = TRUE}.
+            \code{exponential()} now defaults to \code{autoscale = FALSE}
+            like \pkg{rstanarm}'s, so \code{prior_aux = exponential(1)} fits
+            a rate of 1 in the response's units, not scaled by its standard
+            deviation. The default prior stays autoscaled.
       \item Warmup draws are no longer stored by default. A per-chain summary
             of the sampler tuning is returned as \code{adaptation} instead;
             use \code{save_warmup = TRUE} to keep the draws.
