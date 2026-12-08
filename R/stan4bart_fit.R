@@ -264,6 +264,7 @@ stan4bart_fit <-
 
   prior_stuff <- handle_glm_prior(
     stan_args$prior,
+    name = "prior",
     nvars = nvars.fixef,
     default_scale = 2.5,
     # link = family$link,
@@ -288,6 +289,7 @@ stan4bart_fit <-
   }
   prior_intercept_stuff <- handle_glm_prior(
     stan_args$prior_intercept,
+    name = "prior_intercept",
     nvars = 1,
     default_scale = 2.5,
     # link = family$link,
@@ -304,6 +306,7 @@ stan4bart_fit <-
   prior_aux_stuff <-
     handle_glm_prior(
       stan_args$prior_aux,
+      name = "prior_aux",
       nvars = 1,
       default_scale = 1,
       link = NULL, # don't need to adjust scale based on logit vs probit

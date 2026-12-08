@@ -447,6 +447,7 @@ center_x <- function(x, sparse) {
 }
 
 handle_glm_prior <- function(prior, nvars, default_scale, link,
+                             name = deparse(substitute(prior)),
                              ok_dists = nlist("normal", student_t = "t", 
                                               "cauchy", "hs", "hs_plus", 
                                               "laplace", "lasso", "product_normal")) {
@@ -459,7 +460,7 @@ handle_glm_prior <- function(prior, nvars, default_scale, link,
                 prior_autoscale = FALSE))
 
   if (!is.list(prior)) 
-    stop(sQuote(deparse(substitute(prior))), " should be a named list")
+    stop(sQuote(name), " should be a named list")
   
   prior_dist_name <- prior$dist
   prior_scale <- prior$scale

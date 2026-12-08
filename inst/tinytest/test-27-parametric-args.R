@@ -210,6 +210,12 @@ local({
                "every element of 'stan_args' must be named", fixed = TRUE)
 })
 
+# a prior that is not a list is refused naming the argument written
+local({
+  expect_error(fit_call(prior = "junk"), "'prior' should be a named list", fixed = TRUE)
+  expect_error(fit_call(prior_aux = "junk"), "'prior_aux' should be a named list", fixed = TRUE)
+})
+
 # the dead names keep their warning; prior_intercept keeps its own
 local({
   expect_warning(fit_call(stan_args = list(adapt_kappa = 0.75)),
