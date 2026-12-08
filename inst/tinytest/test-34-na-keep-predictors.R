@@ -64,19 +64,43 @@ expect_equal(lens(fit), c(y = n - 1L, fitted = n, na = 1L))
 expect_equal(which(is.na(fitted(fit))), 4L)
 expect_equal(sum(is.na(as.matrix(fit$bartData@x))), 1L)
 
-# a missing weight or offset is refused, as bart() refuses it; na.omit and
-# na.exclude drop the row
+# a missing weight or offset stops the fit only on a row it keeps, as bart()
+# refuses it; a row dropped for its response, a fixed predictor or a group
+# drops with it. na.omit and na.exclude drop every such row
 for (v in c("w", "o")) {
+  channel <- if (v == "w") "weights" else "offset"
+  message <- paste0("'", channel, "' cannot be NA; use na.action = na.omit to drop those rows")
   dv <- d
   dv[[v]][6L] <- NA
-  expect_error(fit_it(dv, weighted = TRUE),
-               paste0("'", if (v == "w") "weights" else "offset",
-                      "' cannot be NA; use na.action = na.omit to drop those rows"),
-               fixed = TRUE, info = v)
+  expect_error(fit_it(dv, weighted = TRUE), message, fixed = TRUE, info = v)
+  # also when another row is kept with a missing forest predictor
+  dvx <- dv
+  dvx$x1[2L] <- NA
+  expect_error(fit_it(dvx, weighted = TRUE), message, fixed = TRUE, info = v)
   expect_equal(lens(fit_it(dv, weighted = TRUE, na.action = na.omit)),
                c(y = n - 1L, fitted = n - 1L, na = 0L), info = v)
   expect_equal(lens(fit_it(dv, weighted = TRUE, na.action = na.exclude)),
                c(y = n - 1L, fitted = n, na = 1L), info = v)
+  # a row missing the value and one the fit drops anyway: the fit runs and pads it
+  for (other in c("y", "z", "g")) {
+    do <- d
+    do[[v]][6L] <- NA
+    do[[other]][6L] <- NA
+    fit <- fit_it(do, weighted = TRUE)
+    expect_equal(lens(fit), c(y = n - 1L, fitted = n, na = 1L), info = paste(v, other))
+    expect_equal(which(is.na(fitted(fit))), 6L, info = paste(v, other))
+    expect_equal(length(fit$weights), n - 1L, info = paste(v, other))
+    expect_equal(lens(fit_it(do, weighted = TRUE, na.action = na.omit)),
+                 c(y = n - 1L, fitted = n - 1L, na = 0L), info = paste(v, other))
+    # a second row missing only the value is still refused
+    do[[v]][7L] <- NA
+    expect_error(fit_it(do, weighted = TRUE), message, fixed = TRUE, info = paste(v, other))
+  }
+  # a row missing only a forest predictor and the value is kept, so refused
+  dvb <- d
+  dvb[[v]][6L] <- NA
+  dvb$x1[6L] <- NA
+  expect_error(fit_it(dvb, weighted = TRUE), message, fixed = TRUE, info = v)
 }
 # complete weights and offset are not refused, with a row kept for a bart() value
 fit <- fit_it(dx, weighted = TRUE)
@@ -148,3 +172,12 @@ expect_true(!anyNA(pr))
 fit_keep <- fit_it(d)
 fit_omit <- fit_it(d, na.action = na.omit)
 expect_identical(extract(fit_keep, "ev"), extract(fit_omit, "ev"))
+
+# test rows: a missing weight stops the fit unless a missing fixed value drops
+# the row, and a response missing in the training data does not matter
+dtw <- d[1:10, ]
+dtw$w[3L] <- NA
+expect_error(fit_it(d, weighted = TRUE, test = dtw), "the weights of the test rows 3 are missing")
+dtw$z[3L] <- NA
+fit <- fit_it(d, weighted = TRUE, test = dtw)
+expect_identical(which(rowSums(is.na(extract(fit, "ev", sample = "test"))) > 0L), 3L)

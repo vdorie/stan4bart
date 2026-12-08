@@ -74,13 +74,16 @@ stan4bart(formula,
   fixed effect, a variable of a random term or a group is dropped from every
   part, so those parts are fitted to the rows complete in them, and the dropped
   rows are missing in what \code{extract}, \code{fitted} and
-  \code{residuals} report. A missing weight or offset stops the fit under the
-  default. Under \code{na.omit} a row with a missing value anywhere,
+  \code{residuals} report. Under the default, a missing weight or offset stops
+  the fit when its row is one the fit keeps; a row dropped for its response, a
+  fixed effect, a variable of a random term or a group drops with it, missing
+  weight or offset and all. Under \code{na.omit} a row with a missing value anywhere,
   the BART predictors included, is dropped and not reported; under
   \code{na.exclude} it is dropped and reported as missing. The
   same holds for \code{test} and \code{treatment} data; a missing BART
   predictor value in a test row is routed only for a predictor that had missing
-  values in the training rows, and is otherwise refused. The initial fit for
+  values in the training rows, and is otherwise refused. A test row's missing weight
+  stops the fit unless a missing predictor drops the row. The initial fit for
   \code{bart_range} reads the rows complete in the BART predictors. \code{weights} and
   \code{offset} are used as double precision numbers whatever type they are
   given in. For a binary

@@ -285,7 +285,9 @@
   missing the response, a fixed effect, a variable of a random term or a
   group is still dropped from every part, and `fitted()`, `residuals()` and
   `extract()` report it as missing, as under `na.exclude`. A missing weight or
-  offset stops the fit with a message naming `na.omit`, as in `bart()`. The
+  offset stops the fit, with a message naming `na.omit`, only on a row the fit
+  keeps, as in `bart()`; a row dropped for its response, a fixed effect or a
+  group drops with its weight and offset. The
   initial fit for `bart_range` reads the rows complete in the `bart()`
   predictors. `test` and `treatment` data are handled the same way. Data with
   a missing `bart()` predictor fit to more rows than before; `na.action =

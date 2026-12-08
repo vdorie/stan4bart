@@ -44,8 +44,9 @@
       \item The default \code{na.action} is now \code{dbarts::na.keepPredictors},
             as in \code{bart()}: a row missing only a \code{bart()} predictor is
             kept and its missing value is routed by the trees; a row missing
-            the response, a fixed effect, a group, a weight or an offset is
-            still dropped (a missing weight or offset stops the fit).
+            the response, a fixed effect or a group is still dropped. A missing
+            weight or offset stops the fit only on a row it keeps; a dropped
+            row takes its weight and offset with it.
             \code{na.action = na.omit} restores the old rows.
     }
   }

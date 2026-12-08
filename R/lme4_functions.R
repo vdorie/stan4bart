@@ -71,17 +71,10 @@ glFormula <- function(formula, data = NULL, subset, weights,
     # Under na.keepPredictors a row missing only a value the forest reads is
     # kept, and the forest's frame drops only a missing response. The other
     # parts need their values, so their frames drop any incomplete row as
-    # na.exclude does, which pads the fit's results back to the data's rows;
-    # a missing weight or offset has no such home and is refused.
+    # na.exclude does, which pads the fit's results back to the data's rows.
+    # A missing weight or offset has no such home: it is refused on a row the
+    # fit keeps, and a row dropped for another value drops with it.
     keep_predictors <- keeps_predictors(na.action)
-    if (keep_predictors) {
-      for (channel in c("weights", "offset")) {
-        value <- if (channel == "weights") model.weights(fr) else model.offset(fr)
-        if (anyNA(value))
-          stop("'", channel, "' cannot be NA; use na.action = na.omit to drop those rows",
-               call. = FALSE)
-      }
-    }
     na_parametric <- if (keep_predictors) stats::na.exclude else na.action
     mf$na.action <- na_parametric
 
@@ -146,6 +139,28 @@ glFormula <- function(formula, data = NULL, subset, weights,
     # rows the others dropped, so the response and every design sit on the
     # same rows.
     na.action.all <- c(attr(fixedfr, "na.action"), attr(bartfr, "na.action"), attr(ranfr, "na.action"))
+    if (keep_predictors && (anyNA(model.weights(fr)) || anyNA(model.offset(fr)))) {
+      # a row's own values, other than its weight and offset, as the fixed and
+      # random frames read them with nothing dropped
+      incomplete <- rep(FALSE, nrow(fr))
+      mf_pass <- mf
+      mf_pass$na.action <- quote(stats::na.pass)
+      mf_pass$formula <- fr.form
+      RHSForm(mf_pass$formula) <- RHSForm(fixedform)
+      for (part in 1:2) {
+        if (part == 2L) mf_pass$formula <- ranform
+        frame_pass <- eval(mf_pass, parent.frame())
+        own <- !(names(frame_pass) %in% c("(weights)", "(offset)") | startsWith(names(frame_pass), "offset("))
+        incomplete <- incomplete | !stats::complete.cases(frame_pass[, own, drop = FALSE])
+      }
+      for (channel in c("weights", "offset")) {
+        value <- if (channel == "weights") model.weights(fr) else model.offset(fr)
+        if (any(is.na(value) & !incomplete))
+          stop("'", channel, "' cannot be NA; use na.action = na.omit to drop those rows",
+               call. = FALSE)
+      }
+    }
+    
     if (length(na.action.all) > 0L) {
       na.action.all <- sort(na.action.all[!duplicated(na.action.all)])
       # "omit" or "exclude", as the components that dropped a row record it
