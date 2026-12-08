@@ -163,15 +163,6 @@ jobs:
       - name: Install stan4bart
         run: R CMD INSTALL --preclean .
 
-      # stan4bart carries its own copies of rstanarm's prior constructors; a
-      # change of rstanarm's formals fails here, naming the constructors.
-      # rstanarm is not in DESCRIPTION: setup-r points
-      # install.packages at the public binary repository.
-      - name: Prior constructors match rstanarm's
-        run: |
-          Rscript -e 'install.packages("rstanarm")'
-          Rscript benchmarks/R/check-rstanarm-priors.R
-
       - name: Read the current baseline from the manifest
         id: baseline
         shell: bash
@@ -190,3 +181,15 @@ jobs:
 
       - name: Posterior comparison
         run: Rscript benchmarks/R/compare-posterior.R compare-all ${{ steps.baseline.outputs.path }}
+
+      # stan4bart carries its own copies of rstanarm's prior constructors; a
+      # change of rstanarm's formals fails here, naming the constructors. It
+      # runs last, whatever came before, so it never hides the posterior
+      # comparison.
+      # rstanarm is not in DESCRIPTION: setup-r points
+      # install.packages at the public binary repository.
+      - name: Prior constructors match rstanarm's
+        if: ${{ !cancelled() }}
+        run: |
+          Rscript -e 'install.packages("rstanarm")'
+          Rscript benchmarks/R/check-rstanarm-priors.R
