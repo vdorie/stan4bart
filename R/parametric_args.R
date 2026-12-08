@@ -105,10 +105,11 @@ resolve_parametric_args <- function(exprs, values) {
 # of 1 and above: below, the approximation's tails part from the t's, and
 # below df of about 0.3245 the polynomial stops increasing and the prior
 # folds back on itself. Checked on the list a constructor returns, so a
-# list from rstanarm's constructors is held to the same bound. prior_aux
-# takes the exact t density and is not limited.
+# list from rstanarm's constructors is held to the same bound. A df of NULL
+# would reach the sampler as 0, and an NA one is read as 1. prior_aux takes
+# the exact t density and is not limited.
 refuse_low_df_prior <- function(prior) {
-  if (is.list(prior) && identical(prior$dist, "t") && is.numeric(prior$df) &&
-      any(prior$df < 1, na.rm = TRUE))
+  if (is.list(prior) && identical(prior$dist, "t") &&
+      (length(prior$df) == 0L || is.numeric(prior$df) && any(prior$df < 1, na.rm = TRUE)))
     stop("student_t() needs df of at least 1", call. = FALSE)
 }

@@ -19,6 +19,9 @@ expect_error(fit_call(prior = student_t(0.5)), msg, fixed = TRUE)
 expect_error(fit_call(prior = student_t(0.999, 0, 2)), msg, fixed = TRUE)
 expect_error(fit_call(prior = student_t(c(1, 0.5))), msg, fixed = TRUE)
 
+# no df, which the sampler would read as 0
+expect_error(fit_call(prior = student_t(NULL)), msg, fixed = TRUE)
+
 # with no coefficient to apply it to, as the shrinkage priors are refused
 expect_error(fit_call(y ~ bart(x1 + x2 + xb), prior = student_t(0.5)), msg, fixed = TRUE)
 
@@ -55,4 +58,8 @@ expect_inherits(fit_call(prior = student_t(3, 0, 2)), "stan4bartFit")
 expect_inherits(fit_call(prior = student_t(Inf)), "stan4bartFit")
 expect_inherits(fit_call(prior = student_t(c(1, 3))), "stan4bartFit")
 expect_inherits(fit_call(prior = cauchy()), "stan4bartFit")
+# an NA df in a list is read as 1, as in rstanarm; the constructor refuses one
+expect_inherits(fit_call(prior = list(dist = "t", df = NA_real_, location = 0, scale = NULL,
+                                      autoscale = FALSE)),
+                "stan4bartFit")
 expect_inherits(fit_call(prior_aux = student_t(0.5)), "stan4bartFit")
