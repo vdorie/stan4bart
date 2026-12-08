@@ -320,13 +320,15 @@ class AdaptiveWalnuts {
   void operator()() {
     Eigen::VectorXd inv_mass;
     std::size_t depth;
-    if (iteration_ == 0 && warmup_cfg_.get().unit_first_transition()) {
+    const bool unit_first =
+        iteration_ == 0 && warmup_cfg_.get().unit_first_transition();
+    double unit_step = 0.0;
+    if (unit_first) {
       // the unit matrix is its own Cholesky factor
       inv_mass = Eigen::VectorXd::Ones(theta_.size());
+      unit_step = detail::unit_metric_step(logp_grad_, theta_);
       detail::NoOpStepSizeAdapter no_adaptation;
-      theta_ = transition(inv_mass, inv_mass,
-                          detail::unit_metric_step(logp_grad_, theta_),
-                          no_adaptation, depth);
+      theta_ = transition(inv_mass, inv_mass, unit_step, no_adaptation, depth);
     } else {
       inv_mass = mass_estimator_.inv_mass_estimate();
       Eigen::VectorXd chol_mass = inv_mass.array().inverse().sqrt().matrix();
@@ -338,7 +340,10 @@ class AdaptiveWalnuts {
     }
     mass_estimator_.observe(theta_, grad_, iteration_);
     min_micro_estimator_.observe(1 << depth);
-    handler_.get().on_warmup(theta_, logp_, step_size(), inv_mass);
+    // the handler sees the tuning the transition ran under: the unit-metric
+    // first transition's own step, otherwise the adapted step
+    handler_.get().on_warmup(theta_, logp_,
+                             unit_first ? unit_step : step_size(), inv_mass);
     ++iteration_;
   }
 

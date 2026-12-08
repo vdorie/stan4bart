@@ -829,9 +829,10 @@ class WarmupConfigBuilder {
    * transition moves a large fraction of the way there. The mass matrix seeded
    * from the gradient at such a start is proportional to its distance from the
    * mode, and a first transition under it barely moves. The step size search
-   * draws no random numbers. Step size adaptation does not see this
-   * transition's acceptance, and every later transition runs under the
-   * estimated mass matrix and the adapted step size.
+   * draws no random numbers. The handler's `on_warmup` is given the unit
+   * inverse mass and this step for the transition. Step size adaptation does
+   * not see the transition's acceptance, and every later transition runs
+   * under the estimated mass matrix and the adapted step size.
    *
    * @param[in] v `true` for the unit-metric first transition; `false`, the
    * default, for none.

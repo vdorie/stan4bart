@@ -20,16 +20,17 @@ the same sampler as upstream:
     at least 0.8 (detail::unit_metric_step, which draws no random numbers).
     From rest on a quadratic log density that step lies near the leapfrog's
     stability limit, so the transition moves a large fraction of the way to
-    the mode, as Stan's first transition does. Step size adaptation does not
-    see the transition's acceptance; every later transition runs under the
-    estimated mass matrix and the adapted step size.
+    the mode, as Stan's first transition does. The handler's on_warmup is
+    given the unit inverse mass and this step for the transition. Step size
+    adaptation does not see the transition's acceptance; every later
+    transition runs under the estimated mass matrix and the adapted step size.
 
 The private transition helper of AdaptiveWalnuts now takes the step size and
 the adaptation handler, and selects the early window's bound itself.
 
 ---
 diff --git a/walnutpie/adaptive_walnuts.hpp b/walnutpie/adaptive_walnuts.hpp
-index 91dc467..c38ef7f 100644
+index 91dc467..e691171 100644
 --- a/walnutpie/adaptive_walnuts.hpp
 +++ b/walnutpie/adaptive_walnuts.hpp
 @@ -254,8 +254,10 @@ namespace walnutpie {
@@ -45,7 +46,7 @@ index 91dc467..c38ef7f 100644
   *
   * @tparam F Type of log density/gradient function.
   * @tparam RNG Type of base random number generator.
-@@ -316,14 +318,20 @@ class AdaptiveWalnuts {
+@@ -316,21 +318,32 @@ class AdaptiveWalnuts {
     * tuning parameters and provides a proper Markov chain.
     */
    void operator()() {
@@ -58,13 +59,15 @@ index 91dc467..c38ef7f 100644
 -                                                             chol_mass, depth)
 -                 : transition<detail::EnergyBound::TwoSided>(inv_mass,
 -                                                             chol_mass, depth);
-+    if (iteration_ == 0 && warmup_cfg_.get().unit_first_transition()) {
++    const bool unit_first =
++        iteration_ == 0 && warmup_cfg_.get().unit_first_transition();
++    double unit_step = 0.0;
++    if (unit_first) {
 +      // the unit matrix is its own Cholesky factor
 +      inv_mass = Eigen::VectorXd::Ones(theta_.size());
++      unit_step = detail::unit_metric_step(logp_grad_, theta_);
 +      detail::NoOpStepSizeAdapter no_adaptation;
-+      theta_ = transition(inv_mass, inv_mass,
-+                          detail::unit_metric_step(logp_grad_, theta_),
-+                          no_adaptation, depth);
++      theta_ = transition(inv_mass, inv_mass, unit_step, no_adaptation, depth);
 +    } else {
 +      inv_mass = mass_estimator_.inv_mass_estimate();
 +      Eigen::VectorXd chol_mass = inv_mass.array().inverse().sqrt().matrix();
@@ -73,7 +76,18 @@ index 91dc467..c38ef7f 100644
      if (mass_restart_due() &&
          mass_estimator_.restart(theta_, grad_, iteration_)) {
        adam_.restart();
-@@ -425,28 +433,58 @@ class AdaptiveWalnuts {
+     }
+     mass_estimator_.observe(theta_, grad_, iteration_);
+     min_micro_estimator_.observe(1 << depth);
+-    handler_.get().on_warmup(theta_, logp_, step_size(), inv_mass);
++    // the handler sees the tuning the transition ran under: the unit-metric
++    // first transition's own step, otherwise the adapted step
++    handler_.get().on_warmup(theta_, logp_,
++                             unit_first ? unit_step : step_size(), inv_mass);
+     ++iteration_;
+   }
+ 
+@@ -425,28 +438,58 @@ class AdaptiveWalnuts {
    std::size_t iter() const noexcept { return iteration_; }
  
   private:
@@ -138,7 +152,7 @@ index 91dc467..c38ef7f 100644
  
    /**
 diff --git a/walnutpie/config.hpp b/walnutpie/config.hpp
-index 00b6a13..6a011c9 100644
+index 00b6a13..317a99f 100644
 --- a/walnutpie/config.hpp
 +++ b/walnutpie/config.hpp
 @@ -581,6 +581,14 @@ class WarmupConfig {
@@ -164,7 +178,7 @@ index 00b6a13..6a011c9 100644
    double max_macro_steps_target_ = 15.0;
    double step_accept_rate_target_ = 0.8;
    double step_learning_rate_ = 0.05;
-@@ -808,6 +817,31 @@ class WarmupConfigBuilder {
+@@ -808,6 +817,32 @@ class WarmupConfigBuilder {
      return *this;
    }
  
@@ -180,9 +194,10 @@ index 00b6a13..6a011c9 100644
 +   * transition moves a large fraction of the way there. The mass matrix seeded
 +   * from the gradient at such a start is proportional to its distance from the
 +   * mode, and a first transition under it barely moves. The step size search
-+   * draws no random numbers. Step size adaptation does not see this
-+   * transition's acceptance, and every later transition runs under the
-+   * estimated mass matrix and the adapted step size.
++   * draws no random numbers. The handler's `on_warmup` is given the unit
++   * inverse mass and this step for the transition. Step size adaptation does
++   * not see the transition's acceptance, and every later transition runs
++   * under the estimated mass matrix and the adapted step size.
 +   *
 +   * @param[in] v `true` for the unit-metric first transition; `false`, the
 +   * default, for none.
@@ -196,7 +211,7 @@ index 00b6a13..6a011c9 100644
    /**
     * @brief Set the target number of macro steps.
     *
-@@ -961,6 +995,7 @@ inline std::ostream& operator<<(std::ostream& out, const WarmupConfig& cfg) {
+@@ -961,6 +996,7 @@ inline std::ostream& operator<<(std::ostream& out, const WarmupConfig& cfg) {
        << "  mass_matrix_switch_freq  = " << cfg.mass_matrix_switch_freq()
        << "\n"
        << "  early_gradient_clip      = " << cfg.early_gradient_clip() << "\n"
@@ -205,10 +220,10 @@ index 00b6a13..6a011c9 100644
        << "  step_accept_rate_target  = " << cfg.step_accept_rate_target()
        << "\n"
 diff --git a/walnutpie/util.hpp b/walnutpie/util.hpp
-index 05eb40f..f560290 100644
+index 05eb40f..d3443f9 100644
 --- a/walnutpie/util.hpp
 +++ b/walnutpie/util.hpp
-@@ -317,6 +317,40 @@ double adapt_step(RNG& rng, const F& logp_grad, const Eigen::VectorXd& theta,
+@@ -317,6 +317,41 @@ double adapt_step(RNG& rng, const F& logp_grad, const Eigen::VectorXd& theta,
    return step;
  }
  
@@ -222,10 +237,10 @@ index 05eb40f..f560290 100644
 + * makes the search deterministic; from a position far from the mode, where
 + * the gradient's kick dwarfs any drawn momentum, it descends to the step
 + * Stan's randomized search does. Stan's search also doubles from 1 when a
-+ * step of 1 is accepted; this one does not. The search stops after 64 halvings, where one step
-+ * moves the position by 2^-129 times its gradient, and returns the last step
-+ * tried; only a position where the log density or its gradient is not finite
-+ * gets that far.
++ * step of 1 is accepted; this one does not. The search tries at most 2^-64,
++ * at which one step moves the position by 2^-129 times its gradient, and
++ * returns it if that too is rejected; only a position where the log density
++ * or its gradient is not finite gets that far.
 + *
 + * @tparam F Type of the log density and gradient function.
 + * @param[in] logp_grad The log density and gradient function.
@@ -237,11 +252,12 @@ index 05eb40f..f560290 100644
 +  const Eigen::VectorXd unit = Eigen::VectorXd::Ones(theta.size());
 +  const Eigen::VectorXd zero = Eigen::VectorXd::Zero(theta.size());
 +  double step = 1.0;
-+  for (int halvings = 0; halvings < 64 &&
-+                         !(leapfrog_error(logp_grad, theta, zero, unit, step) >=
-+                           std::log(0.8));
-+       ++halvings) {
++  int halvings = 0;
++  while (!(leapfrog_error(logp_grad, theta, zero, unit, step) >=
++           std::log(0.8)) &&
++         halvings < 64) {
 +    step *= 0.5;
++    ++halvings;
 +  }
 +  return step;
 +}
