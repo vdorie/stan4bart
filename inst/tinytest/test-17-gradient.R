@@ -102,12 +102,13 @@ build_stan_data <- function(N, X, y, blocks, is_binary,
   )
 }
 
+# length of the onion directions z_T implied by the block sizes
+len_z_T <- function(d) sum(vapply(d$p, function(pi) if (pi >= 3L) (pi - 2L) * (pi - 1L) else 0L, integer(1)))
+
 # unconstrained-vector dimension implied by the geometry
 model_dim <- function(d) {
-  p <- d$p; t <- d$t
-  len_rho <- sum(p) - t
-  len_z_T <- sum(vapply(p, function(pi) if (pi >= 3L) (pi - 2L) * (pi - 1L) else 0L, integer(1)))
-  d$K + d$q + len_z_T + len_rho + d$len_concentration + t + (if (d$is_binary) 0L else 1L)
+  len_rho <- sum(d$p) - d$t
+  d$K + d$q + len_z_T(d) + len_rho + d$len_concentration + d$t + (if (d$is_binary) 0L else 1L)
 }
 
 # a random unconstrained point with well-conditioned per-segment scales
@@ -115,10 +116,9 @@ gen_point <- function(d, seed) {
   set.seed(seed)
   p <- d$p; t <- d$t
   len_rho <- sum(p) - t
-  len_z_T <- sum(vapply(p, function(pi) if (pi >= 3L) (pi - 2L) * (pi - 1L) else 0L, integer(1)))
   c(rnorm(d$K, 0, 0.7),                # u_beta
     rnorm(d$q, 0, 0.7),                # z_b
-    rnorm(len_z_T, 0, 1.0),           # z_T
+    rnorm(len_z_T(d), 0, 1.0),        # z_T
     rnorm(len_rho, 0, 0.9),           # rho_free
     rnorm(d$len_concentration, 0, 0.5),# zeta_free
     rnorm(t, 0, 0.5),                 # tau_free
@@ -224,10 +224,8 @@ local({
 # group scales and residual sd, which trail the vector) keep their draw but
 # reach at most 2, the default radius.
 C_start <- function(d, seed, init_r) .Call(stan4bart:::C_stan4bart_initial_position, d, seed, init_r)
-scale_index <- function(d) {
-  len_z_T <- sum(vapply(d$p, function(pi) if (pi >= 3L) (pi - 2L) * (pi - 1L) else 0L, integer(1)))
-  seq.int(d$K + d$q + len_z_T + 1L, model_dim(d))
-}
+# TRUE on the scale coordinates, which follow u_beta, z_b and z_T
+is_scale <- function(d) seq_len(model_dim(d)) > d$K + d$q + len_z_T(d)
 
 local({
   init_r <- 2
@@ -254,13 +252,13 @@ local({
   }
   # a radius of at most 2 reaches every coordinate; a larger one scales the
   # draw, except on the scale coordinates, which keep the draw at radius 2
-  for (nm in c("nc_mixed", "nc3_onion", "binary")) {
+  for (nm in names(fixtures)) {
     d <- fixtures[[nm]]$data
-    sc <- scale_index(d)
+    sc <- is_scale(d)
     at_2 <- C_start(d, 1L, 2)
     expect_identical(C_start(d, 1L, 1), at_2 / 2, info = nm)
     at_100 <- C_start(d, 1L, 100)
-    expect_equal(at_100[-sc], 50 * at_2[-sc], tolerance = 1e-12, info = nm)
+    expect_equal(at_100[!sc], 50 * at_2[!sc], tolerance = 1e-12, info = nm)
     expect_equal(at_100[sc], at_2[sc], tolerance = 1e-12, info = nm)
   }
   # a negative or missing radius is refused

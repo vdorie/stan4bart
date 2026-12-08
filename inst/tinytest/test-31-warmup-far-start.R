@@ -7,6 +7,11 @@
 # estimates restart at 50, 100, 200, ... below half of warmup. init_r reaches
 # the residual sd only up to 2, its default, so a far start is one in the
 # coefficients.
+#
+# No test pins the early gradient clip. It was built for a residual sd started
+# far below its posterior, which init_r no longer reaches, and no far start in
+# the coefficients or precise data found since needs it: removing it fails
+# nothing here, though it still changes the draws of precise fits.
 
 if (at_home()) local({
   # the data of test-28: the posterior sd of each coefficient is about its
@@ -19,23 +24,20 @@ if (at_home()) local({
   b <- coef(ols)[c("x1", "x2")]
   se <- sqrt(diag(vcov(ols)))[c("x1", "x2")]
 
-  # every chain's mean within four standard errors of least squares and its sd
-  # within half to twice the standard error. Its frozen inverse mass on each
-  # coefficient is about the posterior variance: at init_r 8 within a quarter
-  # to four times it; at init_r 15 at least half of it, since across seeds a
-  # chain there can end warmup with an inverse mass tens of times too large
-  # and still sample correctly. At init_r 8 and 15 the coefficients start
-  # hundreds to thousands of standard errors out. The step size restart and
-  # the discount restart that come with each
-  # mass restart are not pinned here: across seeds, removing either fails
-  # these checks about as often as the tip does, so the warmup study covers
-  # them.
+  # At init_r 8 the coefficients start hundreds to thousands of standard
+  # errors out. Every chain's mean is within four standard errors of least
+  # squares, its sd within half to twice the standard error, and its frozen
+  # inverse mass on each coefficient within a quarter to four times the
+  # posterior variance. Without the mass restarts, seeds 1 and 4 freeze it at
+  # 2.3 to 29 times. The step size restart and the discount restart that come
+  # with each mass restart are not pinned here: across seeds, removing either
+  # fails these checks about as often as the tip does, so the warmup study
+  # covers them.
   # The sampler measures a coefficient in units of its default prior's scale,
   # 2.5 sd(y) / sd(x), and its coordinates lead the parameter vector.
   coord_scale <- 2.5 * sd(df$y) / c(sd(df$x1), sd(df$x2))
-  for (start in list(c(8, 1), c(8, 4), c(15, 12), c(15, 21))) {
-    init_r <- start[1L]
-    seed <- as.integer(start[2L])
+  init_r <- 8
+  for (seed in c(1L, 4L)) {
     fit <- stan4bart(y ~ x1 + x2 + bart(xb), df, init_r = init_r, seed = seed,
                      cores = 1L, verbose = -1L,
                      bart_args = list(n.trees = 20L, n.threads = 1L))
@@ -49,8 +51,7 @@ if (at_home()) local({
                                min(sd_ratio), max(sd_ratio)))
     posterior_var <- apply(fixef, 1L, function(draws) var(c(draws))) / coord_scale^2
     mass_ratio <- fit$adaptation$inv_mass[1:2, , drop = FALSE] / posterior_var
-    in_band <- if (init_r < 10) mass_ratio > 0.25 & mass_ratio < 4 else mass_ratio > 0.5
-    expect_true(all(in_band),
+    expect_true(all(mass_ratio > 0.25 & mass_ratio < 4),
                 info = sprintf("init_r %g, seed %d: frozen inverse mass / posterior variance in %.3g to %.3g",
                                init_r, seed, min(mass_ratio), max(mass_ratio)))
   }
@@ -59,7 +60,8 @@ if (at_home()) local({
   # kernel reversible; only warmup takes the one-sided bound. With no warmup,
   # both chains of seed 4 at init_r 30 start with x1 over 150 out, thousands of
   # standard errors, where no step down the gradient meets the two-sided
-  # bound, so neither moves.
+  # bound, so neither moves; a one-sided bound in sampling lets both move and
+  # fails this case.
   fit <- stan4bart(y ~ x1 + x2 + bart(xb), df, init_r = 30, seed = 4L, chains = 2L,
                    warmup = 0L, iter = 20L, cores = 1L, verbose = -1L,
                    bart_args = list(n.trees = 20L, n.threads = 1L))
@@ -73,6 +75,8 @@ if (at_home()) local({
   # 224 a start of the residual sd at +-init_r on the log scale froze 16, 20
   # and 20 of 20 fits, 4 and 18 of them failing with a zero inverse mass. A
   # short warmup recovers: every chain's mean within four standard errors.
+  # Held to the two-sided bound in the early window too, both seeds stay
+  # thousands of standard errors out.
   for (seed in 1:2) {
     fit <- stan4bart(y ~ x1 + x2 + bart(xb), df, init_r = 100, seed = seed, warmup = 300L, iter = 500L,
                      cores = 1L, verbose = -1L, bart_args = list(n.trees = 20L, n.threads = 1L))
@@ -124,7 +128,9 @@ if (at_home()) local({
   # sd 1e-5, where a single chain's ratio can stray across seeds and builds
   # while its draws stay right, it is on the smaller of the two chains'
   # medians. Either is about 1 to 2.5 at the tip and 34 and up for those
-  # failures; the band is half to five times.
+  # failures; the band is half to five times. Without the mass restarts both
+  # cells fail (a median of 241 and 31.5); held to the two-sided bound in the
+  # early window, the noise sd 1e-5 cell fails.
   cells <- list(list(noise = 0.02, signal = 1, seed = 3L, by_chain = FALSE),
                 list(noise = 1e-5, signal = 0, seed = 4L, by_chain = TRUE))
   for (cell in cells) {
