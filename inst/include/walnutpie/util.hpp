@@ -318,6 +318,40 @@ double adapt_step(RNG& rng, const F& logp_grad, const Eigen::VectorXd& theta,
 }
 
 /**
+ * @brief Return Stan's initial step size under the unit inverse mass matrix at
+ * the specified position.
+ *
+ * Starting from 1, the step size is halved until a single leapfrog step from
+ * the position at zero momentum has Metropolis acceptance at least 0.8: the
+ * result is the largest such power of two no greater than 1. Zero momentum
+ * makes the search deterministic; from a position far from the mode, where
+ * the gradient's kick dwarfs any drawn momentum, it descends to the step
+ * Stan's randomized search does. Stan's search also doubles from 1 when a
+ * step of 1 is accepted; this one does not. The search stops after 64 halvings, where one step
+ * moves the position by 2^-129 times its gradient, and returns the last step
+ * tried; only a position where the log density or its gradient is not finite
+ * gets that far.
+ *
+ * @tparam F Type of the log density and gradient function.
+ * @param[in] logp_grad The log density and gradient function.
+ * @param[in] theta The position.
+ * @return The step size.
+ */
+template <LogpGrad F>
+double unit_metric_step(const F& logp_grad, const Eigen::VectorXd& theta) {
+  const Eigen::VectorXd unit = Eigen::VectorXd::Ones(theta.size());
+  const Eigen::VectorXd zero = Eigen::VectorXd::Zero(theta.size());
+  double step = 1.0;
+  for (int halvings = 0; halvings < 64 &&
+                         !(leapfrog_error(logp_grad, theta, zero, unit, step) >=
+                           std::log(0.8));
+       ++halvings) {
+    step *= 0.5;
+  }
+  return step;
+}
+
+/**
  * @brief A wrapper for a log density and gradient function that traps
  * exceptions.
  *

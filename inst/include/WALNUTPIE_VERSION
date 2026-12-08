@@ -13,7 +13,7 @@ Upstream was formerly named walnuts; this package now vendors it under upstream'
 own paths - walnutpie/*.hpp under umbrella walnutpie.hpp, whose relative
 includes resolve from inst/include - and under upstream's namespace, so src/
 spells the sampler walnutpie::. The headers are upstream verbatim except for
-two local edits, and only these:
+three local edits, and only these:
 
   1. Added method refresh_logp_grad() on AdaptiveWalnuts and on
      WalnutsSampler, carried as
@@ -50,6 +50,22 @@ two local edits, and only these:
      estimate), so this patch is expected to conflict at the next
      re-vendoring and to be re-derived, or replaced by builder calls
      where upstream's options cover it.
+
+  3. Added a warmup option, WarmupConfigBuilder::unit_first_transition,
+     carried as tools/walnutpie-patches/0003-unit-first-transition.patch,
+     with detail::unit_metric_step in util.hpp. The mass matrix seeded from
+     the gradient at a start far from the posterior has inverse mass
+     inversely proportional to the start's distance, and under it, at the
+     initial step, the first transition barely moves. In this package that
+     transition is the only one whose target does not follow the start:
+     from the second sweep the probit latents are drawn around the current
+     coefficients and hold them where they are. With the option the first
+     warmup transition runs as Stan's first does, under the unit inverse
+     mass at the largest power-of-two step no greater than 1 that one
+     zero-momentum leapfrog from the start accepts at 0.8 or more, which
+     draws no random numbers; step size adaptation does not see it. Off by
+     default; src/walnuts_sampler.cpp turns it on. It is not an upstream
+     ask in this form: upstream may prefer its own step probe.
 
 Vendored set: the transitive closure of what src/ reaches (adaptive_walnuts,
 config, walnuts, and below them adam, concepts, online_moments, util,

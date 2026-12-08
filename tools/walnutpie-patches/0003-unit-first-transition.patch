@@ -1,0 +1,237 @@
+Subject: [PATCH] Warmup option: a first transition under the unit metric
+
+From a start far from the posterior mode the gradient is large, and the mass
+matrix seeded from it (mass proportional to the gradient's magnitude) puts the
+inverse mass in proportion to the inverse of the start's distance from the
+mode. A leapfrog step from rest then moves the position by step^2 / 2 times
+the inverse mass times the gradient, a fixed fraction of the curvature's own
+scale whatever the distance, so at a modest initial step the first transition
+barely moves. A client whose target follows the position from the second
+transition on (a Gibbs sampler whose other blocks are drawn around the current
+position) has only that first transition to leave the start.
+
+This adds a warmup option, off by default, so a default configuration builds
+the same sampler as upstream:
+
+  - WarmupConfigBuilder::unit_first_transition(bool): the first warmup
+    transition runs under the unit inverse mass matrix at Stan's initial step
+    size, the largest power of two no greater than 1 at which one leapfrog
+    step from the initial position at zero momentum has Metropolis acceptance
+    at least 0.8 (detail::unit_metric_step, which draws no random numbers).
+    From rest on a quadratic log density that step lies near the leapfrog's
+    stability limit, so the transition moves a large fraction of the way to
+    the mode, as Stan's first transition does. Step size adaptation does not
+    see the transition's acceptance; every later transition runs under the
+    estimated mass matrix and the adapted step size.
+
+The private transition helper of AdaptiveWalnuts now takes the step size and
+the adaptation handler, and selects the early window's bound itself.
+
+---
+diff --git a/walnutpie/adaptive_walnuts.hpp b/walnutpie/adaptive_walnuts.hpp
+index 91dc467..915fec2 100644
+--- a/walnutpie/adaptive_walnuts.hpp
++++ b/walnutpie/adaptive_walnuts.hpp
+@@ -316,14 +316,19 @@ class AdaptiveWalnuts {
+    * tuning parameters and provides a proper Markov chain.
+    */
+   void operator()() {
+-    Eigen::VectorXd inv_mass = mass_estimator_.inv_mass_estimate();
+-    Eigen::VectorXd chol_mass = inv_mass.array().inverse().sqrt().matrix();
++    Eigen::VectorXd inv_mass;
+     std::size_t depth;
+-    theta_ = iteration_ < warmup_cfg_.get().early_window()
+-                 ? transition<detail::EnergyBound::OneSided>(inv_mass,
+-                                                             chol_mass, depth)
+-                 : transition<detail::EnergyBound::TwoSided>(inv_mass,
+-                                                             chol_mass, depth);
++    if (iteration_ == 0 && warmup_cfg_.get().unit_first_transition()) {
++      inv_mass = Eigen::VectorXd::Ones(theta_.size());
++      detail::NoOpStepSizeAdapter no_adaptation;
++      theta_ = transition(inv_mass, inv_mass,
++                          detail::unit_metric_step(logp_grad_, theta_),
++                          no_adaptation, depth);
++    } else {
++      inv_mass = mass_estimator_.inv_mass_estimate();
++      Eigen::VectorXd chol_mass = inv_mass.array().inverse().sqrt().matrix();
++      theta_ = transition(inv_mass, chol_mass, adam_.step_size(), adam_, depth);
++    }
+     if (mass_restart_due() &&
+         mass_estimator_.restart(theta_, grad_, iteration_)) {
+       adam_.restart();
+@@ -425,28 +430,58 @@ class AdaptiveWalnuts {
+   std::size_t iter() const noexcept { return iteration_; }
+ 
+  private:
++  /**
++   * @brief Return the next warmup state, its macro steps held to the
++   * one-sided bound in the early window and to the two-sided bound after it,
++   * and set the depth of its trajectory.
++   *
++   * @tparam A The type of the step size adaptation handler.
++   * @param[in] inv_mass The diagonal of the diagonal inverse mass matrix.
++   * @param[in] chol_mass The diagonal of the diagonal Cholesky factor of the
++   * mass matrix.
++   * @param[in] step The macro step size.
++   * @param[in,out] adapt_handler The step size adaptation handler, which
++   * observes the acceptance of each macro step.
++   * @param[out] depth The number of doublings in the final trajectory.
++   * @return The next state.
++   */
++  template <detail::StepSizeAdapter A>
++  Eigen::VectorXd transition(const Eigen::VectorXd& inv_mass,
++                             const Eigen::VectorXd& chol_mass, double step,
++                             A& adapt_handler, std::size_t& depth) {
++    if (iteration_ < warmup_cfg_.get().early_window()) {
++      return transition<detail::EnergyBound::OneSided>(
++          inv_mass, chol_mass, step, adapt_handler, depth);
++    }
++    return transition<detail::EnergyBound::TwoSided>(
++        inv_mass, chol_mass, step, adapt_handler, depth);
++  }
++
+   /**
+    * @brief Return the next warmup state, its macro steps held to the bound
+    * `B`, and set the depth of its trajectory.
+    *
+    * @tparam B The bound on the energy error of each macro step.
++   * @tparam A The type of the step size adaptation handler.
+    * @param[in] inv_mass The diagonal of the diagonal inverse mass matrix.
+    * @param[in] chol_mass The diagonal of the diagonal Cholesky factor of the
+    * mass matrix.
++   * @param[in] step The macro step size.
++   * @param[in,out] adapt_handler The step size adaptation handler.
+    * @param[out] depth The number of doublings in the final trajectory.
+    * @return The next state.
+    */
+-  template <detail::EnergyBound B>
++  template <detail::EnergyBound B, detail::StepSizeAdapter A>
+   Eigen::VectorXd transition(const Eigen::VectorXd& inv_mass,
+-                             const Eigen::VectorXd& chol_mass,
+-                             std::size_t& depth) {
++                             const Eigen::VectorXd& chol_mass, double step,
++                             A& adapt_handler, std::size_t& depth) {
+     return detail::transition_w<B>(
+-        rand_, logp_grad_, inv_mass, chol_mass, adam_.step_size(),
++        rand_, logp_grad_, inv_mass, chol_mass, step,
+         sampling_cfg_.get().max_trajectory_doublings(),
+         sampling_cfg_.get().max_step_halvings(),
+         min_micro_estimator_.min_micro_steps(),
+         sampling_cfg_.get().max_hamiltonian_error(), std::move(theta_), depth,
+-        grad_, logp_, adam_);
++        grad_, logp_, adapt_handler);
+   }
+ 
+   /**
+diff --git a/walnutpie/config.hpp b/walnutpie/config.hpp
+index 00b6a13..6a011c9 100644
+--- a/walnutpie/config.hpp
++++ b/walnutpie/config.hpp
+@@ -581,6 +581,14 @@ class WarmupConfig {
+    */
+   double early_gradient_clip() const { return early_gradient_clip_; }
+ 
++  /**
++   * @brief Return `true` if the first warmup transition runs under the unit
++   * inverse mass matrix at the step size found at the initial position.
++   *
++   * @return `true` for the unit-metric first transition.
++   */
++  bool unit_first_transition() const { return unit_first_transition_; }
++
+   /**
+    * @brief Return the target number of macro steps.
+    *
+@@ -658,6 +666,7 @@ class WarmupConfig {
+   std::size_t early_window_ = 0;
+   std::size_t mass_matrix_switch_freq_ = 0;
+   double early_gradient_clip_ = 0.0;
++  bool unit_first_transition_ = false;
+   double max_macro_steps_target_ = 15.0;
+   double step_accept_rate_target_ = 0.8;
+   double step_learning_rate_ = 0.05;
+@@ -808,6 +817,31 @@ class WarmupConfigBuilder {
+     return *this;
+   }
+ 
++  /**
++   * @brief Set whether the first warmup transition runs under the unit inverse
++   * mass matrix at the step size found at the initial position.
++   *
++   * The step size is Stan's initial one: starting from 1, it is halved until a
++   * single leapfrog step from the initial position at zero momentum has
++   * Metropolis acceptance at least 0.8. That is the largest such power of two,
++   * which on a quadratic log density places the step near the leapfrog's
++   * stability limit, so that from a start far from the mode the first
++   * transition moves a large fraction of the way there. The mass matrix seeded
++   * from the gradient at such a start is proportional to its distance from the
++   * mode, and a first transition under it barely moves. The step size search
++   * draws no random numbers. Step size adaptation does not see this
++   * transition's acceptance, and every later transition runs under the
++   * estimated mass matrix and the adapted step size.
++   *
++   * @param[in] v `true` for the unit-metric first transition; `false`, the
++   * default, for none.
++   * @return This builder for chaining.
++   */
++  WarmupConfigBuilder& unit_first_transition(bool v) {
++    cfg_.unit_first_transition_ = v;
++    return *this;
++  }
++
+   /**
+    * @brief Set the target number of macro steps.
+    *
+@@ -961,6 +995,7 @@ inline std::ostream& operator<<(std::ostream& out, const WarmupConfig& cfg) {
+       << "  mass_matrix_switch_freq  = " << cfg.mass_matrix_switch_freq()
+       << "\n"
+       << "  early_gradient_clip      = " << cfg.early_gradient_clip() << "\n"
++      << "  unit_first_transition    = " << cfg.unit_first_transition() << "\n"
+       << "  max_macro_steps_target   = " << cfg.max_macro_steps_target() << "\n"
+       << "  step_accept_rate_target  = " << cfg.step_accept_rate_target()
+       << "\n"
+diff --git a/walnutpie/util.hpp b/walnutpie/util.hpp
+index 05eb40f..f560290 100644
+--- a/walnutpie/util.hpp
++++ b/walnutpie/util.hpp
+@@ -317,6 +317,40 @@ double adapt_step(RNG& rng, const F& logp_grad, const Eigen::VectorXd& theta,
+   return step;
+ }
+ 
++/**
++ * @brief Return Stan's initial step size under the unit inverse mass matrix at
++ * the specified position.
++ *
++ * Starting from 1, the step size is halved until a single leapfrog step from
++ * the position at zero momentum has Metropolis acceptance at least 0.8: the
++ * result is the largest such power of two no greater than 1. Zero momentum
++ * makes the search deterministic; from a position far from the mode, where
++ * the gradient's kick dwarfs any drawn momentum, it descends to the step
++ * Stan's randomized search does. Stan's search also doubles from 1 when a
++ * step of 1 is accepted; this one does not. The search stops after 64 halvings, where one step
++ * moves the position by 2^-129 times its gradient, and returns the last step
++ * tried; only a position where the log density or its gradient is not finite
++ * gets that far.
++ *
++ * @tparam F Type of the log density and gradient function.
++ * @param[in] logp_grad The log density and gradient function.
++ * @param[in] theta The position.
++ * @return The step size.
++ */
++template <LogpGrad F>
++double unit_metric_step(const F& logp_grad, const Eigen::VectorXd& theta) {
++  const Eigen::VectorXd unit = Eigen::VectorXd::Ones(theta.size());
++  const Eigen::VectorXd zero = Eigen::VectorXd::Zero(theta.size());
++  double step = 1.0;
++  for (int halvings = 0; halvings < 64 &&
++                         !(leapfrog_error(logp_grad, theta, zero, unit, step) >=
++                           std::log(0.8));
++       ++halvings) {
++    step *= 0.5;
++  }
++  return step;
++}
++
+ /**
+  * @brief A wrapper for a log density and gradient function that traps
+  * exceptions.

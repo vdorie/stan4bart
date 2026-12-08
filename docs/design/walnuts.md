@@ -232,6 +232,33 @@ far out in the coefficients. The options:
   rejected, and the next restart reseeded from the same point, so the chain
   stayed frozen through sampling (on a coefficient its data barely inform, 8 to
   10 of 800 chains). Warmups of 100 or fewer iterations never restart.
+- `unit_first_transition`, a fourth option, carried as
+  tools/walnutpie-patches/0003-unit-first-transition.patch and built for far
+  coefficient starts: the first warmup transition runs as Stan's first
+  does, under the unit inverse mass at the largest power-of-two step no greater
+  than 1 that one zero-momentum leapfrog from the start accepts at 0.8 or more.
+  The search draws no random numbers, and Adam neither starts from that step nor
+  sees the transition's acceptance. The mass seeded from the start's gradient is
+  proportional to the start's distance from the mode, so under it, at Adam's
+  initial 0.1, the first transition moved a coefficient started 25 to 30 prior
+  scales out by 0.02% to 1.3% of the way back; Stan's step (1/32 on the probe
+  below) moves it to 0.39 of its distance. For a binary response that
+  transition is the one chance to leave a far start quickly: it is conditioned
+  on the probit latents of the initial fit, and from the second sweep the
+  latents are drawn around the current coefficients and hold them there, so a
+  chain left far out drifts back over hundreds of sweeps (the probit data
+  augmentation's slow direction, which 0.0-13 shares). On the binary far-start
+  probe (n 200, 20 trees, seeds 1 to 20) at `init_r` 30, 15 of 20 fits ended
+  more than 4 standard errors off without the option and 4 with it, against 6
+  under Stan's NUTS in 0.0-13; 0 of 20 at `init_r` 2 and 8 either way. The
+  continuous probe at `init_r` 2, 30, 100 and 224 stays at 0 of 20 and the
+  continuous random-effects probe at 0 of 10; the binary random-effects probe,
+  which fails on every version, went from 10 and 10 of 10 to 7 and 9. The
+  option changes every fit's draws from the first sweep, at every radius; the
+  posterior gate (`compare-posterior.R` against c1198b5) passes on every tier,
+  and the effective sample size per kept sweep of the coefficients and the
+  residual sd at the default `init_r` is unchanged (median ratios 0.95 to 1.03
+  over 20 seeds).
 
 Stan's acceptance statistic is one-sided and its divergence test an energy rise
 over 1000; nuts-rs's WALNUTS has no energy bound in its early phase. Upstream

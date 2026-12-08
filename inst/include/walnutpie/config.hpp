@@ -582,6 +582,14 @@ class WarmupConfig {
   double early_gradient_clip() const { return early_gradient_clip_; }
 
   /**
+   * @brief Return `true` if the first warmup transition runs under the unit
+   * inverse mass matrix at the step size found at the initial position.
+   *
+   * @return `true` for the unit-metric first transition.
+   */
+  bool unit_first_transition() const { return unit_first_transition_; }
+
+  /**
    * @brief Return the target number of macro steps.
    *
    * @return The target number of macro steps.
@@ -658,6 +666,7 @@ class WarmupConfig {
   std::size_t early_window_ = 0;
   std::size_t mass_matrix_switch_freq_ = 0;
   double early_gradient_clip_ = 0.0;
+  bool unit_first_transition_ = false;
   double max_macro_steps_target_ = 15.0;
   double step_accept_rate_target_ = 0.8;
   double step_learning_rate_ = 0.05;
@@ -805,6 +814,31 @@ class WarmupConfigBuilder {
   WarmupConfigBuilder& early_gradient_clip(double v) {
     detail::validate_finite_nonnegative(v, "early_gradient_clip");
     cfg_.early_gradient_clip_ = v;
+    return *this;
+  }
+
+  /**
+   * @brief Set whether the first warmup transition runs under the unit inverse
+   * mass matrix at the step size found at the initial position.
+   *
+   * The step size is Stan's initial one: starting from 1, it is halved until a
+   * single leapfrog step from the initial position at zero momentum has
+   * Metropolis acceptance at least 0.8. That is the largest such power of two,
+   * which on a quadratic log density places the step near the leapfrog's
+   * stability limit, so that from a start far from the mode the first
+   * transition moves a large fraction of the way there. The mass matrix seeded
+   * from the gradient at such a start is proportional to its distance from the
+   * mode, and a first transition under it barely moves. The step size search
+   * draws no random numbers. Step size adaptation does not see this
+   * transition's acceptance, and every later transition runs under the
+   * estimated mass matrix and the adapted step size.
+   *
+   * @param[in] v `true` for the unit-metric first transition; `false`, the
+   * default, for none.
+   * @return This builder for chaining.
+   */
+  WarmupConfigBuilder& unit_first_transition(bool v) {
+    cfg_.unit_first_transition_ = v;
     return *this;
   }
 
@@ -961,6 +995,7 @@ inline std::ostream& operator<<(std::ostream& out, const WarmupConfig& cfg) {
       << "  mass_matrix_switch_freq  = " << cfg.mass_matrix_switch_freq()
       << "\n"
       << "  early_gradient_clip      = " << cfg.early_gradient_clip() << "\n"
+      << "  unit_first_transition    = " << cfg.unit_first_transition() << "\n"
       << "  max_macro_steps_target   = " << cfg.max_macro_steps_target() << "\n"
       << "  step_accept_rate_target  = " << cfg.step_accept_rate_target()
       << "\n"

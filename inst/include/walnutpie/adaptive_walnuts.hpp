@@ -316,14 +316,19 @@ class AdaptiveWalnuts {
    * tuning parameters and provides a proper Markov chain.
    */
   void operator()() {
-    Eigen::VectorXd inv_mass = mass_estimator_.inv_mass_estimate();
-    Eigen::VectorXd chol_mass = inv_mass.array().inverse().sqrt().matrix();
+    Eigen::VectorXd inv_mass;
     std::size_t depth;
-    theta_ = iteration_ < warmup_cfg_.get().early_window()
-                 ? transition<detail::EnergyBound::OneSided>(inv_mass,
-                                                             chol_mass, depth)
-                 : transition<detail::EnergyBound::TwoSided>(inv_mass,
-                                                             chol_mass, depth);
+    if (iteration_ == 0 && warmup_cfg_.get().unit_first_transition()) {
+      inv_mass = Eigen::VectorXd::Ones(theta_.size());
+      detail::NoOpStepSizeAdapter no_adaptation;
+      theta_ = transition(inv_mass, inv_mass,
+                          detail::unit_metric_step(logp_grad_, theta_),
+                          no_adaptation, depth);
+    } else {
+      inv_mass = mass_estimator_.inv_mass_estimate();
+      Eigen::VectorXd chol_mass = inv_mass.array().inverse().sqrt().matrix();
+      theta_ = transition(inv_mass, chol_mass, adam_.step_size(), adam_, depth);
+    }
     if (mass_restart_due() &&
         mass_estimator_.restart(theta_, grad_, iteration_)) {
       adam_.restart();
@@ -426,27 +431,57 @@ class AdaptiveWalnuts {
 
  private:
   /**
+   * @brief Return the next warmup state, its macro steps held to the
+   * one-sided bound in the early window and to the two-sided bound after it,
+   * and set the depth of its trajectory.
+   *
+   * @tparam A The type of the step size adaptation handler.
+   * @param[in] inv_mass The diagonal of the diagonal inverse mass matrix.
+   * @param[in] chol_mass The diagonal of the diagonal Cholesky factor of the
+   * mass matrix.
+   * @param[in] step The macro step size.
+   * @param[in,out] adapt_handler The step size adaptation handler, which
+   * observes the acceptance of each macro step.
+   * @param[out] depth The number of doublings in the final trajectory.
+   * @return The next state.
+   */
+  template <detail::StepSizeAdapter A>
+  Eigen::VectorXd transition(const Eigen::VectorXd& inv_mass,
+                             const Eigen::VectorXd& chol_mass, double step,
+                             A& adapt_handler, std::size_t& depth) {
+    if (iteration_ < warmup_cfg_.get().early_window()) {
+      return transition<detail::EnergyBound::OneSided>(
+          inv_mass, chol_mass, step, adapt_handler, depth);
+    }
+    return transition<detail::EnergyBound::TwoSided>(
+        inv_mass, chol_mass, step, adapt_handler, depth);
+  }
+
+  /**
    * @brief Return the next warmup state, its macro steps held to the bound
    * `B`, and set the depth of its trajectory.
    *
    * @tparam B The bound on the energy error of each macro step.
+   * @tparam A The type of the step size adaptation handler.
    * @param[in] inv_mass The diagonal of the diagonal inverse mass matrix.
    * @param[in] chol_mass The diagonal of the diagonal Cholesky factor of the
    * mass matrix.
+   * @param[in] step The macro step size.
+   * @param[in,out] adapt_handler The step size adaptation handler.
    * @param[out] depth The number of doublings in the final trajectory.
    * @return The next state.
    */
-  template <detail::EnergyBound B>
+  template <detail::EnergyBound B, detail::StepSizeAdapter A>
   Eigen::VectorXd transition(const Eigen::VectorXd& inv_mass,
-                             const Eigen::VectorXd& chol_mass,
-                             std::size_t& depth) {
+                             const Eigen::VectorXd& chol_mass, double step,
+                             A& adapt_handler, std::size_t& depth) {
     return detail::transition_w<B>(
-        rand_, logp_grad_, inv_mass, chol_mass, adam_.step_size(),
+        rand_, logp_grad_, inv_mass, chol_mass, step,
         sampling_cfg_.get().max_trajectory_doublings(),
         sampling_cfg_.get().max_step_halvings(),
         min_micro_estimator_.min_micro_steps(),
         sampling_cfg_.get().max_hamiltonian_error(), std::move(theta_), depth,
-        grad_, logp_, adam_);
+        grad_, logp_, adapt_handler);
   }
 
   /**

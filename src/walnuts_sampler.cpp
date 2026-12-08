@@ -342,6 +342,19 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
   // step size estimates restart at 50, 100, 200, ...
   // below half of warmup, so they are frozen from the final window alone, as
   // Stan's windows are.
+  //
+  // The first warmup transition runs as Stan's first does: under the unit
+  // inverse mass, at the largest power-of-two step no greater than 1 that one
+  // zero-momentum leapfrog from the start accepts at 0.8 or more. It is the
+  // one transition whose target does not follow the start: the probit latents
+  // and the BART offset it sees come from the initial fit, so a far start
+  // that it leaves in place is then held there by latents drawn around it,
+  // and drifts back over hundreds of sweeps. The gradient-seeded mass is
+  // proportional to the start's distance, and under it, at the 0.1 step,
+  // the first transition moved a coefficient started 30 prior scales out by
+  // under 2% of the way back; Stan's step moves it about 60%. Binary fits
+  // from init_r 30 (n 200) ended more than 4 standard errors off in 15 of 20
+  // fits without it and 4 with it, against 6 under Stan's NUTS in 0.0-13.
   const std::size_t warmup_iter = num_warmup > 0 ? static_cast<std::size_t>(num_warmup) : 1;
   impl_->warmup_cfg = walnutpie::WarmupConfigBuilder()
                           .min_max_iter(warmup_iter, warmup_iter)
@@ -349,6 +362,7 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
                           .early_window(3 * warmup_iter / 10)
                           .early_gradient_clip(1e6)
                           .mass_matrix_switch_freq(50)
+                          .unit_first_transition(true)
                           .build();
   impl_->sampling_cfg = walnutpie::SamplingConfigBuilder().build();
 
@@ -394,8 +408,10 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
   // toward this seed until the first restart, which reseeds it at the estimate
   // reached by then, lowered where the gradient there is steeper.
   //
-  // The initial STEP stays at the conservative 0.1 constant; upstream's step
-  // probe (adapt_step_build) is deliberately NOT run. Probing against the
+  // Adam's initial STEP stays at the conservative 0.1 constant; upstream's step
+  // probe (adapt_step_build) is deliberately NOT run. (The first transition's
+  // unit-metric step, above, is its own: Adam neither starts from it nor sees
+  // that transition's acceptance.) Probing against the
   // seeded mass at the construction-time target - conditioned on the initial
   // BART offset / probit latents, both far from where the Gibbs sweeps settle -
   // returns steps 2-4x Adam's equilibrium, an oversized start measured to lock
