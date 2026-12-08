@@ -303,7 +303,8 @@ struct ParametricModel {
   ///
   /// \param rng the chain's rng, seeded by seedChainRng; advanced by dim()
   ///        draws.
-  /// \param init_radius the half-width of the uniform draw, at least zero.
+  /// \param init_radius the half-width of the uniform draw, at least zero;
+  ///        the scale coordinates reach at most max_scale_init_radius.
   /// \return the position, of length dim().
   Eigen::VectorXd initialPosition(std::mt19937_64& rng, double init_radius) const {
     Eigen::VectorXd position(dim_);

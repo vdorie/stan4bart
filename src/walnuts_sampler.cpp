@@ -310,7 +310,10 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
   // the seeded rng, mirroring Stan's init_r random start (also keeps z_T off
   // the onion's dot_self == 0 singularity), with the standardized group
   // effects then centered over their factor's levels, so every column of b
-  // starts with mean zero at any drawn scale (ParametricModel::initialPosition).
+  // starts with mean zero at any drawn scale, and the scale coordinates (rho,
+  // zeta, tau, aux) reaching at most the default radius, 2, so a large
+  // init_radius does not start a residual sd or group scale where every
+  // gradient is huge (ParametricModel::initialPosition).
   //
   // The mean of a factor's effects trades with the forest's overall level at
   // no change in the likelihood, and moves along that direction only slowly.
@@ -329,12 +332,14 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
   // its 0.8 default matches WarmupConfigBuilder's own, so an unset adapt_delta
   // builds a bit-identical config to the historical fixed-target path.
   //
-  // A start whose residual scale is far below its posterior (init_r draws the
-  // log scale uniformly) faces a gradient too steep for the two-sided energy
-  // bound, and its squared gradient swamps the mass estimate. The first 30%
-  // of warmup, nutpie's early phase, takes the one-sided bound, and there the
-  // mass estimate sees gradients clipped at 1e6, as nutpie's early phase
-  // clips them; the mass and step size estimates restart at 50, 100, 200, ...
+  // A start far from the posterior, such as coefficients init_r puts thousands
+  // of standard errors out, faces a gradient too steep for the two-sided
+  // energy bound, and its squared gradient swamps the mass estimate. The
+  // first 30% of warmup, nutpie's early phase, takes the one-sided bound, and
+  // there the mass estimate sees gradients clipped at 1e6, as nutpie's early
+  // phase clips them. The clip was built for a residual scale started far
+  // below its posterior, which the start no longer reaches. The mass and
+  // step size estimates restart at 50, 100, 200, ...
   // below half of warmup, so they are frozen from the final window alone, as
   // Stan's windows are.
   const std::size_t warmup_iter = num_warmup > 0 ? static_cast<std::size_t>(num_warmup) : 1;

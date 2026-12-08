@@ -183,16 +183,19 @@ into the functor's held `offset_`/`y_` vectors (the bairrtt
 **Warmup from a far start.** Three warmup options, carried in the vendored headers
 as tools/walnutpie-patches/0002-warmup-far-start.patch and set in the
 `WalnutsSampler` constructor, let a chain started far from the posterior reach
-it. Started with the residual scale far below its posterior (init_r draws its log
-uniformly), the log density's gradient on that coordinate is about the residual
-sum of squares over the squared scale, around 1e9 at init_r 8. Upstream's warmup
-rejects a macro step when the joint density changes by more than the maximum
-error (0.5) in either direction, so every step down that slope, which gains
-density, is rejected at every halving, the chain never moves, and Adam shrinks the
-step at its capped rate. The mass estimate discounts the past only slowly (an
-observation's final weight grows with its iteration), so the start's squared
-gradient keeps a share large enough to collapse the inverse mass, and the
-collapse is frozen into sampling. The fix:
+it. They were built when init_r drew the log residual scale uniformly over the
+whole radius, so a chain could start with the residual scale far below its
+posterior, where the log density's gradient on that coordinate is about the
+residual sum of squares over the squared scale, around 1e9 at init_r 8.
+Upstream's warmup rejects a macro step when the joint density changes by more
+than the maximum error (0.5) in either direction, so every step down that slope,
+which gains density, is rejected at every halving, the chain never moves, and
+Adam shrinks the step at its capped rate. The mass estimate discounts the past
+only slowly (an observation's final weight grows with its iteration), so the
+start's squared gradient keeps a share large enough to collapse the inverse
+mass, and the collapse is frozen into sampling. The start cap (above) now keeps
+the residual scale within the default radius; the options still serve starts
+far out in the coefficients. The options:
 
 - `early_window`: the first 30% of warmup (nutpie's early phase) holds macro
   steps to a one-sided bound: a step is rejected only if the joint density is not
@@ -200,7 +203,9 @@ collapse is frozen into sampling. The fix:
   acceptance, and reversibility is not checked. The bound is a template
   parameter of `transition_w`, so the frozen `WalnutsSampler` runs upstream's
   two-sided code unchanged; the chain it runs is WALNUTS at fixed tuning, valid
-  whatever values warmup chose.
+  whatever values warmup chose. Held to the two-sided bound in this window, a
+  300-sweep warmup from coefficients started at init_r 100 leaves them
+  thousands of standard errors out.
 - `early_gradient_clip`: in the same window the mass estimate sees each gradient
   component clipped at 1e6, as nuts-rs's early phase clips it; the trajectories
   use the true gradient. Without the clip the start's gradient still collapses
@@ -208,7 +213,12 @@ collapse is frozen into sampling. The fix:
   window ends. After the window the estimate sees the true gradient: on data
   precise enough that the posterior's score exceeds the clip at every draw, a
   clip held through warmup froze the inverse mass at tens of times the
-  posterior variance.
+  posterior variance. No test pins the clip now: it was built for the far
+  residual-scale start the cap removed, and without it far coefficient starts
+  (init_r 8 to 224, warmup 1000, and 100 and 224 at warmup 300) failed 0 of 20
+  fits in every cell and precise data (n 2000, ten coefficients, init_r 2 to
+  100) 0 of 6. It still changes the draws of precise fits at the default, so
+  whether it stays is open.
 - `mass_matrix_switch_freq`: the mass and step size estimators restart at
   iterations 50, 100, 200, ... below half of warmup, so the frozen mass comes
   from the final window, as Stan's doubling windows do. Adam restarts from the
@@ -228,11 +238,12 @@ over 1000; nuts-rs's WALNUTS has no energy bound in its early phase. Upstream
 walnutpie discusses the same failure (issue #113) and clamps the mass estimate
 (PR #111); the patch is named after nuts-rs's options so that an upstream
 landing reduces it to builder calls. Fits with `warmup = 0` and dbarts's draws
-do not move. Not fixed: on the same data a chain climbs the log residual scale
-by only about 0.05 to 0.1 per warmup iteration, so starts from init_r 30 up
-mostly end warmup short of the posterior, as do a rare few from 15; at init_r
-224 chains stop at the freeze with an inverse mass outside (0, inf). Stan
-recovers at 100.
+do not move. The options alone did not reach far enough: a chain climbed the
+log residual scale by only about 0.05 to 0.1 per warmup iteration, so with the
+residual scale started at up to `+-init_r` 16, 20 and 20 of 20 fits on the
+far-start probe failed at init_r 30, 100 and 224, 4 and 18 of them stopping at
+the freeze with an inverse mass outside (0, inf), against 0, 0 and 13 under
+Stan's NUTS in 0.0-13. The start cap fixed those starts: 0 of 20 fail in each.
 
 **The non-finite throw-contract lesson** (parametric_model.hpp:558-564): WALNUTS
 assumes Stan's `log_prob` contract that a non-finite result is signaled by a
