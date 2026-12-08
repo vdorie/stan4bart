@@ -25,6 +25,17 @@
             model arguments (\code{sigma}, \code{resid.prior},
             \code{resid.dist}) are refused. A name in \code{bart_args} that
             nothing recognizes is now an error; before it was silently ignored.
+      \item \code{prior = student_t(df)} now needs \code{df} of at least 1.
+            A smaller \code{df}, including one passed as 0.0-13 took it,
+            \code{stan_args = list(prior = student_t(0.5))}, stops with
+            \dQuote{student_t() needs df of at least 1}. As in 0.0-13 and
+            \pkg{rstanarm}, the coefficients are drawn through an
+            approximation to the t distribution, which below 1 is no longer
+            close to the t and below about 0.32 folds back on itself, so such
+            a fit could leave a chain far from the posterior without a
+            warning. Fits with \code{df} of 1 and above are unchanged, and
+            \code{prior_aux = student_t(df)}, which uses the t density
+            itself, still takes any positive \code{df}.
       \item Warmup draws are no longer stored by default. A per-chain summary
             of the sampler tuning is returned as \code{adaptation} instead;
             use \code{save_warmup = TRUE} to keep the draws.

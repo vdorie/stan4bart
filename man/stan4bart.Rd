@@ -204,7 +204,10 @@ stan4bart(formula,
   \code{normal(0, 2.5, autoscale = TRUE)}. A constructor written in the call
   is read as written, with \code{autoscale = FALSE} unless you set it, as in
   \code{rstanarm}; only the default prior is autoscaled.
-  \code{NULL} is a flat (improper) prior, as in \code{rstanarm}. The
+  \code{NULL} is a flat (improper) prior, as in \code{rstanarm}.
+  \code{student_t} needs \code{df} of at least 1, since its coefficients are
+  drawn through \code{rstanarm}'s approximation to the t distribution, which
+  below 1 is no longer close to the t. The
   shrinkage families (\code{hs}, \code{hs_plus}, \code{lasso},
   \code{laplace}, \code{product_normal}) are not supported by the
   gradient-based sampler and raise an error. The constructor is written in the

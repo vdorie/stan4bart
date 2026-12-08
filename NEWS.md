@@ -304,6 +304,16 @@
   priors are unaffected - they were already restricted to non-shrinkage
   families.
 
+* `prior = student_t(df)` now needs `df` of at least 1. A smaller `df`,
+  including one passed as 0.0-13 took it, `stan_args = list(prior =
+  student_t(0.5))`, stops with "student_t() needs df of at least 1". As in
+  0.0-13 and `rstanarm`, the coefficients are drawn through an approximation
+  to the t distribution, which below 1 is no longer close to the t and below
+  about 0.32 folds back on itself, so such a fit could leave a chain far from
+  the posterior without a warning. Fits with `df` of 1 and above are
+  unchanged, and `prior_aux = student_t(df)`, which uses the t density
+  itself, still takes any positive `df`.
+
 ## Bug fixes
 
 * A coefficient prior many orders of magnitude wider than the posterior, such

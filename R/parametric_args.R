@@ -96,5 +96,19 @@ resolve_parametric_args <- function(exprs, values) {
         warning("intercepts for BART models are redundantly parameterized and not included")
     }
   }
+  refuse_low_df_prior(result$prior)
   result
+}
+
+# A student_t or cauchy coefficient is drawn as a Cornish-Fisher polynomial
+# in a standard normal deviate, which approximates the t quantile only at df
+# of 1 and above: below, the approximation's tails part from the t's, and
+# below df of about 0.3245 the polynomial stops increasing and the prior
+# folds back on itself. Checked on the list a constructor returns, so a
+# list from rstanarm's constructors is held to the same bound. prior_aux
+# takes the exact t density and is not limited.
+refuse_low_df_prior <- function(prior) {
+  if (is.list(prior) && identical(prior$dist, "t") && is.numeric(prior$df) &&
+      any(prior$df < 1, na.rm = TRUE))
+    stop("student_t() needs df of at least 1", call. = FALSE)
 }
