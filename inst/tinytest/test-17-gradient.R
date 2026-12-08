@@ -313,10 +313,11 @@ local({
 # On a Gaussian target with curvature L along an eigendirection, a start there
 # at energy H0 above the mode has, after one leapfrog of step e from rest, log
 # acceptance -H0 (a^3 / 16 - a^2 / 4) with a = e^2 L: positive for a < 4,
-# falling with e beyond. The start below is on the top eigendirection, where
-# the log acceptance at 2h is log 0.65, h the largest power of two with
-# h^2 L <= 4. The search stops at h; one that stopped at acceptance 0.5 would
-# return 2h.
+# falling with e beyond. The starts below are on the top eigendirection, with
+# h the largest power of two such that h^2 L <= 4. Where the acceptance at 2h
+# is 0.65 the search stops at h, and one that stopped at acceptance 0.5 would
+# return 2h; where it is 0.85 the search stops at 2h, and one that required
+# 0.9 would return h.
 C_step <- function(d, par) .Call(stan4bart:::C_stan4bart_unit_metric_step, d, par)
 
 local({
@@ -330,20 +331,30 @@ local({
   expect_true(max(abs(C_grad(d, u)$gradient + A %*% (u - mode))) < 1e-9)
   e <- eigen((A + t(A)) / 2, symmetric = TRUE)
   L <- e$values[1L]
-  step <- 2^-ceiling(log2(sqrt(L) / 2))
-  a <- (2 * step)^2 * L
-  H0 <- -log(0.65) / (a^3 / 16 - a^2 / 4)
-  start <- mode + sqrt(2 * H0 / L) * e$vectors[, 1L]
-  log_acceptance <- function(eps) {
+  h <- 2^-ceiling(log2(sqrt(L) / 2))
+  a <- (2 * h)^2 * L
+  log_acceptance <- function(start, eps) {
     from <- C_grad(d, start)
     rho <- 0.5 * eps * from$gradient
     to <- C_grad(d, start + eps * rho)
     rho <- rho + 0.5 * eps * to$gradient
     to$value - 0.5 * sum(rho^2) - from$value
   }
-  # PRECONDITION: h is stable, 2h is accepted at 0.65 and 4h at below 0.5
-  expect_true(step < 1 && log_acceptance(step) > 0 && log_acceptance(4 * step) < log(0.5))
-  expect_equal(log_acceptance(2 * step), log(0.65), tolerance = 1e-9)
-  expect_identical(C_step(d, start), step,
-                   info = sprintf("searched step %g, expected %g", C_step(d, start), step))
+  for (acceptance in c(0.65, 0.85)) {
+    H0 <- -log(acceptance) / (a^3 / 16 - a^2 / 4)
+    start <- mode + sqrt(2 * H0 / L) * e$vectors[, 1L]
+    expected <- if (acceptance < 0.8) h else 2 * h
+    # PRECONDITION: h is stable, 2h is accepted at the given rate and 4h at
+    # below 0.5
+    expect_true(h < 1 && log_acceptance(start, h) > 0 && log_acceptance(start, 4 * h) < log(0.5))
+    expect_equal(log_acceptance(start, 2 * h), log(acceptance), tolerance = 1e-9)
+    expect_identical(C_step(d, start), expected,
+                     info = sprintf("acceptance %g at 2h: searched step %g, expected %g", acceptance,
+                                    C_step(d, start), expected))
+  }
+  # a position of the wrong length or type is refused, by both entries
+  for (entry in list(C_grad, C_step)) {
+    expect_error(entry(d, numeric(k + 1L)), "does not match model dimension")
+    expect_error(entry(d, integer(k)), "double vector")
+  }
 })
