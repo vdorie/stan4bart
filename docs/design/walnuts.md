@@ -63,6 +63,20 @@ and a binary response, the centered start ended warmup displaced no more often
 than the uniform start (one-sided Fisher p at least 0.69 in every cell). Only
 the start moves, so the stationary distribution is unchanged.
 
+The scale coordinates (`rho`, `zeta`, `tau`, `aux`, which trail the vector) keep
+their uniform draw but reach at most 2, the default `init_r`: above it the draw
+is scaled by `2 / init_r`, so a large radius disperses the coefficients, the
+group effects and `z_T` only, and the start at the default is the plain draw.
+Each scale coordinate is a log or logit; at `+-init_r` for a large radius the
+residual sd or a group scale starts so far out that every gradient is huge or
+the density is not finite at the start, the inverse mass collapses and the
+chain never moves. On the far-start probe (n 200, 20 trees, seeds 1 to 20) the
+uniform start failed 16, 20 and 20 of 20 fits at `init_r` 30, 100 and 224 (4
+and 18 with a zero inverse mass at freeze), against 0, 0 and 13 under Stan's
+NUTS in 0.0-13 and 0, 0 and 0 with the cap. With a correlated random intercept
+and slope (n 300, 12 groups, seeds 1 to 10) it failed 8 of 10 at 30 and could
+not start at 100, against 0 and 2 under 0.0-13 and 0 and 0 with the cap.
+
 Transforms (parametric_model.hpp:246-266): `rho = inv_logit(rho_free)`,
 `zeta = exp(zeta_free)`, `tau = exp(tau_free)` (all per-block/per-element), and for
 continuous responses `aux_unscaled = exp(aux_unscaled_free)` then
