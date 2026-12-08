@@ -101,6 +101,13 @@ expect_error(
             bart_args = list(power = 2.5, tree.prior = cgm())),
   "'tree.prior' and 'power' both set the tree prior")
 
+# the two generator options of 0.0-13 are named as removed, not left bare
+expect_error(fitWith(list(n.trees = 3, rngKind = "default")),
+             "bart_args has unrecognized name: 'rngKind'; 'rngKind' and 'rngNormalKind' were removed: every chain runs its own generator",
+             fixed = TRUE)
+expect_error(fitWith(list(n.trees = 3, rngNormalKind = "default")), "'rngNormalKind' were removed", fixed = TRUE)
+expect_error(fitWith(list(n.trees = 3, nosuch = 1)), "^bart_args has unrecognized name: 'nosuch'$")
+
 # model-level constraints reach dbarts, which is what validates them
 expect_true(inherits(fitWith(list(n.trees = 3, monotone = c(X1 = 1))), "stan4bartFit"))
 expect_error(fitWith(list(n.trees = 3, monotone = c(X1 = 1),

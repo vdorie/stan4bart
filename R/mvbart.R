@@ -134,7 +134,7 @@ mvbart <-
   unknown <- setdiff(names(bart_args), c(ctrlFormals, "k"))
   if (length(unknown) > 0L)
     stop("bart_args has unrecognized name", if (length(unknown) > 1L) "s" else "", ": ",
-         paste0("'", unknown, "'", collapse = ", "))
+         paste0("'", unknown, "'", collapse = ", "), rng_removed_hint(unknown))
   ## the cut settings are the data's, so they go to dbarts() and not the control
   cutArgs <- c("n.cuts", "useQuantiles")
   for (nm in intersect(names(bart_args), setdiff(ctrlFormals, c(names(ctrlCall), cutArgs))))

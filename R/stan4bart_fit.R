@@ -39,6 +39,13 @@ resolve_n_cuts <- function(n.cuts, n.cols)
   rep_len(as.integer(n.cuts), n.cols)
 }
 
+# 'rngKind' and 'rngNormalKind' were dbartsControl formals in 0.0-13
+rng_removed_hint <- function(unknown) {
+  if (!any(c("rngKind", "rngNormalKind") %in% unknown)) return("")
+  paste0("; 'rngKind' and 'rngNormalKind' were removed: every chain runs its own generator, ",
+         "and 'seed' (or set.seed() before the fit, when unseeded) makes a run reproducible")
+}
+
 # an entry of bart_args or stan_args without a name gives no argument, and would be dropped
 # by the name checks that follow, as though it had been honored
 check_bart_args_named <- function(bart_args, arg = "bart_args") {
@@ -606,7 +613,8 @@ stan4bart_fit <-
   if (length(unknown_bart_args) > 0L)
     stop("bart_args has unrecognized name",
          if (length(unknown_bart_args) > 1L) "s" else "", ": ",
-         paste0("'", unknown_bart_args, "'", collapse = ", "), call. = FALSE)
+         paste0("'", unknown_bart_args, "'", collapse = ", "),
+         rng_removed_hint(unknown_bart_args), call. = FALSE)
 
   control_call <- quote(dbarts::dbartsControl(n.chains = 1L, n.samples = 1L, n.burn = 0L,
                                               n.thin = skip.bart, n.threads = 1L,
