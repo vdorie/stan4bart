@@ -740,9 +740,10 @@ mk <- function(written, env = parent.frame())
                      n.burn = 3L, n.chains = 1L, n.trees = 6L, seed = 7L,
                      bart_args = .(written))), env)
 literal <- mk(quote(list(leaf.prior = normal(k = 2))))$train
-k <- 2; q <- 2
+k <- 2; q <- 3
 expect_identical(mk(quote(list(leaf.prior = normal(k = k))))$train, literal)
-expect_identical(mk(quote(list(leaf.prior = normal(k = q))))$train, literal)
+expect_identical(mk(quote(list(leaf.prior = normal(k = q))))$train,
+                 mk(quote(list(leaf.prior = normal(k = 3))))$train)
 rm(k, q)
 local <- function() { k <- 2; mk(quote(list(leaf.prior = normal(k = k))))$train }
 expect_identical(local(), literal)

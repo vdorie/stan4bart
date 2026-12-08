@@ -186,14 +186,12 @@
   }
   \subsection{BUG FIXES}{
     \itemize{
-      \item \code{stan4bart} and \code{mvbart} read a prior written in
-            \code{bart_args}, such as \code{leaf.prior = normal(k = k)}, with
-            every name in it looked up where the call wrote it.
-            \code{stan4bart} used to take its own variables for a user's (a
-            local \code{chains}, \code{iter} or \code{seed} in
-            \code{normal(k = ...)} took its own value) and quit R on
-            \code{normal(k = q)}, which found \code{base::q}; both are fixed.
-            A prior passed on through \code{...} also works.
+      \item A variable inside \code{k = chi(...)} in \code{bart_args} was
+            looked up inside \code{stan4bart} and could fail or take
+            \code{stan4bart}'s own value; every name in a \code{bart_args}
+            prior is now looked up where the call wrote it, in
+            \code{stan4bart} and \code{mvbart}. A prior passed on through
+            \code{...} also works.
     }
   }
 }

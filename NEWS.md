@@ -525,12 +525,10 @@
   call again, which stopped on such a formula after running a BART fit of its
   own.
 
-* `stan4bart()` and `mvbart()` read a prior written in `bart_args`, such as
-  `leaf.prior = normal(k = k)`, with every name in it looked up where the call
-  wrote it. `stan4bart()` used to take its own variables for a user's (a local
-  `chains`, `iter` or `seed` in `normal(k = ...)` took `stan4bart()`'s own
-  value) and quit R on `normal(k = q)`, which found `base::q`; both are fixed.
-  A prior passed on through `...` also works.
+* A variable inside `k = chi(...)` in `bart_args` was looked up inside
+  `stan4bart()` and could fail or take `stan4bart()`'s own value; every name in
+  a `bart_args` prior is now looked up where the call wrote it, in `stan4bart()`
+  and `mvbart()`. A prior passed on through `...` also works.
 
 * Fixed `bart_args` silently dropping any name that did not match a
   `dbarts::dbartsControl`/`dbarts::dbartsSpec` formal, rather than erroring:
