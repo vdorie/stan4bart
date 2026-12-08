@@ -261,7 +261,10 @@
   outcome's `sigest` with probability 0.9, as `bart()` calibrates its sigma
   prior, and each correlation uniform. As in `bart()`, a row missing a
   predictor is kept, `seed = NULL` runs from R's generator, and
-  `bart_args = list(keepTrees = TRUE)` keeps the trees for `predict()`.
+  `bart_args = list(keepTrees = TRUE)` keeps the trees for `predict()`, and
+  `bart_args` takes the forest settings `stan4bart()` takes (`power`, `base`,
+  `split.probs`, `leaf.prior` or `k`, `monotone`, `interactions`, `blocks`),
+  applied to every outcome's forest.
   Results are `mvbartFit` objects with `extract`, `fitted`, `residuals`,
   `predict`, `print` and `summary` methods; `summary` prints the R-hats of
   each outcome's error sd and in-sample fit. See `?mvbart`.
@@ -368,16 +371,22 @@
   semantics under `sample_new_levels` - are unchanged by this change.
 
 * `stan4bart()` now refuses, by name, a `bart_args` entry that it sets itself
-  or that could not apply, where each used to be dropped without a word: the
-  counts and thinning (`n.samples`, `n.burn`, `n.chains`, `n.thin`), the
-  thread and the sampler's state (`n.threads`, `updateState`), its printing
-  (`verbose`, `printEvery`, `printCutoffs`), the control, data and
-  environment it builds (`control`, `data`, `parentEnv`), and the fit, cutoff
-  and sparse-layout settings of paths it never takes (`keepTrainingFits`,
-  `keepFits`, `categoricalExhaustiveCap`, `testFitParallelCutoff`,
-  `predictParallelCutoff`, `sparseDensityThreshold`). The message says where
-  the setting is made. A call whose setting never applied now stops,
-  including one that wrote `n.threads = 1` or `updateState = FALSE`.
+  or that could not apply: the counts and thinning (`n.samples`, `n.burn`,
+  `n.chains`, `n.thin`), the seed (`seed`, `rngSeed`), the thread and the
+  sampler's state (`n.threads`, `updateState`), its printing (`verbose`,
+  `printEvery`, `printCutoffs`), the control, data and environment it builds
+  (`control`, `data`, `parentEnv`), and the fit, cutoff and sparse-layout
+  settings of paths it never takes (`keepTrainingFits`, `keepFits`,
+  `categoricalExhaustiveCap`, `testFitParallelCutoff`, `predictParallelCutoff`,
+  `sparseDensityThreshold`). The message says where the setting is made.
+  Each was dropped without a word, except `keepTrainingFits`, which was passed
+  on, and `rngSeed`, which was taken into the one BART control that every
+  chain's sampler is built from, so that every chain's BART part ran one
+  random stream. A call whose setting never applied now stops, including one
+  that wrote `n.threads = 1` or `updateState = FALSE`; the seed is
+  `stan4bart()`'s own `seed` argument, which seeds both components, and
+  `store = "trees"` or `keep_fits = FALSE` replace `keepTrainingFits = FALSE`.
+  `k` given with `leaf.prior` is refused in the words `dbarts` uses.
 
 * The shrinkage coefficient prior families (`hs`, `hs_plus`, `lasso`,
   `laplace`, `product_normal`) are no longer supported for
@@ -473,11 +482,6 @@
   column the fit drops as collinear with another, in `test`, `treatment` and
   `predict()` new data; the dropped column is now the right one.
 
-* `bart_args = list(rngSeed = )` gave every chain the same BART seed, so the
-  chains' BART parts drew one stream and were not independent. Each chain now
-  takes its own seed, derived from the value and the chain's number, as in
-  dbarts.
-
 * A fit given `seed` now leaves R's generator as it found it, as the help
   said; it used to leave it advanced past the seeds the fit drew.
 
@@ -524,9 +528,9 @@
   `dbarts::dbartsControl`/`dbarts::dbartsSpec` formal, rather than erroring:
   most consequentially, `dbarts::dbartsControl`'s `rngSeed` argument was
   renamed to `seed`, so `bart_args = list(rngSeed = ...)` reached no formal
-  and the seed was silently ignored. `rngSeed` is now mapped to `seed` (with
-  a once-per-session warning naming the rename); any other unmatched name
-  now errors, naming the offending argument, instead of being dropped.
+  and the seed was silently ignored. Any unmatched name now errors, naming the
+  offending argument, instead of being dropped; the seed is refused, as noted
+  above, as `stan4bart()`'s own `seed` argument.
 
 * Fixed `bart_args = list(n.cuts = ...)` corrupting the `dbartsControl`
   object when given a non-integer numeric: it was written into the `n.cuts`

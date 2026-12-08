@@ -84,6 +84,16 @@ refuse_bart_args <- function(bart_args, who, own = character())
   invisible(NULL)
 }
 
+# dbarts's own refusal of a leaf prior object given with the k shorthand, worded as
+# dbarts words it so that stan4bart() and mvbart() refuse it alike
+refuse_k_with_leaf_prior <- function(bart_args)
+{
+  if (!is.null(bart_args[["k"]]) && !is.null(bart_args[["leaf.prior"]]))
+    stop("'leaf.prior' cannot be combined with 'k': supply the prior either as an object ",
+         "or through its shorthand arguments, not both", call. = FALSE)
+  invisible(NULL)
+}
+
 # A fit's chains, every one in one dbarts sampler that runs them on its own
 # threads: the parametric step and the hand-off run on the chain's thread,
 # inside the sampler's run (init.cpp). Returns one list per chain.
@@ -637,22 +647,6 @@ stan4bart_fit <-
   if (!is.list(bart_args)) bart_args <- as.list(bart_args)
   check_bart_args_named(bart_args)
 
-  # dbarts::dbartsControl's 'rngSeed' argument was renamed to 'seed'; the old
-  # name matches no current dbartsControl/dbartsSpec formal, so without this
-  # it would fall through to the unknown-name check below and be refused
-  # outright. Map it instead, once per session, so existing bart_args =
-  # list(rngSeed = ...) callers keep working under the new name.
-  if ("rngSeed" %in% names(bart_args)) {
-    if ("seed" %in% names(bart_args))
-      stop("bart_args cannot set both 'rngSeed' and 'seed'; use 'seed'", call. = FALSE)
-    if (!isTRUE(.message_env$bart_args_rngSeed)) {
-      .message_env$bart_args_rngSeed <- TRUE
-      warning("bart_args: 'rngSeed' is now 'seed' in dbarts::dbartsControl; ",
-              "the value was used under the new name (once per session)", call. = FALSE)
-    }
-    names(bart_args)[names(bart_args) == "rngSeed"] <- "seed"
-  }
-
   # dbarts spells the leaf prior 'leaf.prior'; dbartsSpec does not take the
   # old name, so it is refused here naming the new one rather than reported as
   # unrecognized
@@ -663,6 +657,10 @@ stan4bart_fit <-
   # name, pointing to where it is set, rather than dropped in silence: the
   # control below fixes the counts, the thinning and the thread, and the C++
   # resets the sampler's printing to quiet after creation
+  # the two fit switches name stan4bart's own memory settings, which a user
+  # writing either one wants
+  keep_fits_reason <- paste0("stan4bart keeps each draw's fits; use store = \"trees\" ",
+                             "to drop them from the fit, or keep_fits = FALSE to store no draws")
   refuse_bart_args(bart_args, "stan4bart",
     own = c(n.samples = "use stan4bart's own 'iter' and 'warmup' arguments",
             n.burn = "use stan4bart's own 'warmup' argument",
@@ -671,6 +669,10 @@ stan4bart_fit <-
             verbose = "use stan4bart's own 'verbose' argument",
             printEvery = "stan4bart prints its own progress; see its 'verbose' argument",
             printCutoffs = "stan4bart prints its own progress; see its 'verbose' argument",
+            seed = "use stan4bart's own 'seed' argument",
+            rngSeed = "use stan4bart's own 'seed' argument",
+            keepTrainingFits = keep_fits_reason,
+            keepFits = keep_fits_reason,
             n.threads = "stan4bart runs each chain's BART sampler on one thread; 'cores' sets how many chains run at once",
             control = "stan4bart builds the BART control itself; give its settings as bart_args entries",
             data = "stan4bart builds the BART data from the formula and 'data'",
@@ -768,8 +770,7 @@ stan4bart_fit <-
   # priors themselves were reachable; power, base and split.probs are
   # dbartsSpec formals and were forwarded above
   if (!is.null(bart_args[["k"]])) {
-    if (!is.null(bart_args[["leaf.prior"]]))
-      stop("bart_args cannot set both 'k' and 'leaf.prior'", call. = FALSE)
+    refuse_k_with_leaf_prior(bart_args)
     end_node_prior <- quote(normal(k = k))
     end_node_prior[[2L]] <- bart_args[["k"]]
     spec_call[["leaf.prior"]] <- end_node_prior

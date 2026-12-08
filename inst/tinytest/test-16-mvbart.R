@@ -635,3 +635,92 @@ expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ],
                     n.samples = 2L, n.burn = 1L, n.chains = 1L, n.trees = 7L,
                     seed = 5L, bart_args = list(n.trees = 99L)),
              "'n.trees'")
+
+# ---------------------------------------------------------------------------
+# bart_args carries the forest settings to every outcome's forest
+# ---------------------------------------------------------------------------
+# Pinned by draws: at a fixed seed mvbart() gives draws identical to a plain loop of
+# one dbarts() sampler per outcome run at the same setting, so an outcome that
+# missed the setting would move its own fit and, through the offsets, the others'.
+# The loop is the one the study harness runs (benchmarks/R/mvbart-prior-study.R),
+# one chain and no test rows.
+refLoop <- function(setting, seed, n.samples, n.burn, n.trees)
+{
+  Y <- as.matrix(df[tr, c("y1", "y2")]); X <- df[tr, c("x1", "x2", "x3")]
+  n <- nrow(Y); q <- ncol(Y)
+  prior <- stan4bart:::mvbart_covariance_prior(NULL, NULL, Y, X, colnames(Y))
+  control <- dbarts::dbartsControl(n.chains = 1L, n.threads = 1L, n.burn = 0L, n.samples = 1L,
+                                   updateState = FALSE, verbose = FALSE)
+  set.seed(seed)
+  chainSeed <- sample.int(.Machine$integer.max - q - 2L, 1L)
+  set.seed(chainSeed)
+  samplers <- vector("list", q)
+  for (k in seq_len(q)) {
+    seedk <- as.integer((chainSeed %% (.Machine$integer.max - q - 1L)) + k)
+    dfk <- data.frame(.y = Y[, k], X)
+    call <- bquote(dbarts::dbarts(.y ~ ., data = dfk,
+      family = gaussian(sigma = fixed(.(var(Y[, k])))), control = control, seed = .(seedk),
+      forests = list(dbarts::dbartsForests$forest(n.trees = .(n.trees)))))
+    for (nm in names(setting)) call[[nm]] <- setting[[nm]]
+    samplers[[k]] <- eval(call)
+  }
+  E <- matrix(0.0, n, q)
+  for (k in seq_len(q)) {
+    samplers[[k]]$setSigma(sd(Y[, k]))
+    E[, k] <- Y[, k] - samplers[[k]]$run(0L, 1L)$train[, 1L]
+  }
+  covariance <- stan4bart:::mvbart_draw_covariance(E, 2 / prior$A^2, prior)
+  Sigma <- array(0.0, c(q, q, n.samples)); train <- array(0.0, c(n, q, n.samples))
+  for (it in seq_len(n.burn + n.samples)) {
+    S <- covariance$Sigma
+    for (k in seq_len(q)) {
+      oth <- seq_len(q)[-k]
+      beta <- solve(S[oth, oth, drop = FALSE], S[k, oth])
+      m <- as.numeric(E[, oth, drop = FALSE] %*% beta)
+      v <- max(S[k, k] - sum(S[k, oth] * beta), 1e-8)
+      samplers[[k]]$setOffset(m)
+      samplers[[k]]$setSigma(sqrt(v))
+      fk <- samplers[[k]]$run(0L, 1L)$train[, 1L] - m
+      E[, k] <- Y[, k] - fk
+      if (it > n.burn) train[, k, it - n.burn] <- fk
+    }
+    covariance <- stan4bart:::mvbart_draw_covariance(E, covariance$a, prior)
+    if (it > n.burn) Sigma[, , it - n.burn] <- covariance$Sigma
+  }
+  list(Sigma = Sigma, train = train)
+}
+fitSetting <- function(bart_args)
+  eval(bquote(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 12L, n.burn = 6L,
+                     n.chains = 1L, n.trees = 8L, seed = 31L, bart_args = .(bart_args))))
+default <- fitSetting(quote(list()))
+settings <- list(
+  power = list(written = quote(list(power = 3)), loop = list(power = 3)),
+  base = list(written = quote(list(base = 0.5)), loop = list(base = 0.5)),
+  split.probs = list(written = quote(list(split.probs = c(x1 = 4, x2 = 1, x3 = 1))),
+                     loop = list(split.probs = c(x1 = 4, x2 = 1, x3 = 1))),
+  leaf.prior = list(written = quote(list(leaf.prior = normal(k = 4))),
+                    loop = list(leaf.prior = quote(normal(k = 4)))),
+  k = list(written = quote(list(k = 4)), loop = list(leaf.prior = quote(normal(k = 4)))),
+  monotone = list(written = quote(list(monotone = c(x1 = 1))), loop = list(monotone = c(x1 = 1))),
+  interactions = list(written = quote(list(interactions = interactions(max.order = 1L))),
+                      loop = list(interactions = quote(interactions(max.order = 1L)))),
+  blocks = list(written = quote(list(blocks = blocks(groups = list(c("x1", "x2"), "x3")))),
+                loop = list(blocks = quote(blocks(groups = list(c("x1", "x2"), "x3"))))))
+for (nm in names(settings)) {
+  fitted <- fitSetting(settings[[nm]]$written)
+  ref <- refLoop(settings[[nm]]$loop, 31L, 12L, 6L, 8L)
+  expect_identical(unname(fitted$Sigma[, , , 1L]), ref$Sigma, info = nm)
+  expect_identical(unname(fitted$train[, , , 1L]), ref$train, info = nm)
+  expect_false(identical(fitted$train, default$train), info = nm)
+}
+# and the loop at no setting is the default fit, so the comparison above has no other difference
+ref0 <- refLoop(list(), 31L, 12L, 6L, 8L)
+expect_identical(unname(default$train[, , , 1L]), ref0$train)
+
+# k and a leaf prior object are two spellings of one prior, refused as dbarts refuses them
+expect_error(fitSetting(quote(list(k = 3, leaf.prior = normal(k = 3)))),
+             "'leaf.prior' cannot be combined with 'k'", fixed = TRUE)
+
+# the settings mvbart sets itself, or that its call shape cannot use, stay refused
+for (nm in c("family", "forests", "sigest", "variance", "tree.prior", "weights.type", "survival"))
+  expect_error(fitSetting(bquote(setNames(list(1), .(nm)))), paste0("'", nm, "'"), info = nm)

@@ -21,18 +21,25 @@
             is dropped with a warning.
       \item \code{bart_args} follows \pkg{dbarts} 1.0-0: \code{node.prior} is
             now \code{leaf.prior} (an error naming the new spelling),
-            \code{rngSeed} is now \code{seed} (a warning), and the residual
-            model arguments (\code{sigma}, \code{resid.prior},
-            \code{resid.dist}) are refused. A name in \code{bart_args} that
+            and the residual model arguments (\code{sigma},
+            \code{resid.prior}, \code{resid.dist}) are refused. A name in \code{bart_args} that
             nothing recognizes is now an error; before it was silently ignored.
             So is one \code{stan4bart} sets itself or that could not apply
             (\code{n.samples}, \code{n.burn}, \code{n.chains},
-            \code{n.thin}, \code{n.threads}, \code{updateState},
+            \code{n.thin}, \code{seed}, \code{rngSeed},
+            \code{n.threads}, \code{updateState},
             \code{verbose}, \code{printEvery}, \code{printCutoffs},
             \code{control}, \code{data}, \code{parentEnv},
             \code{keepTrainingFits}, \code{keepFits} and the cutoff and
             sparse-layout settings), with the message naming where to set it;
-            such an entry used to be dropped without a word.
+            such an entry was dropped without a word, except
+            \code{keepTrainingFits}, which was passed on, and \code{rngSeed},
+            which was taken into the one BART control every chain's sampler is
+            built from, so that every chain's BART part ran one random stream.
+            The seed is \code{stan4bart}'s own \code{seed} argument, which seeds
+            both components; \code{store = "trees"} or \code{keep_fits = FALSE}
+            replace \code{keepTrainingFits = FALSE}. \code{k} given with
+            \code{leaf.prior} is refused in the words \pkg{dbarts} uses.
       \item \code{prior = student_t(df)} now needs \code{df} of at least 1.
             A smaller \code{df}, including one passed through \code{stan_args} as in 0.0-13
             (\code{stan_args = list(prior = student_t(0.5))}), stops with
@@ -79,7 +86,11 @@
       \item \code{mvbart} fits BART to correlated continuous outcomes with
             a shared predictor set, each outcome with its own forest (the
             suBART of Esser et al.), with \code{extract}, \code{fitted},
-            \code{residuals} and \code{predict} methods.
+            \code{residuals} and \code{predict} methods. Its \code{bart_args}
+            takes the forest settings \code{stan4bart} takes (\code{power},
+            \code{base}, \code{split.probs}, \code{leaf.prior} or \code{k},
+            \code{monotone}, \code{interactions}, \code{blocks}), applied to
+            every outcome's forest.
       \item \code{store = "trees"} keeps the trees rather than the full matrix
             of BART fits, which shrinks large fit objects considerably;
             \code{extract}, \code{fitted} and \code{predict} work either way.
@@ -169,8 +180,6 @@
             from the test sample as training drops it (a \code{treatment} fit
             still stops). Under \code{na.omit} it is cut by the dropped rows,
             where it used to be recycled onto the wrong rows.
-      \item \code{bart_args = list(rngSeed = )} gave every chain the same BART
-            stream; each chain now draws its own.
       \item A fit given \code{seed} leaves R's generator as it found it.
     }
   }

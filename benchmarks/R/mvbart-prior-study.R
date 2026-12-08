@@ -149,7 +149,7 @@ covariance_arm <- function(arm, Y, prior) {
 ## na.action, bart_args or diagnostics. Returns Sigma (q x q x n.samples x n.chains), test fits
 ## and, under keep.train, training fits, shaped as mvbart's.
 run_mvbart_loop <- function(Y, X, Xtest, arm, seed, n.samples = 1000L, n.burn = 1000L,
-                            n.chains = 4L, n.trees = 75L, keep.train = FALSE)
+                            n.chains = 4L, n.trees = 75L, keep.train = FALSE, forest = list())
 {
   n <- nrow(Y); q <- ncol(Y); nTest <- nrow(Xtest)
   prior <- stan4bart:::mvbart_covariance_prior(NULL, NULL, Y, X, colnames(Y))
@@ -172,10 +172,13 @@ run_mvbart_loop <- function(Y, X, Xtest, arm, seed, n.samples = 1000L, n.burn = 
       seedk <- as.integer((chainSeed %% (.Machine$integer.max - q - 1L)) + k)
       dfk <- data.frame(.y = Y[, k], X, check.names = FALSE)
       vk <- var(Y[, k])
-      samplers[[k]] <- eval(bquote(dbarts::dbarts(.y ~ ., data = dfk,
+      dbCall <- bquote(dbarts::dbarts(.y ~ ., data = dfk,
         family = gaussian(sigma = fixed(.(vk))), control = control, seed = .(seedk),
         forests = list(dbarts::dbartsForests$forest(n.trees = .(n.trees))),
-        test = Xtest, offset.test = rep(0.0, nTest))))
+        test = Xtest, offset.test = rep(0.0, nTest)))
+      ## 'forest' is the forest settings mvbart()'s bart_args carries, as dbarts() takes them
+      for (nm in names(forest)) dbCall[[nm]] <- forest[[nm]]
+      samplers[[k]] <- eval(dbCall)
       if (n.burn > 0L) samplers[[k]]$setTestPredictorAndOffset(NULL, NULL)
     }
     E <- matrix(0.0, n, q)
@@ -361,6 +364,22 @@ check_loop <- function(n.samples = 200L, n.burn = 200L, n.chains = 2L) {
                 paste(names(same), ifelse(same, "identical", "DIFFER"), collapse = ", ")))
     ok <- ok && all(same)
   }
+  ## and with forest settings, which mvbart() takes in bart_args and the loop in 'forest'
+  set.seed(1)
+  data <- simulate_cell(CELLS[["friedman-q3-n250"]])
+  train <- data.frame(data$Y, data$X, check.names = FALSE)
+  formula <- as.formula(paste0("cbind(", paste(colnames(data$Y), collapse = ", "), ") ~ ",
+                               paste(names(data$X), collapse = " + ")))
+  fit <- mvbart(formula, data = train, test = data$Xtest, n.samples = n.samples, n.burn = n.burn,
+                n.chains = n.chains, seed = 1L, bart_args = list(power = 3, leaf.prior = normal(k = 3)))
+  loop <- run_mvbart_loop(data$Y, data$X, data$Xtest, "shipped", 1L, n.samples, n.burn, n.chains,
+                          keep.train = TRUE, forest = list(power = 3, leaf.prior = quote(normal(k = 3))))
+  same <- c(Sigma = identical(unname(fit$Sigma), loop$Sigma),
+            train = identical(unname(fit$train), loop$train),
+            test = identical(unname(fit$test), loop$test))
+  cat(sprintf("power = 3, leaf.prior = normal(k = 3): %s\n",
+              paste(names(same), ifelse(same, "identical", "DIFFER"), collapse = ", ")))
+  ok <- ok && all(same)
   cat(if (ok) "loop reproduces mvbart bit for bit\n" else "loop DIFFERS from mvbart\n")
   invisible(ok)
 }

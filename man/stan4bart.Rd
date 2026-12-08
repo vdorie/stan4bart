@@ -464,13 +464,16 @@ stan4bart(formula,
     or that could not apply is an error naming where the setting is made,
     rather than being dropped: \code{n.samples}, \code{n.burn},
     \code{n.chains} and \code{n.thin} are \code{iter}, \code{warmup},
-    \code{chains} and \code{skip}; \code{verbose}, \code{printEvery} and
+    \code{chains} and \code{skip}; \code{seed} and \code{rngSeed} are
+    \code{stan4bart}'s own \code{seed} argument, which seeds both components;
+    \code{verbose}, \code{printEvery} and
     \code{printCutoffs} are \code{verbose}; each chain's BART sampler runs on
     one thread with its state kept by \code{stan4bart}, so \code{n.threads}
     (\code{cores} sets how many chains run at once), \code{updateState},
     \code{testFitParallelCutoff} and \code{predictParallelCutoff} are
     refused; \code{keepTrainingFits} and \code{keepFits} are refused because
-    the fits are always kept; and \code{categoricalExhaustiveCap} and
+    the fits are always kept, \code{store = "trees"} dropping them from the
+    fit and \code{keep_fits = FALSE} storing no draws; and \code{categoricalExhaustiveCap} and
     \code{sparseDensityThreshold} are refused because they belong to a
     grow-from-root scan and sparse designs, which \code{stan4bart} does not
     use. \code{control}, \code{data} and \code{parentEnv} are refused too:

@@ -61,6 +61,10 @@ mvbart <-
            bart_args = list())
 {
   call <- match.call()
+  ## bart_args as written, where it was written, so a prior or forest
+  ## constructor in it resolves as it does in stan4bart()
+  if (!missing(bart_args))
+    bart_args <- evaluate_bart_args(match.call(expand.dots = FALSE)[["bart_args"]], parent.frame())
 
   ## NULL runs from R's generator, so set.seed() before the call reproduces the
   ## fit; NA is not a spelling of no seed here, as it never was in a release
@@ -143,7 +147,16 @@ mvbart <-
             printEvery = "mvbart prints its own progress; see its 'verbose' argument",
             printCutoffs = "mvbart prints its own progress; see its 'verbose' argument",
             n.threads = "mvbart runs each outcome's sampler on one thread"))
-  unknown <- setdiff(names(bart_args), c(ctrlFormals, "k"))
+  ## The forest settings are each outcome's own and go to its dbarts() call, as
+  ## stan4bart() passes them: the tree prior (power, base, split.probs), the leaf
+  ## prior (leaf.prior, or its scale k), monotone, and the forest structure
+  ## (interactions, blocks). The rest of dbartsSpec's names are set here
+  ## (family, forests, sigest, variance, n.trees, seed) or have nothing to act on
+  ## (weights.type, survival), and the retired tree.prior is not carried forward.
+  forestArgs <- c("power", "base", "split.probs", "leaf.prior", "monotone",
+                  "interactions", "blocks")
+  refuse_k_with_leaf_prior(bart_args)
+  unknown <- setdiff(names(bart_args), c(ctrlFormals, "k", forestArgs))
   if (length(unknown) > 0L)
     stop("bart_args has unrecognized name", if (length(unknown) > 1L) "s" else "", ": ",
          paste0("'", unknown, "'", collapse = ", "), rng_removed_hint(unknown), call. = FALSE)
@@ -187,6 +200,8 @@ mvbart <-
         dbCall$test <- quote(Xtest)
         dbCall$offset.test <- quote(rep(0.0, nTest))
       }
+      for (nm in intersect(names(bart_args), forestArgs))
+        dbCall[[nm]] <- bart_args[[nm]]
       if (!is.null(bart_args[["k"]]))
         dbCall$leaf.prior <- bquote(normal(.(bart_args[["k"]])))
       samplers[[k]] <- eval(dbCall)

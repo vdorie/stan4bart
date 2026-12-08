@@ -94,7 +94,7 @@ expect_error(
   stan4bart(y ~ bart(X1 + X2 + X3) + X4 + z + (1 | g.1), df,
             cores = 1, verbose = -1L, chains = 1, warmup = 3, iter = 6,
             bart_args = list(k = 3, leaf.prior = normal(k = 2))),
-  "both 'k' and 'leaf.prior'")
+  "'leaf.prior' cannot be combined with 'k'", fixed = TRUE)
 expect_error(
   stan4bart(y ~ bart(X1 + X2 + X3) + X4 + z + (1 | g.1), df,
             cores = 1, verbose = -1L, chains = 1, warmup = 3, iter = 6,
@@ -177,33 +177,11 @@ fit.chi <- stan4bart(y ~ bart(X1 + X2 + X3) + X4 + z + (1 | g.1), df,
 for (w in list(wrapDots, wrapTwice))
   expect_equal(fitForwarded(w)$bart_train, fit.chi$bart_train)
 
-# bart_args$seed reaches dbarts::dbartsControl and pins the BART draws. The
-# same seed twice is not enough on its own - fitWith sets R's seed, so two
-# runs would agree even if 'seed' were dropped before dbarts saw it. Two
-# different seeds disagreeing is what shows the value was actually consumed.
-fit.seed1 <- fitWith(list(n.trees = 3, seed = 909L))
-fit.seed2 <- fitWith(list(n.trees = 3, seed = 909L))
-expect_equal(fit.seed1$bart_train, fit.seed2$bart_train)
-fit.seed3 <- fitWith(list(n.trees = 3, seed = 101L))
-expect_false(isTRUE(all.equal(fit.seed1$bart_train, fit.seed3$bart_train)))
-
-# dbarts::dbartsControl's 'rngSeed' argument was renamed to 'seed'; the old
-# name is mapped to the new one (with a once-per-session warning) rather than
-# silently dropped, so it reaches the sampler exactly as 'seed' does
-rm(list = ls(stan4bart:::.message_env), envir = stan4bart:::.message_env)
-expect_warning(fit.rngSeed <- fitWith(list(n.trees = 3, rngSeed = 909L)),
-               "'rngSeed' is now 'seed'")
-expect_equal(fit.rngSeed$bart_train, fit.seed1$bart_train)
-expect_false(isTRUE(all.equal(fit.rngSeed$bart_train, fit.seed3$bart_train)))
-# the warning fires once per session
-expect_silent(fitWith(list(n.trees = 3, rngSeed = 909L)))
-
-expect_error(fitWith(list(n.trees = 3, seed = 1L, rngSeed = 1L)),
-             "cannot set both 'rngSeed' and 'seed'")
-
 # a name stan4bart sets itself, or whose value could not apply, is refused by
 # name with where it is set, rather than dropped; each text is pinned
 s4bRefusals <- c(
+  seed = "use stan4bart's own 'seed' argument",
+  rngSeed = "use stan4bart's own 'seed' argument",
   n.samples = "use stan4bart's own 'iter' and 'warmup' arguments",
   n.burn = "use stan4bart's own 'warmup' argument",
   n.chains = "use stan4bart's own 'chains' argument",
@@ -216,8 +194,8 @@ s4bRefusals <- c(
   data = "stan4bart builds the BART data from the formula and 'data'",
   parentEnv = "stan4bart resolves the BART formula where it was called",
   updateState = "stan4bart keeps each sampler's state itself",
-  keepTrainingFits = "stan4bart reads each sampler's fits, so they are always kept",
-  keepFits = "stan4bart reads each sampler's fits, so they are always kept",
+  keepTrainingFits = "stan4bart keeps each draw's fits; use store = \"trees\" to drop them from the fit, or keep_fits = FALSE to store no draws",
+  keepFits = "stan4bart keeps each draw's fits; use store = \"trees\" to drop them from the fit, or keep_fits = FALSE to store no draws",
   categoricalExhaustiveCap = "only the grow-from-root scan reads it, and stan4bart never runs one",
   testFitParallelCutoff = "it routes work to spare threads, and stan4bart runs each sampler on one thread",
   predictParallelCutoff = "it routes work to spare threads, and stan4bart runs each sampler on one thread",

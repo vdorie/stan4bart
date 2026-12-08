@@ -331,43 +331,8 @@ stan4bart <-
     bart_offset_init <- binary_start(result, verbose)
   }
    
-  # Some trickery to allow calls like bart_args = list(k = chi(2, Inf))
-  # to work. dbarts's prior vocabulary is not exported - it is a list that
-  # dbarts::parsePriors binds into the environment it evaluates the prior
-  # arguments in - so a bare 'chi' or 'cgm' here would not resolve. Bind each
-  # name to a function that returns the quoted call instead, and let
-  # dbartsSpec's own evaluation resolve it downstream.
-  #
-  # Only names actually CALLED in the expression, though. dbarts binds the
-  # vocabulary to evaluate one prior ARGUMENT at a time; this evaluates the
-  # whole bart_args list in it, so an unconditional binding would also shadow
-  # a caller's own 'fixed' or 'normal' passed as a value. In call position a
-  # prior name has no competing reading.
-  # bart_args as written, where it was written: forwarded through a wrapper's
-  # dots it is walked back to the call that wrote it.
-  bart_args_written <- recover_forwarded_argument(mc[["bart_args"]], caller)
-  defn_env <- new.env(parent = bart_args_written$env)
-  for (prior_name in intersect(names(dbarts::dbartsPriors),
-                               called_names(bart_args_written$expr)))
-    assign(prior_name, function(...) match.call(), envir = defn_env)
-  # TODO: the same local-variable hazard applies to the priors above - a
-  # quoted call captured here is only evaluated later by dbartsSpec, with
-  # parentEnv set to stan4bart_fit's own frame rather than this one, so a
-  # local like chi(2, exp(g)) written inside a user function can miss g or
-  # pick up an unrelated one. interactions/blocks avoid this below by binding
-  # to the real constructor and evaluating immediately, in defn_env, whose
-  # parent is the caller's own frame; out of scope to redo the priors the
-  # same way here.
-  #
-  # interactions/blocks are dbarts's forest vocabulary, not the prior one:
-  # bind the called names straight to dbarts::dbartsForests$interactions/
-  # $blocks (the real constructors, not a quoting stand-in), so the call is
-  # built right here, in the user's own frame, as a value.
-  for (forest_name in intersect(c("interactions", "blocks"),
-                                called_names(bart_args_written$expr)))
-    assign(forest_name, dbarts::dbartsForests[[forest_name]], envir = defn_env)
-
-  bart_args <- eval(bart_args_written$expr, envir = defn_env)
+  # bart_args as written, so calls like bart_args = list(k = chi(2, Inf)) work
+  bart_args <- evaluate_bart_args(mc[["bart_args"]], caller)
 
   # store = "trees" recomputes the BART fits on demand from the kept trees
   # instead of retaining the n x draws x chains bart_train/bart_test blocks, so

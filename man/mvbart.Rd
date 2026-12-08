@@ -90,8 +90,13 @@ mvbart(formula,
   \code{keepTrees = TRUE} keeps every kept draw's trees, which
   \code{predict} and \code{extract(type = "trees")} need. \code{n.cuts} and
   \code{useQuantiles} are passed to each outcome's
-  \code{\link[dbarts]{dbarts}} call, and the leaf-prior scale \code{k} is also
-  honored. Any other name is an error rather than being dropped, as is a
+  \code{\link[dbarts]{dbarts}} call, as are the forest settings, each applied
+  to every outcome's forest: the tree prior (\code{power}, \code{base},
+  \code{split.probs}), the leaf prior (\code{leaf.prior}, or its scale
+  \code{k}, which is refused together with \code{leaf.prior}),
+  \code{monotone}, and the forest structure (\code{interactions},
+  \code{blocks}), written as in \code{\link[dbarts]{dbarts}}. Any other name
+  is an error rather than being dropped, as is a
   name \code{mvbart} sets itself or that could not apply, the message naming
   where the setting is made: \code{n.samples}, \code{n.burn},
   \code{n.chains}, \code{n.trees}, \code{verbose} and the seed are its own
