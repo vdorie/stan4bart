@@ -358,6 +358,10 @@
 
 ## Bug fixes
 
+* `predict()` at new data no longer stops ("'length = 2' in coercion to
+  'logical(1)'") on a fit whose weights were given as a value rather than a
+  name, as `do.call()` writes them.
+
 * A `treatment` fit's counterfactual rows now follow the fit's own rows. A row
   the fit dropped stayed in the counterfactual sample, which then held more
   rows than the fit. It is now omitted under `na.omit` and missing under

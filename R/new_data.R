@@ -16,8 +16,9 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
   delete_weights <- FALSE
   weights_name <- NULL
   mf_call <- quote(stats::model.frame(formula = formula, data = newdata, na.action = "na.pass"))
-  if (!is.null(object$weights)) {
-    weights_name <- deparse(object$call$weights)
+  # weights given as a value, as do.call writes them, name no variable
+  if (is.name(object$call$weights)) {
+    weights_name <- as.character(object$call$weights)
     if (weights_name %in% names(object$frame) && weights_name %not_in% names(newdata)) {
       delete_weights <- TRUE
 

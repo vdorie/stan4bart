@@ -323,6 +323,18 @@ local({
   expect_true(all(is.na(counterfactual[3L, ])))
   expect_true(all(is.finite(counterfactual[-3L, ])))
 
+  # weights given as a value, as do.call writes them, name no column: new rows
+  # draw at weight 1
+  fit_value <- do.call(stan4bart, c(list(y ~ x + bart(u) + (1 | g), d, weights = d$w), args))
+  ev_value <- predict(fit_value, nd, type = "ev")
+  sigma <- as.vector(extract(fit_value, "sigma"))
+  set.seed(9)
+  by_value <- predict(fit_value, nd, type = "ppd")
+  set.seed(9)
+  expect_equal(by_value - ev_value,
+               matrix(rnorm(nrow(nd) * length(sigma), 0, rep(sigma, each = nrow(nd))), nrow(nd)),
+               check.attributes = FALSE)
+
   # test weights are held to the same rule at fit time
   test_negative <- d[1:6, ]
   test_negative$w[2L] <- -1
