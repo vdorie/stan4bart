@@ -174,6 +174,11 @@ items
     over the reference's seeds, so one such run moves neither the test
     statistic nor the reference (weighted_continuous at seed 10004, 115
     run-to-run sds off, passes with the other three runs of its set).
+    Those chains were far starts. With the group effects started
+    centered over their levels, every chain's mean of the intercepts sits
+    within 0.33 of zero at continuous_nc1 7002 and continuous_nc2 7020,
+    where the uniform start leaves one chain at 0.56 and -7.07; the
+    reference predates that, and its medians absorb such chains.
   vendored-headers: when syncing a file from dbarts, copy it and
     rewrite external/ -> ext/ (this package names that directory ext,
     dbarts names it external); that one line is the only permitted
