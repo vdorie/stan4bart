@@ -688,14 +688,15 @@ stan4bart(formula,
   names of the BART columns \code{added}, of the columns \code{dropped} as
   linear combinations of earlier ones, and of the BART factors \code{left.out}
   because they are nested in a grouping factor; \code{share}, for each BART
-  factor beside which a model column is constant within its categories, a
-  character vector naming those columns, each named \code{"shared"} where it
-  took the category share (its coefficient does not depend on how the
-  categories are named) and \code{"withheld"} where the share was not made
-  (the range may then depend on the order of the names), and \code{NULL}
-  when there is none or no initial fit was made; and the fit's variance
-  parameters \code{theta} and \code{sigma} with the optimizer's
-  \code{message}}
+  factor beside which a model column, or a combination of columns, is constant
+  within its categories, a character vector naming those columns, each named
+  \code{"shared"} where it took the category share (its coefficient does not
+  depend on how the categories are named) and \code{"withheld"} where the share
+  was not made (the range may then depend on the order of the names), and
+  \code{NULL} when there is none or no initial fit was made; and the fit's
+  variance parameters \code{theta} and \code{sigma} with the optimizer's
+  \code{message}. All of it describes the initial fit, and is reported even
+  where the range then falls back to the response's own}
   \item{\code{sampler.bart}}{present when \code{keepTrees} is \code{TRUE}: a
   list of one BART sampler per chain, each holding its chain's kept trees. Read
   by \code{\link[=stan4bart-generics]{predict}}, by \code{extract} and

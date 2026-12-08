@@ -70,11 +70,24 @@
       \item Factors in the \code{bart} component are split by level subsets
             rather than indicator columns, so \code{extract(type = "varcount")}
             reports one row per factor.
-      \item The \code{range.info} of a fit gains \code{share}, which names,
-            for each \code{bart()} factor, the model columns that took the
-            category share in the initial fit for the BART range
-            (\code{"shared"}) and those left at the fit's coefficient
-            (\code{"withheld"}).
+      \item A continuous fit's BART component is calibrated to one response
+            range, fixed before sampling and shared by every chain. The new
+            \code{bart_range} argument sets it: \code{"mixed"}, the default,
+            estimates it from an initial mixed model that holds the BART
+            predictors as linear terms; \code{"lm"} from that fit without the
+            random terms; \code{"response"} takes the response's own range;
+            and a pair \code{c(lower, upper)} is used as given. An estimated
+            range is never wider than the response's own. A model column that
+            takes one value in each category of a BART factor is given the
+            slope of the line through the initial fit's category totals, so
+            the range does not depend on the order of the category names,
+            except in the cases the help names. The fit records the range as
+            \code{range.bart}, with \code{range.route}, \code{range.fallback}
+            and \code{range.info}, and \code{summary()} prints it. The
+            \code{share} field of \code{range.info} names, for each
+            \code{bart()} factor, the model columns that took the category
+            share (\code{"shared"}) and those left at the first fit's
+            coefficient (\code{"withheld"}).
     }
   }
   \subsection{BUG FIXES}{
