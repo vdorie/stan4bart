@@ -21,6 +21,10 @@ lens <- function(fit) c(y = length(fit$y), fitted = length(fitted(fit)),
 
 # the default is dbarts' own action
 expect_identical(formals(stan4bart)$na.action, quote(dbarts::na.keepPredictors))
+# and a fit records it by name, as a function would carry its package's source
+# into every saved fit
+expect_identical(fit_it(d, iter = 12L, warmup = 6L)$na.action, "na.keepPredictors")
+expect_identical(fit_it(d, iter = 12L, warmup = 6L, na.action = na.omit)$na.action, na.omit)
 
 # a row missing only a bart() predictor is kept, in the data's order
 dx <- d
@@ -190,7 +194,9 @@ quiet_fit <- function(...) {
   warned <- character()
   fit <- withCallingHandlers(fit_it(..., form = ftr, treatment = quote(tr)),
                              warning = function(w) { warned <<- c(warned, conditionMessage(w)); invokeRestart("muffleWarning") })
-  expect_identical(warned, character(0))
+  # without lme4, which is only suggested, the initial fit warns of it: that
+  # is the machine's, not the fit's rows
+  expect_identical(warned[!startsWith(warned, "lme4 is not installed")], character(0))
   fit
 }
 dtr <- d

@@ -116,8 +116,11 @@ stan4bart <-
   weights <- as.double(validate_weights(as.vector(model.weights(glmod$fr))[rows_kept]))
   offset_type <- match.arg(offset_type)
   
+  # The default is recorded by name: a function carries its package's source,
+  # which a fit saved from an installation that keeps source would hold whole.
+  na_recorded <- if (keeps_predictors(na.action)) "na.keepPredictors" else na.action
   result <- nlist(y, weights, offset, offset_type = offset_type,
-                  frame = glmod$fr, formula, na.action,
+                  frame = glmod$fr, formula, na.action = na_recorded,
                   call = mc, family, bartData)
   if (!is.null(glmod$X)) {
     result$X <- glmod$X
