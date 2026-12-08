@@ -5,7 +5,8 @@
 #   (a) FD GATE: the hand-written gradient vs central finite differences of
 #       the hand-written value, at fixed-seed random unconstrained points.
 #   (b) INITIAL POSITION: the sampler's start, read through the internal
-#       entry, has every column of the group effects centered over its levels.
+#       entry, has every column of the group effects centered over its levels,
+#       and is the start a fitted chain draws from its seed.
 #
 # A second proof used to live here - a cross-check of value(mine) against
 # Stan's own log_prob<false, true> at the same points (constant-difference
@@ -249,4 +250,41 @@ local({
   d <- fixtures[["nc1"]]$data
   expect_error(C_start(d, 1L, -1), "init_r")
   expect_error(C_start(d, 1L, NA_real_), "init_r")
+})
+
+# The entry's start is the sampler's: frozen before any transition, a chain's
+# inverse mass is its seed, 1 / ((1 - s) |gradient| + s) with s = 1e-5, the
+# gradient taken at the start the chain drew from its seed.
+local({
+  captured <- NULL
+  # at exit, so control.stan carries the chain's seed
+  invisible(suppressMessages(trace("stan4bart_fit_worker", where = asNamespace("stan4bart"),
+                                   print = FALSE,
+                                   exit = function() captured <<- as.list(parent.frame()))))
+  set.seed(3L)
+  df <- data.frame(x = rnorm(200L), u = runif(200L), g = factor(sample.int(10L, 200L, TRUE)))
+  df$y <- df$x + rnorm(10L)[df$g] + rnorm(200L, 0, 0.3)
+  fit <- tryCatch(stan4bart(y ~ x + (1 + x | g) + bart(u), df, cores = 1L, verbose = -1L,
+                            chains = 1L, warmup = 2L, iter = 3L, seed = 11L,
+                            bart_args = list(n.trees = 10L, n.threads = 1L)),
+                  finally = invisible(suppressMessages(
+                    untrace("stan4bart_fit_worker", where = asNamespace("stan4bart")))))
+  expect_inherits(fit, "stan4bartFit")
+
+  control.stan <- captured$control.stan
+  sampler <- new("dbartsSampler", captured$control.bart, captured$model.bart, captured$data.bart)
+  if (!is.null(captured$control.common$range_bart))
+    stan4bart:::install_bart_range(sampler, captured$control.common$range_bart)
+  handle <- .Call(stan4bart:::C_stan4bart_create, sampler$getPointer(), captured$control.bart,
+                  captured$data.stan, control.stan, captured$control.common)
+  .Call(stan4bart:::C_stan4bart_disengageAdaptation, handle)
+  inv_mass <- .Call(stan4bart:::C_stan4bart_getAdaptationInfo, handle)$inv_mass
+
+  seeded_inv_mass <- function(seed) {
+    start <- C_start(captured$data.stan, seed, control.stan$init_r)
+    1 / ((1 - 1e-5) * abs(C_grad(captured$data.stan, start)$gradient) + 1e-5)
+  }
+  expect_equal(inv_mass, seeded_inv_mass(control.stan$seed), tolerance = 1e-12)
+  # PRECONDITION: the readout tells a neighboring seed's start apart
+  expect_true(max(abs(inv_mass / seeded_inv_mass(control.stan$seed + 1L) - 1)) > 1e-3)
 })
