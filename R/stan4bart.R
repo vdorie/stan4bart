@@ -143,7 +143,8 @@ stan4bart <-
   }
   
   if (!is.null(test)) {
-    testDataFrames <- getTestDataFrames(result, test, na.action, weights)
+    testDataFrames <- getTestDataFrames(result, test, na.action, weights,
+                                         fit_dropped = if (!is.null(mc$treatment)) attr(result$frame, "na.action.all"))
     result$test <- testDataFrames
     
     if (!is.null(offset_test)) result$test$offset <- offset_test

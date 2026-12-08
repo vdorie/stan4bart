@@ -1,5 +1,5 @@
 getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NULL,
-                              type = c("all", "random", "fixed", "bart"))
+                              type = c("all", "random", "fixed", "bart"), fit_dropped = NULL)
 {
   type <- match.arg(type)
   
@@ -98,11 +98,16 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
   }
   
   na.action.all <- c(result$na.action.fixed, result$na.action.random, result$na.action.bart)
+  # counterfactual rows follow the fit's own: a row the fit dropped is dropped
+  # here as well, whatever its predictors hold
+  na_class <- class(Find(Negate(is.null), list(
+    result$na.action.fixed, result$na.action.bart, result$na.action.random,
+    fit_dropped)))
+  na.action.all <- c(na.action.all, as.vector(fit_dropped))
   if (length(na.action.all) > 0L) {
     na.action.all <- sort(na.action.all[!duplicated(na.action.all)])
     # "omit" or "exclude", as the components that dropped a row record it
-    class(na.action.all) <- class(Find(Negate(is.null), list(
-      result$na.action.fixed, result$na.action.bart, result$na.action.random)))
+    class(na.action.all) <- na_class
     
     result$na.action.all <- na.action.all
     

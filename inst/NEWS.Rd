@@ -68,6 +68,14 @@
             reports one row per factor.
     }
   }
+  \subsection{BUG FIXES}{
+    \itemize{
+      \item A \code{treatment} fit's counterfactual rows follow the fit's own: a
+            row the fit dropped is omitted under \code{na.omit} and missing
+            otherwise. It was kept, with \code{NaN} predictive draws and a
+            warning when its weight was missing.
+    }
+  }
 }
 \section{CHANGES IN VERSION 0.0-13.1}{
   \subsection{BUG FIXES}{

@@ -181,3 +181,53 @@ expect_error(fit_it(d, weighted = TRUE, test = dtw), "the weights of the test ro
 dtw$z[3L] <- NA
 fit <- fit_it(d, weighted = TRUE, test = dtw)
 expect_identical(which(rowSums(is.na(extract(fit, "ev", sample = "test"))) > 0L), 3L)
+
+# treatment: the counterfactual rows follow the fit's own rows. A row the fit
+# drops is dropped from them as well: omitted under na.omit, padded with NA
+# otherwise, with no NaN draw and no warning
+ftr <- y ~ bart(x1 + x2) + tr + (1 | g)
+quiet_fit <- function(...) {
+  warned <- character()
+  fit <- withCallingHandlers(fit_it(..., form = ftr, treatment = quote(tr)),
+                             warning = function(w) { warned <<- c(warned, conditionMessage(w)); invokeRestart("muffleWarning") })
+  expect_identical(warned, character(0))
+  fit
+}
+dtr <- d
+dtr$y[6L] <- NA
+dtr$w[6L] <- NA
+dtr$w[8L] <- NA   # a row missing only its weight: dropped under na.omit and na.exclude
+for (info in c("omit", "exclude")) {
+  act <- get(paste0("na.", info))
+  fit <- quiet_fit(dtr, weighted = TRUE, na.action = act)
+  tst <- extract(fit, "ppd", sample = "test")
+  ev <- extract(fit, "ev", sample = "test")
+  if (info == "omit") {
+    expect_identical(dim(tst), c(n - 2L, 10L), info = info)
+    expect_identical(nrow(ev), n - 2L, info = info)
+    expect_true(!anyNA(tst), info = info)
+  } else {
+    expect_identical(dim(tst), c(n, 10L), info = info)
+    expect_identical(which(rowSums(is.na(tst)) > 0L), c(6L, 8L), info = info)
+    expect_identical(which(rowSums(is.na(ev)) > 0L), c(6L, 8L), info = info)
+  }
+}
+# the default: a row missing its response and weight is padded, with no NaN draw
+dkp <- dtr
+dkp$w[8L] <- d$w[8L]
+fit <- quiet_fit(dkp, weighted = TRUE)
+expect_silent(extract(fit, "ppd", sample = "test"))
+tst <- extract(fit, "ppd", sample = "test")
+expect_identical(dim(tst), c(n, 10L))
+expect_identical(which(rowSums(is.na(tst)) > 0L), 6L)
+expect_identical(which(rowSums(is.na(extract(fit, "ev", sample = "test"))) > 0L), 6L)
+# a row the fit keeps keeps its counterfactual
+fit <- quiet_fit(d, weighted = TRUE)
+expect_identical(dim(extract(fit, "ppd", sample = "test")), c(n, 10L))
+# a binary response: a dropped row's draws are missing with no warning
+dbt <- dtr
+dbt$y <- as.numeric(d$y > 0)
+dbt$y[6L] <- NA
+fit <- quiet_fit(dbt)
+expect_silent(extract(fit, "ppd", sample = "test"))
+expect_identical(which(rowSums(is.na(extract(fit, "ppd", sample = "test"))) > 0L), 6L)

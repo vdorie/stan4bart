@@ -98,7 +98,9 @@ stan4bart(formula,
   later.}
   \item{treatment}{an optional symbol, that when present and refers to a binary
   variable, will be used to create a test data frame with the treatment variable
-  set to its counterfactual. Only one of \code{test} and \code{treatment} can
+  set to its counterfactual. The counterfactual rows follow the fit's own: a
+  row the fit drops is omitted under \code{na.omit} and missing under
+  \code{na.exclude} and the default. Only one of \code{test} and \code{treatment} can
   be supplied.}
   \item{offset_test}{optional vector which will be added to the test
   predictions.}

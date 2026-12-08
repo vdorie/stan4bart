@@ -330,6 +330,12 @@
 
 ## Bug fixes
 
+* A `treatment` fit's counterfactual rows now follow the fit's own rows. A row
+  the fit dropped, for a missing response, weight or predictor, was kept in the
+  counterfactual sample, and with a missing weight its posterior predictive
+  draws were `NaN`, with the warning "NAs produced". It is now omitted under
+  `na.omit` and missing under `na.exclude` and the default.
+
 * A coefficient prior many orders of magnitude wider than the posterior, such
   as `normal(0, 1e8, autoscale = FALSE)`, now fits as a flat prior does;
   chains could stay far from the posterior.

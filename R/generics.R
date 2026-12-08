@@ -732,6 +732,10 @@ extract.stan4bartFit <-
 
     dim(result) <- result_dim
     dimnames(result) <- result_dimnames
+    # a test row the fit dropped, as a treatment fit's counterfactual rows
+    # follow the fit's own, is missing in every part
+    if (sample == "test" && inherits(na.action.all, "exclude") && length(result_dim) == 3L)
+      result[as.vector(na.action.all), , ] <- NA_real_
   } else {
     result <- switch(type,
                      indiv.fixef = indiv.fixef,
@@ -755,8 +759,12 @@ extract.stan4bartFit <-
       test_weights <- object$test$frame[["(weights)"]]
       if (length(test_weights) > 0L && length(na.action.all) > 0L && !inherits(na.action.all, "exclude"))
         test_weights[-as.vector(na.action.all)]
-      else
+      else {
+        # a dropped row's draws are NA whatever its weight
+        if (length(test_weights) > 0L && length(na.action.all) > 0L)
+          test_weights[as.vector(na.action.all)] <- 1
         test_weights
+      }
     } else {
       pad_kept_rows(object, object$weights, 1)
     }
@@ -764,9 +772,11 @@ extract.stan4bartFit <-
       if (is_bernoulli) {
         # array(x, dim, dimnames) always copies x even when its length already
         # matches; dim<-/dimnames<- attach the same shape in place.
-        rb <- rbinom(length(result), 1L, result)
-        dim(rb) <- dim(result)
-        dimnames(rb) <- dimnames(result)
+        # a missing probability, a dropped row's, stays missing
+        rb <- result
+        storage.mode(rb) <- "integer"
+        draw <- !is.na(result)
+        rb[draw] <- rbinom(sum(draw), 1L, result[draw])
         result <- rb
       } else {
         sigma <- extract(object, "sigma", combine_chains = TRUE)
@@ -777,9 +787,11 @@ extract.stan4bartFit <-
       }
     } else {
       if (is_bernoulli) {
-        rb <- rbinom(length(result), 1L, result)
-        dim(rb) <- dim(result)
-        dimnames(rb) <- dimnames(result)
+        # a missing probability, a dropped row's, stays missing
+        rb <- result
+        storage.mode(rb) <- "integer"
+        draw <- !is.na(result)
+        rb[draw] <- rbinom(sum(draw), 1L, result[draw])
         result <- rb
         result <- weights * result
       } else {
