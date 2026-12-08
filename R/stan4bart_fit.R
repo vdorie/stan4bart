@@ -336,7 +336,8 @@ stan4bart_fit <-
     # stops here, before a sampler exists.
     if (stan_args$prior_dist_for_aux > 0L && stan_args$prior_autoscale_for_aux && !isTRUE(ss > 0))
       stop("the response is constant: the prior on the residual standard deviation is scaled ",
-           "by the response's standard deviation, which is zero", call. = FALSE)
+           "by the response's standard deviation, which is zero; give it a scale, as in ",
+           "prior_aux = exponential(1, autoscale = FALSE)", call. = FALSE)
     if (stan_args$prior_dist_for_intercept > 0L && stan_args$prior_autoscale_for_intercept) 
       stan_args$prior_scale_for_intercept <- ss * stan_args$prior_scale_for_intercept
     if (stan_args$prior_dist_for_aux > 0L && stan_args$prior_autoscale_for_aux)

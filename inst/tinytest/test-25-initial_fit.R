@@ -1208,7 +1208,8 @@ local({
   seen <- observe(tryCatch(fit_short(y ~ x + bart(u), flat), error = conditionMessage))
   expect_identical(seen$value, paste0("the response is constant: the prior on the residual ",
                                       "standard deviation is scaled by the response's standard ",
-                                      "deviation, which is zero"))
+                                      "deviation, which is zero; give it a scale, as in ",
+                                      "prior_aux = exponential(1, autoscale = FALSE)"))
 
   # under a prior of a stated scale it fits: BART's own warning for a constant
   # response stands, no range is installed, and a restore installs none
