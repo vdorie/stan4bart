@@ -332,7 +332,8 @@ stan4bart <-
   }
    
   # bart_args as written, so calls like bart_args = list(k = chi(2, Inf)) work
-  bart_args <- evaluate_bart_args(mc[["bart_args"]], caller)
+  bart_written <- evaluate_bart_args(mc[["bart_args"]], caller)
+  bart_args <- bart_written$value
 
   # store = "trees" recomputes the BART fits on demand from the kept trees
   # instead of retaining the n x draws x chains bart_train/bart_test blocks, so
@@ -369,7 +370,8 @@ stan4bart <-
                                  callback,
                                  callbackEnv,
                                  parametric,
-                                 bart_args)
+                                 bart_args,
+                                 bart_written$env)
   
   samples <- package_samples(chain_results, colnames(bartData@x), store)
   for (name in names(samples)) 

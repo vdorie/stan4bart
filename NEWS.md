@@ -379,8 +379,9 @@
   settings of paths it never takes (`keepTrainingFits`, `keepFits`,
   `categoricalExhaustiveCap`, `testFitParallelCutoff`, `predictParallelCutoff`,
   `sparseDensityThreshold`). The message says where the setting is made.
-  Each was dropped without a word, except `keepTrainingFits`, which was passed
-  on, and `rngSeed`, which was taken into the one BART control that every
+  Each was dropped without a word, except `keepTrainingFits`, `verbose`,
+  `printEvery` and `printCutoffs`, which were passed on (the last three printed
+  the sampler's progress), and `rngSeed`, which was taken into the one BART control that every
   chain's sampler is built from, so that every chain's BART part ran one
   random stream. A call whose setting never applied now stops, including one
   that wrote `n.threads = 1` or `updateState = FALSE`; the seed is
@@ -524,13 +525,17 @@
   call again, which stopped on such a formula after running a BART fit of its
   own.
 
+* `stan4bart()` and `mvbart()` read a prior written in `bart_args`, such as
+  `leaf.prior = normal(k = k)`, with every name in it looked up where the call
+  wrote it. `stan4bart()` used to take its own variables for a user's (a local
+  `chains`, `iter` or `seed` in `normal(k = ...)` took `stan4bart()`'s own
+  value) and quit R on `normal(k = q)`, which found `base::q`; both are fixed.
+  A prior passed on through `...` also works.
+
 * Fixed `bart_args` silently dropping any name that did not match a
   `dbarts::dbartsControl`/`dbarts::dbartsSpec` formal, rather than erroring:
-  most consequentially, `dbarts::dbartsControl`'s `rngSeed` argument was
-  renamed to `seed`, so `bart_args = list(rngSeed = ...)` reached no formal
-  and the seed was silently ignored. Any unmatched name now errors, naming the
-  offending argument, instead of being dropped; the seed is refused, as noted
-  above, as `stan4bart()`'s own `seed` argument.
+  any unmatched name now errors, naming the offending argument, instead of
+  being dropped.
 
 * Fixed `bart_args = list(n.cuts = ...)` corrupting the `dbartsControl`
   object when given a non-integer numeric: it was written into the `n.cuts`

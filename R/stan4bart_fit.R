@@ -271,7 +271,8 @@ stan4bart_fit <-
            callback,
            callbackEnv,
            stan_args,
-           bart_args)
+           bart_args,
+           bart_env = NULL)
 {
   matched_call <- match.call()
   
@@ -754,7 +755,10 @@ stan4bart_fit <-
          call. = FALSE)
 
   spec_call <- quote(dbarts::dbartsSpec(data = data.bart, control = control.bart,
-                                        family = bart_family, parentEnv = evalEnv))
+                                        parentEnv = evalEnv))
+  spec_call[["family"]] <- bart_family
+  # the prior arguments are looked up where the user wrote them
+  if (!is.null(bart_env)) spec_call[["parentEnv"]] <- bart_env
   # The unit-variance fix rides the family object now; the probit family's
   # latent scale is already fixed and takes no residual prior of its own.
   if (is_continuous) spec_call[["family"]] <- quote(gaussian(sigma = fixed(1)))

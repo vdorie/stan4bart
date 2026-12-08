@@ -235,3 +235,22 @@ for (bad in list(NA, "yes", c(TRUE, FALSE)))
 # a bad count is refused naming n.cuts
 for (bad in list(0, -5, 2.5, NA, NA_real_, "20", c(1, 2), Inf))
   expect_error(fitWith(list(n.trees = 3, n.cuts = bad)), "'n.cuts'")
+
+# a prior in bart_args is read where the call wrote it: stan4bart()'s own variables
+# (chains, iter, seed) do not stand for a user's, and the prior forms dbarts() reads
+# keep working
+s4prior <- function(written, env = parent.frame()) {
+  set.seed(21)
+  eval(bquote(stan4bart(y ~ bart(X1 + X2 + X3) + X4 + z + (1 | g.1), df,
+                        cores = 1, verbose = -1L, chains = 1, warmup = 3, iter = 6,
+                        bart_args = .(written))), env)
+}
+literalK <- s4prior(quote(list(n.trees = 3, leaf.prior = normal(k = 2))))$bart_train
+chains <- 2
+expect_equal(s4prior(quote(list(n.trees = 3, leaf.prior = normal(k = chains))))$bart_train, literalK)
+rm(chains)
+localK <- function() { iter <- 2; s4prior(quote(list(n.trees = 3, leaf.prior = normal(k = iter))))$bart_train }
+expect_equal(localK(), literalK)
+expect_inherits(s4prior(quote(list(n.trees = 3, leaf.prior = normal(k = chi)))), "stan4bartFit")
+expect_equal(s4prior(quote(list(n.trees = 3, split.probs = dart(rho = num.vars - 1))))$bart_train,
+             s4prior(quote(list(n.trees = 3, split.probs = dart(rho = 2))))$bart_train)

@@ -63,8 +63,12 @@ mvbart <-
   call <- match.call()
   ## bart_args as written, where it was written, so a prior or forest
   ## constructor in it resolves as it does in stan4bart()
-  if (!missing(bart_args))
-    bart_args <- evaluate_bart_args(match.call(expand.dots = FALSE)[["bart_args"]], parent.frame())
+  bart_env <- parent.frame()
+  if (!missing(bart_args)) {
+    written <- evaluate_bart_args(match.call(expand.dots = FALSE)[["bart_args"]], bart_env)
+    bart_args <- written$value
+    bart_env <- written$env
+  }
 
   ## NULL runs from R's generator, so set.seed() before the call reproduces the
   ## fit; NA is not a spelling of no seed here, as it never was in a release
@@ -141,6 +145,10 @@ mvbart <-
             n.chains = "use mvbart's own 'n.chains' argument",
             n.trees = "use mvbart's own 'n.trees' argument",
             verbose = "use mvbart's own 'verbose' argument",
+            sigest = "use mvbart's own 'sigest' argument",
+            family = "mvbart fits Gaussian outcomes, each with a fixed residual scale it sets itself",
+            forests = "mvbart gives each outcome one forest of 'n.trees' trees",
+            variance = "mvbart models the errors' covariance itself, so no outcome has a variance forest",
             seed = "use mvbart's own 'seed' argument",
             rngSeed = "use mvbart's own 'seed' argument",
             n.thin = "mvbart advances each forest by one sweep per covariance draw; 'n.burn' and 'n.samples' count those sweeps",
@@ -165,6 +173,9 @@ mvbart <-
   for (nm in intersect(names(bart_args), setdiff(ctrlFormals, cutArgs)))
     ctrlCall[[nm]] <- bart_args[[nm]]
   control <- eval(ctrlCall)
+  ## each outcome's dbarts() call carries its data as values; recording this
+  ## call instead keeps dbarts from storing a copy of them in every sampler
+  control@call <- call
   ## Trees, when kept, are kept from the first sampling sweep (bart()'s
   ## pattern): every sweep is run(0, 1), so burn-in stores nothing and moves no
   ## draw, and the store is sized to n.samples when the control is switched.
@@ -190,21 +201,21 @@ mvbart <-
                else as.integer((chainSeed %% (.Machine$integer.max - q - 1L)) + k)
       dfk <- data.frame(.y = Y[, k], Xdf, check.names = FALSE)
       vk <- var(Y[, k])
-      dbCall <- bquote(dbarts::dbarts(.y ~ ., data = dfk,
+      dbCall <- bquote(dbarts::dbarts(.y ~ ., data = .(dfk),
                                       family = gaussian(sigma = fixed(.(vk))),
-                                      control = control, seed = .(seedk),
+                                      control = .(control), seed = .(seedk),
                                       forests = list(dbarts::dbartsForests$forest(n.trees = .(n.trees)))))
       for (nm in intersect(names(bart_args), cutArgs))
         dbCall[[nm]] <- bart_args[[nm]]
       if (hasTest) {
-        dbCall$test <- quote(Xtest)
-        dbCall$offset.test <- quote(rep(0.0, nTest))
+        dbCall$test <- Xtest
+        dbCall$offset.test <- rep(0.0, nTest)
       }
       for (nm in intersect(names(bart_args), forestArgs))
         dbCall[[nm]] <- bart_args[[nm]]
       if (!is.null(bart_args[["k"]]))
         dbCall$leaf.prior <- bquote(normal(.(bart_args[["k"]])))
-      samplers[[k]] <- eval(dbCall)
+      samplers[[k]] <- eval(dbCall, bart_env)
       ## burn-in predicts no test row; the rows were checked at creation
       if (hasTest && n.burn > 0L)
         samplers[[k]]$setTestPredictorAndOffset(NULL, NULL)

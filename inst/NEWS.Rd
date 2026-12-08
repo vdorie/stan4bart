@@ -33,8 +33,9 @@
             \code{keepTrainingFits}, \code{keepFits} and the cutoff and
             sparse-layout settings), with the message naming where to set it;
             such an entry was dropped without a word, except
-            \code{keepTrainingFits}, which was passed on, and \code{rngSeed},
-            which was taken into the one BART control every chain's sampler is
+            \code{keepTrainingFits}, \code{verbose}, \code{printEvery} and
+            \code{printCutoffs}, which were passed on (the last three printed
+            the sampler's progress), and \code{rngSeed}, which was taken into the one BART control every chain's sampler is
             built from, so that every chain's BART part ran one random stream.
             The seed is \code{stan4bart}'s own \code{seed} argument, which seeds
             both components; \code{store = "trees"} or \code{keep_fits = FALSE}
@@ -181,6 +182,18 @@
             still stops). Under \code{na.omit} it is cut by the dropped rows,
             where it used to be recycled onto the wrong rows.
       \item A fit given \code{seed} leaves R's generator as it found it.
+    }
+  }
+  \subsection{BUG FIXES}{
+    \itemize{
+      \item \code{stan4bart} and \code{mvbart} read a prior written in
+            \code{bart_args}, such as \code{leaf.prior = normal(k = k)}, with
+            every name in it looked up where the call wrote it.
+            \code{stan4bart} used to take its own variables for a user's (a
+            local \code{chains}, \code{iter} or \code{seed} in
+            \code{normal(k = ...)} took its own value) and quit R on
+            \code{normal(k = q)}, which found \code{base::q}; both are fixed.
+            A prior passed on through \code{...} also works.
     }
   }
 }

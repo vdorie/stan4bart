@@ -599,6 +599,10 @@ mvRefusals <- c(
   n.chains = "use mvbart's own 'n.chains' argument",
   n.trees = "use mvbart's own 'n.trees' argument",
   verbose = "use mvbart's own 'verbose' argument",
+  sigest = "use mvbart's own 'sigest' argument",
+  family = "mvbart fits Gaussian outcomes, each with a fixed residual scale it sets itself",
+  forests = "mvbart gives each outcome one forest of 'n.trees' trees",
+  variance = "mvbart models the errors' covariance itself, so no outcome has a variance forest",
   seed = "use mvbart's own 'seed' argument",
   rngSeed = "use mvbart's own 'seed' argument",
   n.thin = "mvbart advances each forest by one sweep per covariance draw; 'n.burn' and 'n.samples' count those sweeps",
@@ -724,3 +728,36 @@ expect_error(fitSetting(quote(list(k = 3, leaf.prior = normal(k = 3)))),
 # the settings mvbart sets itself, or that its call shape cannot use, stay refused
 for (nm in c("family", "forests", "sigest", "variance", "tree.prior", "weights.type", "survival"))
   expect_error(fitSetting(bquote(setNames(list(1), .(nm)))), paste0("'", nm, "'"), info = nm)
+
+# ---------------------------------------------------------------------------
+# a prior in bart_args is read where the call wrote it
+# ---------------------------------------------------------------------------
+# Every name in a prior argument is looked up in the frame the user wrote it in, so
+# neither mvbart()'s own variables (k, q, n, seed) nor any other frame's stand for
+# a user's, and the prior forms dbarts() reads keep working.
+mk <- function(written, env = parent.frame())
+  eval(bquote(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 6L,
+                     n.burn = 3L, n.chains = 1L, n.trees = 6L, seed = 7L,
+                     bart_args = .(written))), env)
+literal <- mk(quote(list(leaf.prior = normal(k = 2))))$train
+k <- 2; q <- 2
+expect_identical(mk(quote(list(leaf.prior = normal(k = k))))$train, literal)
+expect_identical(mk(quote(list(leaf.prior = normal(k = q))))$train, literal)
+rm(k, q)
+local <- function() { k <- 2; mk(quote(list(leaf.prior = normal(k = k))))$train }
+expect_identical(local(), literal)
+fromDots <- function(...) mk(quote(list(leaf.prior = normal(...))))$train
+expect_identical(fromDots(k = 2), literal)
+nested <- function() { dd <- 2; mk(quote(list(leaf.prior = normal(k = chi(df = dd, Inf)))))$train }
+expect_identical(nested(),
+                 mk(quote(list(leaf.prior = normal(k = chi(df = 2, Inf)))))$train)
+expect_identical(mk(quote(list(split.probs = dart(rho = num.vars - 1))))$train,
+                 mk(quote(list(split.probs = dart(rho = 2))))$train)
+expect_identical(mk(quote(list(monotone = monotone(c(x1 = 1)))))$train,
+                 mk(quote(list(monotone = c(x1 = 1))))$train)
+# a bare constructor and an empty argument are read as dbarts() reads them
+expect_inherits(mk(quote(list(leaf.prior = normal(k = chi)))), "mvbartFit")
+expect_inherits(mk(quote(list(leaf.prior = normal(k = chi(, Inf))))), "mvbartFit")
+# a kept sampler does not carry its outcome's data in its recorded call
+keptFit <- mk(quote(list(keepTrees = TRUE)))
+expect_true(all(vapply(keptFit$samplers, function(s) !is.data.frame(s$control@call$data), NA)))

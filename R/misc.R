@@ -146,30 +146,29 @@ is_dots_reference <- function(expr)
   is.symbol(expr) && grepl("^\\.\\.[1-9][0-9]*$", expr)
 
 # The value of a bart_args argument given as written (`expr`, from match.call()),
-# evaluated where it was written (`caller`, the frame that called stan4bart() or
-# mvbart()), so that a prior or forest constructor in it resolves. Shared by both
-# functions so that they read the same list the same way. Must run while the
-# forwarding frames are still on the stack.
+# and the environment it was written in (`caller`, the frame that called
+# stan4bart() or mvbart()): list(value, env). Shared by both functions so that
+# they read the same list the same way. Must run while the forwarding frames are
+# still on the stack.
 #
-# dbarts's prior vocabulary is not exported - it is a list that dbarts::parsePriors
-# binds into the environment it evaluates the prior arguments in - so a bare 'chi'
-# or 'cgm' here would not resolve. Bind each name to a function that returns the
-# quoted call instead, and let dbartsSpec's own evaluation resolve it downstream.
+# dbarts's prior vocabulary is not exported - it is a list that
+# dbarts::parsePriors binds into the environment it evaluates a prior argument
+# in - so a bare 'chi' or 'cgm' here would not resolve. Each constructor called
+# in the expression (the prior vocabulary and monotone()) is bound to a function
+# that returns its own call exactly as written, nothing evaluated or expanded,
+# and the callers evaluate that call later with dbarts's own vocabulary bound,
+# in the returned environment. So a name inside a prior argument is looked up
+# where the user wrote it, after dbarts's constructor names and its data name
+# (num.vars), as dbarts() itself reads it; a bare constructor (normal(k = chi)),
+# an empty argument (chi(, Inf)) and a call passing on dots keep working. The
+# callers hand dbarts their own data as values, never as names in that
+# environment, so none of their variables can stand for a user's.
 #
-# Only names actually CALLED in the expression, though. dbarts binds the
+# Only names actually CALLED in the expression are bound. dbarts binds the
 # vocabulary to evaluate one prior ARGUMENT at a time; this evaluates the whole
-# bart_args list in it, so an unconditional binding would also shadow a caller's
-# own 'fixed' or 'normal' passed as a value. In call position a prior name has no
+# bart_args list, so an unconditional binding would also shadow a caller's own
+# 'fixed' or 'normal' passed as a value. In call position a prior name has no
 # competing reading.
-# bart_args as written, where it was written: forwarded through a wrapper's dots
-# it is walked back to the call that wrote it.
-#
-# A quoted call captured here is only evaluated later by dbartsSpec, with
-# parentEnv set to the fitting function's own frame rather than the caller's, so
-# a local like chi(2, exp(g)) written inside a user function can miss g or pick
-# up an unrelated one. interactions/blocks avoid this by binding to the real
-# constructor and evaluating immediately, in defn_env, whose parent is the
-# caller's own frame; out of scope to redo the priors the same way here.
 #
 # interactions/blocks are dbarts's forest vocabulary, not the prior one: bind the
 # called names straight to dbarts::dbartsForests$interactions/$blocks (the real
@@ -179,9 +178,10 @@ evaluate_bart_args <- function(expr, caller)
 {
   written <- recover_forwarded_argument(expr, caller)
   defn_env <- new.env(parent = written$env)
-  for (prior_name in intersect(names(dbarts::dbartsPriors), called_names(written$expr)))
-    assign(prior_name, function(...) match.call(), envir = defn_env)
+  for (prior_name in intersect(c(names(dbarts::dbartsPriors), "monotone"),
+                               called_names(written$expr)))
+    assign(prior_name, function(...) sys.call(), envir = defn_env)
   for (forest_name in intersect(c("interactions", "blocks"), called_names(written$expr)))
     assign(forest_name, dbarts::dbartsForests[[forest_name]], envir = defn_env)
-  eval(written$expr, envir = defn_env)
+  list(value = eval(written$expr, envir = defn_env), env = written$env)
 }

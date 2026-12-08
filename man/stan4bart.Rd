@@ -519,8 +519,8 @@ stan4bart(formula,
       unevaluated; a prior assembled beforehand has to be built with
       \code{dbarts::dbartsPriors$...} instead
       \item the remaining model-level arguments of
-      \code{\link[dbarts]{dbartsSpec}} - \code{proposal.probs},
-      \code{monotone}, and \code{seed}. Unlike the priors these are ordinary
+      \code{\link[dbarts]{dbartsSpec}} - \code{proposal.probs}
+      and \code{monotone}. Unlike the priors these are ordinary
       values, evaluated in the caller's frame like any other argument
       \item \code{interactions} and \code{blocks}, dbarts's forest vocabulary
       (see \code{\link[dbarts]{dbartsForests}}). Written as a call inside
