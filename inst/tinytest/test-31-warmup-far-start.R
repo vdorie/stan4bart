@@ -88,6 +88,52 @@ if (at_home()) local({
 })
 
 if (at_home()) local({
+  # The first warmup transition runs under the unit inverse mass at Stan's
+  # initial step. For a binary response it is the one transition whose target
+  # does not follow the start: from the second sweep the probit latents are
+  # drawn around the current coefficients and hold them there. Under the mass
+  # seeded from the start's gradient it moved a coefficient by under 2% of the
+  # way back; at Stan's step, 1/32 here, it moves it to 0.39 of its distance.
+  # A coefficient's coordinate is its value over 2.5 / sd(x), its default
+  # prior's scale. At init_r 30, after the first sweep every chain's
+  # coordinates are within 15, half the radius: left where they started,
+  # uniform on +-30, all 16 would be with probability 2^-16. Seeds 1 and 3
+  # then end more than 4 standard errors off without it (18.8 and 17.9) and
+  # within 1.3 with it.
+  set.seed(31)
+  n <- 200L
+  df <- data.frame(x1 = rnorm(n), x2 = rnorm(n), xb = runif(n))
+  df$y <- as.integer(1 + 2 * df$x1 - 1.5 * df$x2 + rnorm(n, 0, 0.5) > 1)
+  coord_scale <- 2.5 / c(x1 = sd(df$x1), x2 = sd(df$x2))
+  for (seed in 1:2) {
+    first <- NULL
+    sweep <- 0L
+    record_first <- function(yhat_train, yhat_test, stan_pars) {
+      if (sweep %% 11L == 0L) first <<- rbind(first, stan_pars[c("beta.1", "beta.2")] / coord_scale)
+      sweep <<- sweep + 1L
+      NULL
+    }
+    stan4bart(y ~ x1 + x2 + bart(xb), df, init_r = 30, chains = 4L, warmup = 10L, iter = 11L, seed = seed,
+              cores = 1L, verbose = -1L, bart_args = list(n.trees = 20L, n.threads = 1L),
+              callback = record_first)
+    expect_true(length(first) == 8L && all(abs(first) < 15),
+                info = sprintf("binary, init_r 30, seed %d: coordinates after the first sweep %s", seed,
+                               paste(format(c(first), digits = 3), collapse = ", ")))
+  }
+  ref <- suppressWarnings(glm(y ~ x1 + x2, binomial("probit"), df))
+  b <- coef(ref)[c("x1", "x2")]
+  se <- sqrt(diag(vcov(ref)))[c("x1", "x2")]
+  for (seed in c(1L, 3L)) {
+    fit <- stan4bart(y ~ x1 + x2 + bart(xb), df, init_r = 30, seed = seed, cores = 1L, verbose = -1L,
+                     bart_args = list(n.trees = 20L, n.threads = 1L))
+    fixef <- extract(fit, "fixef", combine_chains = FALSE)[names(b), , , drop = FALSE]
+    z <- abs(apply(fixef, c(1L, 3L), mean) - b) / se
+    expect_true(all(z < 4),
+                info = sprintf("binary, init_r 30, seed %d: max |chain mean - glm| / se = %.3g", seed, max(z)))
+  }
+})
+
+if (at_home()) local({
   # A coefficient its data barely inform (x4, sd 1e-9) at the default start.
   # A mass restart seeded from the gradient alone gave a coordinate whose
   # gradient happened to be near zero an inverse mass thousands of times its
