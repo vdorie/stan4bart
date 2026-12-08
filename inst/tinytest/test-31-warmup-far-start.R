@@ -135,6 +135,38 @@ if (at_home()) local({
 })
 
 if (at_home()) local({
+  # What the first transition runs under, read off the tuning. Given the
+  # latents a binary fit's target is Gaussian in the coefficients' coordinates,
+  # with curvature the largest eigenvalue L of S X'X S + I, S the coordinate
+  # scales. From rest far from the mode, one leapfrog at step h is accepted
+  # exactly when h^2 L <= 4, so the search returns the largest power of two
+  # with that property (1/32 here), and a saved warmup row reports it. Adam
+  # does not see the transition, so a one-sweep warmup freezes its initial
+  # 0.1; the second transition runs under the seeded mass and feeds Adam, so a
+  # two-sweep warmup does not.
+  set.seed(31)
+  n <- 200L
+  df <- data.frame(x1 = rnorm(n), x2 = rnorm(n), xb = runif(n))
+  df$y <- as.integer(1 + 2 * df$x1 - 1.5 * df$x2 + rnorm(n, 0, 0.5) > 1)
+  S <- diag(2.5 / c(sd(df$x1), sd(df$x2)))
+  X <- cbind(df$x1, df$x2)
+  L <- max(eigen(S %*% crossprod(X) %*% S + diag(2), symmetric = TRUE, only.values = TRUE)$values)
+  searched <- 2^-ceiling(log2(sqrt(L) / 2))
+  fit_warmup <- function(warmup, ...)
+    stan4bart(y ~ x1 + x2 + bart(xb), df, init_r = 30, chains = 2L, warmup = warmup, iter = warmup + 1L,
+              seed = 1L, cores = 1L, verbose = -1L, bart_args = list(n.trees = 20L, n.threads = 1L), ...)
+  fit <- fit_warmup(1L, save_warmup = TRUE)
+  first_step <- fit$stan["stepsize__", 1L, ]
+  expect_true(all(first_step == searched),
+              info = sprintf("first warmup row's step %s, searched %g", paste(format(first_step), collapse = ", "),
+                             searched))
+  expect_true(all(fit$adaptation$step_size == 0.1),
+              info = sprintf("warmup 1: frozen step %s", paste(format(fit$adaptation$step_size), collapse = ", ")))
+  frozen <- fit_warmup(2L)$adaptation$step_size
+  expect_true(all(frozen != 0.1), info = sprintf("warmup 2: frozen step %s", paste(format(frozen), collapse = ", ")))
+})
+
+if (at_home()) local({
   # A coefficient its data barely inform (x4, sd 1e-9) at the default start.
   # A mass restart seeded from the gradient alone gave a coordinate whose
   # gradient happened to be near zero an inverse mass thousands of times its

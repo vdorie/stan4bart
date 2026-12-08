@@ -238,7 +238,12 @@ far out in the coefficients. The options:
   does, under the unit inverse mass at the largest power-of-two step no greater
   than 1 that one zero-momentum leapfrog from the start accepts at 0.8 or more.
   The search draws no random numbers, and Adam neither starts from that step nor
-  sees the transition's acceptance. The mass seeded from the start's gradient is
+  sees the transition's acceptance; a saved warmup row reports the step the
+  transition used. The search is Stan's rule and does not depend on the
+  problem's scale, which is why it is kept, but it is not shown necessary
+  here: on the probe below, the unit metric at a fixed step of 0.1, WALNUTS's
+  own step halvings carrying the rest, failed 9 of 20 fits against 4 for the
+  search (Fisher p 0.18). The mass seeded from the start's gradient is
   proportional to the start's distance from the mode, so under it, at Adam's
   initial 0.1, the first transition moved a coefficient started 25 to 30 prior
   scales out by 0.02% to 1.3% of the way back; Stan's step (1/32 on the probe

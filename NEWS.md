@@ -31,15 +31,17 @@
   (MIT license, the Walnutpie Developers) is vendored under
   `inst/include/walnutpie`.
 
-* The warmup-phase initial mass is now seeded from the log-posterior gradient
-  at each chain's initial unconstrained position (`(1 - s) * |grad| + s`, a
-  Nutpie-style heuristic; `s` is the existing mass-smoothing constant),
-  replacing the previous identity (unit-mass) start; the initial step size is
-  unchanged. Sampled values for a given seed change as a result - this is a
-  draw-moving change, verified to stay within the pre-registered
-  distributional-equivalence band against the Stan-era baseline on all
-  reference tiers. It improves tuning at short warmup, especially for
-  large-`n` fits with many random-effect levels.
+* The first warmup transition runs under the unit mass at a step found as Stan
+  finds its first step (halved from 1 until one leapfrog step from the start is
+  accepted at 0.8 or more). From the second transition on, the mass starts
+  from one seeded with the log-posterior gradient at each chain's initial
+  unconstrained position (`(1 - s) * |grad| + s`, a Nutpie-style heuristic;
+  `s` is the existing mass-smoothing constant), where it used to start at the
+  identity (unit mass), and the step size adapts from 0.1. Sampled values for
+  a given seed change as a result - this is a draw-moving change, verified to
+  stay within the pre-registered distributional-equivalence band against the
+  Stan-era baseline on all reference tiers. It improves tuning at short
+  warmup, especially for large-`n` fits with many random-effect levels.
 
 * `fit$adaptation` gains `mean_leapfrog` and `mean_leapfrog_warmup`: the mean
   number of leapfrog (gradient evaluation) steps per transition, per chain,
