@@ -527,6 +527,19 @@ local({
   touching <- c(own_range[2L], own_range[2L] + 1)
   expect_identical(observe(route_of(plain0, touching))$warned, character())
 
+  # rows of positive weight with one distinct value: dbarts's creation warning
+  # says the scale and center come from every row, which is false under a pair
+  # the user gave, for it is installed; it still stands without one
+  flat <- d
+  flat$w <- 0
+  flat$w[1:10] <- 1
+  flat$y[1:10] <- 2
+  seen <- observe(fit_short(plain, flat, weights = w, bart_range = c(-100, 100)))
+  expect_identical(seen$value$range.route, "supplied")
+  expect_identical(seen$warned, character())
+  seen <- observe(fit_short(plain, flat, weights = w))
+  expect_true(any(grepl("fewer than two distinct values of the response", seen$warned, fixed = TRUE)))
+
   # a binary response has no range
   d$yb <- as.double(d$y > median(d$y))
   seen <- observe(stan4bart(yb ~ x + s + bart(u + v), d, bart_range = "lm", cores = 1L,

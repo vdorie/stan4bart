@@ -691,7 +691,14 @@ stan4bart_fit <-
     spec_call[["leaf.prior"]] <- end_node_prior
   }
 
-  bart_spec <- eval(spec_call)
+  # dbarts says here that the response's scale and center are taken from every
+  # row when fewer than two distinct values are in the likelihood, which is
+  # false under a range the user gave: it is installed on the sampler built
+  # from this spec. Other warnings pass.
+  bart_spec <- if (identical(object$range.route, "supplied") && !is.null(range_bart)) {
+    withCallingHandlers(eval(spec_call),
+                        dbartsScaleFallbackWarning = function(w) invokeRestart("muffleWarning"))
+  } else eval(spec_call)
   control.bart <- bart_spec$control
   model.bart   <- bart_spec$model
   data.bart    <- bart_spec$data
