@@ -4,7 +4,8 @@
 # squared gradient, freezing an inverse mass far below the posterior variance
 # into sampling. The first 30% of warmup now takes a one-sided bound and there
 # the mass estimate sees gradients clipped at 1e6; the mass and step size
-# estimates restart at 50, 100, 200, ... below half of warmup. init_r reaches
+# estimates restart at 50, 100, 200, ... below half of warmup, and the first
+# transition runs under the unit inverse mass at Stan's initial step. init_r reaches
 # the residual sd only up to 2, its default, so a far start is one in the
 # coefficients.
 #

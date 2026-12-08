@@ -254,8 +254,10 @@ namespace walnutpie {
  * configuration can hold the first iterations to a one-sided energy bound
  * (`WarmupConfigBuilder::early_window()`), clip the gradients the mass matrix
  * estimator observes there (`WarmupConfigBuilder::early_gradient_clip()`),
- * and restart the mass matrix and step size estimates in doubling windows
- * (`WarmupConfigBuilder::mass_matrix_switch_freq()`).
+ * restart the mass matrix and step size estimates in doubling windows
+ * (`WarmupConfigBuilder::mass_matrix_switch_freq()`), and run the first
+ * transition under the unit inverse mass matrix at Stan's initial step size
+ * (`WarmupConfigBuilder::unit_first_transition()`).
  *
  * @tparam F Type of log density/gradient function.
  * @tparam RNG Type of base random number generator.
@@ -319,6 +321,7 @@ class AdaptiveWalnuts {
     Eigen::VectorXd inv_mass;
     std::size_t depth;
     if (iteration_ == 0 && warmup_cfg_.get().unit_first_transition()) {
+      // the unit matrix is its own Cholesky factor
       inv_mass = Eigen::VectorXd::Ones(theta_.size());
       detail::NoOpStepSizeAdapter no_adaptation;
       theta_ = transition(inv_mass, inv_mass,

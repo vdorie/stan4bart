@@ -29,10 +29,23 @@ the adaptation handler, and selects the early window's bound itself.
 
 ---
 diff --git a/walnutpie/adaptive_walnuts.hpp b/walnutpie/adaptive_walnuts.hpp
-index 91dc467..915fec2 100644
+index 91dc467..c38ef7f 100644
 --- a/walnutpie/adaptive_walnuts.hpp
 +++ b/walnutpie/adaptive_walnuts.hpp
-@@ -316,14 +316,19 @@ class AdaptiveWalnuts {
+@@ -254,8 +254,10 @@ namespace walnutpie {
+  * configuration can hold the first iterations to a one-sided energy bound
+  * (`WarmupConfigBuilder::early_window()`), clip the gradients the mass matrix
+  * estimator observes there (`WarmupConfigBuilder::early_gradient_clip()`),
+- * and restart the mass matrix and step size estimates in doubling windows
+- * (`WarmupConfigBuilder::mass_matrix_switch_freq()`).
++ * restart the mass matrix and step size estimates in doubling windows
++ * (`WarmupConfigBuilder::mass_matrix_switch_freq()`), and run the first
++ * transition under the unit inverse mass matrix at Stan's initial step size
++ * (`WarmupConfigBuilder::unit_first_transition()`).
+  *
+  * @tparam F Type of log density/gradient function.
+  * @tparam RNG Type of base random number generator.
+@@ -316,14 +318,20 @@ class AdaptiveWalnuts {
     * tuning parameters and provides a proper Markov chain.
     */
    void operator()() {
@@ -46,6 +59,7 @@ index 91dc467..915fec2 100644
 -                 : transition<detail::EnergyBound::TwoSided>(inv_mass,
 -                                                             chol_mass, depth);
 +    if (iteration_ == 0 && warmup_cfg_.get().unit_first_transition()) {
++      // the unit matrix is its own Cholesky factor
 +      inv_mass = Eigen::VectorXd::Ones(theta_.size());
 +      detail::NoOpStepSizeAdapter no_adaptation;
 +      theta_ = transition(inv_mass, inv_mass,
@@ -59,7 +73,7 @@ index 91dc467..915fec2 100644
      if (mass_restart_due() &&
          mass_estimator_.restart(theta_, grad_, iteration_)) {
        adam_.restart();
-@@ -425,28 +430,58 @@ class AdaptiveWalnuts {
+@@ -425,28 +433,58 @@ class AdaptiveWalnuts {
    std::size_t iter() const noexcept { return iteration_; }
  
   private:
