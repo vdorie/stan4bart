@@ -74,7 +74,14 @@
             machine's cores up to \code{chains}, and at most 2 under
             \command{R CMD check}; it was \code{getOption("mc.cores", 1L)}.
             Draws no longer depend on \code{cores}, and chain 1 is the
-            one-chain fit at the same seed.
+            one-chain fit at the same seed. Predictions from the kept trees,
+            and the BART fits \code{store = "trees"} recomputes, run across
+            the chains on threads, as many as \code{getOption("mc.cores")}
+            gives when set and otherwise
+            \code{dbarts::defaultNumThreads(chains)}, read when they run
+            rather than kept with the fit;
+            \code{bart_args = list(predictParallelCutoff = )} is passed on to
+            them.
       \item A chain that fails stops the fit with an error naming the chain;
             where chains ran in parallel it used to warn and rerun every
             chain serially.
@@ -131,6 +138,12 @@
   }
   \subsection{BUG FIXES}{
     \itemize{
+      \item A fit kept with \code{bart_args = list(keepTrees = TRUE)} and
+            saved with \code{saveRDS()} predicts and gives its trees when read
+            back. 0.0-13 held the trees only in the session that made the fit,
+            and a fit read back stopped with "predictBART called on NULL
+            external pointer". The saved fit holds every chain's trees and one
+            copy of the BART data.
       \item Random effects of test rows and of \code{predict()}'s new rows are
             matched to their grouping levels by name. When the grouping factor
             listed a level that no fitted row holds, such as one held only by

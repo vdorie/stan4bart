@@ -290,7 +290,12 @@
   chain's number, so chain 1 is the one-chain fit at the same seed. With
   `verbose` above 1, one progress line counts every chain, and `verbose`
   output is no longer silenced when `cores` is above 1. The package no longer
-  imports parallel.
+  imports parallel. Predictions from the kept trees, and the BART fits that
+  `store = "trees"` recomputes, also run across the chains on threads, as many
+  as `getOption("mc.cores")` gives when set and otherwise
+  `dbarts::defaultNumThreads(chains)`, read when they run rather than kept
+  with the fit; `bart_args = list(predictParallelCutoff = )` is passed on to
+  them.
 
 * A chain that fails, such as on a parametric draw that is not finite, stops
   every chain with an error naming the chain. Where 0.0-13 ran chains in
@@ -382,8 +387,7 @@
   `printEvery`, `printCutoffs`), the control, data and environment it builds
   (`control`, `data`, `parentEnv`), and the fit, cutoff and sparse-layout
   settings of paths it never takes (`keepTrainingFits`, `keepFits`,
-  `categoricalExhaustiveCap`, `testFitParallelCutoff`, `predictParallelCutoff`,
-  `sparseDensityThreshold`). The message says where the setting is made.
+  `categoricalExhaustiveCap`, `testFitParallelCutoff`, `sparseDensityThreshold`). The message says where the setting is made.
   Each was dropped without a word, except `keepTrainingFits`, `verbose`,
   `printEvery` and `printCutoffs`, which were passed on (the last three printed
   the sampler's progress), and `rngSeed`, which was taken into the one BART control that every
@@ -420,6 +424,12 @@
   one-chain fit's trees in 0.0-13.1.
 
 ## Bug fixes
+
+* A fit kept with `bart_args = list(keepTrees = TRUE)` and saved with
+  `saveRDS()` predicts and gives its trees when read back. 0.0-13 held the
+  trees only in the session that made the fit, and a fit read back stopped
+  with "predictBART called on NULL external pointer". The saved fit holds every
+  chain's trees and one copy of the BART data.
 
 * Random effects of test rows and of `predict()`'s new rows are matched to
   their grouping levels by name. When the grouping factor listed a level that
