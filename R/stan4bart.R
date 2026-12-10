@@ -133,11 +133,11 @@ stan4bart <-
   # The offset argument as written, each name that is not a column of the data
   # read now: test and new rows are read for it by the expression, as for the
   # weights.
-  if (!is.null(mc$offset)) {
+  if (!is.null(mc[["offset"]])) {
     offset_env <- environment(formula)
     if (is.null(offset_env)) offset_env <- parent.frame()
-    result$offset_expr <- freeze_weights_expression(mc$offset, names(data), offset_env)
-    result$offset_label <- paste(deparse(mc$offset, width.cutoff = 500L), collapse = "")
+    result$offset_expr <- freeze_weights_expression(mc[["offset"]], names(data), offset_env)
+    result$offset_label <- paste(deparse(mc[["offset"]], width.cutoff = 500L), collapse = "")
   }
   if (!is.null(glmod$X)) {
     result$X <- glmod$X

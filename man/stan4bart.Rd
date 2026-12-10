@@ -105,8 +105,11 @@ stan4bart(formula,
   with its weights and offset: a row the fit drops is omitted under
   \code{na.omit} and missing under \code{na.exclude} and the default. Under
   \code{offset_type} \code{"fixef"} or \code{"parametric"}, both
-  experimental, the counterfactual takes the observed offset, so pass
-  \code{offset_test} when the offset depends on the treatment. Only one of
+  experimental, the counterfactual takes the observed offset. When the offset
+  depends on the treatment, give it through the \code{offset} argument and pass
+  its value at the counterfactual rows as \code{offset_test}, which replaces
+  the argument's; an \code{offset()} term in the formula is kept and
+  \code{offset_test} adds to it, so it then carries only the difference. Only one of
   \code{test} and \code{treatment} can be supplied.}
   \item{offset_test}{optional vector which will be added to the test
   predictions: one number, or one per row of \code{test}. A missing value on
@@ -176,8 +179,10 @@ stan4bart(formula,
   draws are stored, however whenever they were present in the fit the
   supplied value is used instead. In a \code{treatment} fit the part replaced
   takes the observed offset in the counterfactual rows as well, so it carries
-  no treatment effect; pass \code{offset_test} when the offset depends on the
-  treatment.}
+  no treatment effect. When the offset depends on the treatment, give it through
+  \code{offset} and pass its value at the counterfactual rows as
+  \code{offset_test}, which replaces the argument's and adds to any
+  \code{offset()} term.}
   \item{seed}{Optional integer specifying the desired pRNG \link[=set.seed]{seed}.
   It should not be needed when running single-threaded - calling
   \code{\link{set.seed}} will suffice. The primary use of \code{seed} is to

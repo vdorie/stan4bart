@@ -330,6 +330,19 @@ expect_equal(predict(f_expr, dtt5, type = "ev"), extract(f_expr, sample = "test"
 expect_equal(predict(f_term, dtt5, type = "ev", offset = 1:10) - predict(f_term, dtt5, type = "ev"),
              matrix(1:10, 10, 10 * 3, byrow = FALSE)[, seq_len(ncol(predict(f_term, dtt5, type = "ev")))],
              check.attributes = FALSE, tolerance = 1e-8)
+# a fit given only offset_test or only offset_type has no offset argument: its
+# predictions at new rows carry no offset, at one row and at the test row count
+f_none <- fit_it(d, test = d[1:12, ])
+f_ot <- fit_it(d, test = d[1:12, ], offset_test = seq(-1, 1, length.out = 12))
+f_ty <- fit_it(d, test = d[1:12, ], offset_type = "default")
+expect_null(f_ot$offset_expr)
+expect_null(f_ty$offset_expr)
+for (nr in c(1L, 12L, 20L)) {
+  nd_r <- d[21:(20 + nr), ]
+  expect_identical(predict(f_ot, nd_r, type = "ev"), predict(f_none, nd_r, type = "ev"))
+  expect_identical(predict(f_ty, nd_r, type = "ev"), predict(f_none, nd_r, type = "ev"))
+}
+expect_identical(dim(predict(f_ty, d[1:12, ])), c(12L, 10L))
 # predict(offset =) agrees with the term plus offset_test, continuous and binary
 expect_equal(predict(f_term, dtt5, type = "ev", offset = 2), extract(f_add, sample = "test"),
              check.attributes = FALSE, tolerance = 1e-8)

@@ -1168,7 +1168,7 @@ predict.stan4bartFit <-
   if (is.null(mc[["newdata"]]) || is.null(newdata)) {
     # the training rows are drawn at the offset the fit read; predict() does
     # not replace it as dbarts's does, so one given here would be ignored
-    if (!is.null(mc$offset))
+    if (!is.null(mc[["offset"]]))
       stop("'offset' is read only with 'newdata'; without it predict() gives the draws at the training rows, ",
            "at the offset the fit was given", call. = FALSE)
     if (is.null(weights))
@@ -1254,12 +1254,12 @@ predict.stan4bartFit <-
     # terms and its offset argument evaluated there, plus the offset given
     fit_offset <- model.offset(testData$frame)
     argument <- offset_argument_value(object, newdata, n_rows)
-    if (identical(argument, FALSE) && is.null(mc$offset))
+    if (identical(argument, FALSE) && is.null(mc[["offset"]]))
       stop("the fit's 'offset' was given as ", object$offset_label,
            ", which cannot be evaluated on the rows of 'newdata'; give 'offset' for them", call. = FALSE)
     if (is.numeric(argument))
       fit_offset <- if (is.null(fit_offset)) argument else fit_offset + argument
-    given <- if (is.null(mc$offset)) NULL else offset
+    given <- if (is.null(mc[["offset"]])) NULL else offset
     if (!is.null(given)) {
       if (!is.numeric(given) && !(is.logical(given) && all(is.na(given))))
         stop("'offset' must be numeric", call. = FALSE)
