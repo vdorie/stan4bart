@@ -32,6 +32,15 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
   # define the sub-model frames as applicable
   if (type %in% c("all", "fixed") && !is.null(object$X)) {
     orig.fixed.levs <- get.orig.levs(object, type = "fixed")
+    # the fixed design was built on the rows the fixed part itself kept, whose
+    # unused levels the model frame drops: a level held only by a row dropped
+    # for a missing value has no column, in the design or in the coefficients
+    if (!is.null(orig.fixed.levs)) {
+      fixed.frame <- model.frame(object, type = "fixed")
+      kept <- setdiff(seq_len(nrow(fixed.frame)), attr(object$frame, "na.action.fixed"))
+      for (n in names(orig.fixed.levs))
+        orig.fixed.levs[[n]] <- orig.fixed.levs[[n]][orig.fixed.levs[[n]] %in% as.character(fixed.frame[[n]][kept])]
+    }
 
     terms <- delete.response(terms(object, type = "fixed"))
     if (delete_weights)

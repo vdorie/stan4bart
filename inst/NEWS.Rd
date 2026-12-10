@@ -98,6 +98,10 @@
       \item A \code{treatment} fit given an \code{offset} left it out of the
             counterfactual rows, so the effect was off by the offset; they now
             take the fit's offset, and \code{offset_test} replaces it when given.
+      \item A fit with a fixed factor, \code{test} or \code{treatment} data, and a
+            dropped row that held the only instance of a level of the factor
+            stopped with "newdata missing old fixef names" when its test sample
+            was extracted, as in 0.0-13; the test sample now extracts.
       \item \code{offset_test} must be one number or one per test row, and a
             missing value on a test row the fit keeps stops the fit, unless the
             action is \code{na.omit} or \code{na.exclude}, which drop the row

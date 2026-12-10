@@ -217,6 +217,28 @@ for (act in list(na.omit, na.exclude)) {
 # the default keeps the refusal, and so does a counterfactual's offset_test
 expect_error(fit_it(d, test = dto, offset_test = ot3), "the offset of test row 5 is missing")
 
+# a level of a fixed factor that only a dropped row holds has no column: the
+# training design and the test and counterfactual designs agree on that, so
+# test and treatment fits extract, and match the fit on the rows left
+dlev <- d
+dlev$f <- as.character(dlev$f)
+dlev$f[5L] <- "rare"
+dlev$f <- factor(dlev$f)
+dlev$z[5L] <- NA
+dlev_left <- dlev[-5L, ]
+dlev_left$f <- droplevels(dlev_left$f)
+form_f <- y ~ bart(x1 + x2) + z + f + tr
+for (act in list(na.omit, na.exclude)) {
+  f_lev <- fit_it(dlev, form_f, treatment = quote(tr), na.action = act)
+  f_left <- fit_it(dlev_left, form_f, treatment = quote(tr), na.action = na.omit)
+  expect_identical(colnames(f_lev$X), colnames(f_left$X))
+  ev_lev <- extract(f_lev, "ev", sample = "test")
+  ev_left <- extract(f_left, "ev", sample = "test")
+  expect_identical(if (identical(act, na.omit)) ev_lev else ev_lev[-5L, , drop = FALSE], ev_left)
+}
+f_tst <- fit_it(dlev, y ~ bart(x1 + x2) + z + f, test = d[1:8, ], na.action = na.omit)
+expect_identical(dim(extract(f_tst, "ev", sample = "test")), c(8L, 10L))
+
 # treatment: the counterfactual rows follow the fit's own rows. A row the fit
 # drops is dropped from them as well: omitted under na.omit, padded with NA
 # otherwise, with no NaN draw and no warning

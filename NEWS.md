@@ -388,6 +388,12 @@
   it is cut by the rows the fit drops; it used to be recycled onto the wrong
   rows.
 
+* A fit with a fixed factor, `test` or `treatment` data, and a dropped row that
+  held the only instance of one of the factor's levels stopped with "newdata
+  missing old fixef names" when its test sample was extracted (0.0-13 stopped
+  at the same point). The level has no coefficient, as no row the fit keeps
+  holds it, and the test sample now extracts.
+
 * A coefficient prior many orders of magnitude wider than the posterior, such
   as `normal(0, 1e8, autoscale = FALSE)`, now fits as a flat prior does;
   chains could stay far from the posterior.
