@@ -68,16 +68,14 @@ expect_true(chains_differ(three$stan["aux.1", , ]))
 offset <- rep(0.1, nrow(df))
 expect_true(chains_differ(fit_continuous(chains = 3L, cores = 2L, offset = offset,
                                          offset_type = "bart")$stan))
-# So does its BART part, a seed in bart_args included, which gives chain 1 the
-# one-chain fit's: with a user offset in place of the parametric part, a binary
-# fit's BART draws depend on nothing else.
-bart_seeded <- list(n.trees = 11L, seed = 7L)
-bart_only <- fit_binary(chains = 3L, cores = 2L, offset = offset, offset_type = "parametric",
-                        bart_args = bart_seeded)
+# So does its BART part, chain 1's being the one-chain fit's: with a user
+# offset in place of the parametric part, a binary fit's BART draws depend on
+# nothing else. (bart_args takes no seed; the fit's seed seeds both parts.)
+bart_only <- fit_binary(chains = 3L, cores = 2L, offset = offset, offset_type = "parametric")
 expect_true(chains_differ(bart_only$bart_train))
 expect_identical(bart_only$bart_train[, , 1L],
-                 fit_binary(chains = 1L, cores = 1L, offset = offset, offset_type = "parametric",
-                            bart_args = bart_seeded)$bart_train[, , 1L])
+                 fit_binary(chains = 1L, cores = 1L, offset = offset,
+                            offset_type = "parametric")$bart_train[, , 1L])
 
 # an unseeded fit draws its seeds from R's generator and advances it; a seeded
 # one leaves the generator as it found it
