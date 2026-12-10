@@ -1,8 +1,8 @@
 # mvbart: correlated continuous outcomes, one forest each
 
 Status: proposal, 2026-12-03. Rulings: dbarts dec-B863 (mvbart ships in 0.0-14 once its shape is settled),
-dec-B865 (the prior below), dec-B866 (the name stays mvbart), dec-B867 (rows with a missing predictor are
-kept). Plan: docs/plans/stan4bart-mvbart-shape.md. Background: dbarts docs/design/correlated-outcomes.md,
+dec-B865 (the prior below), dec-B897 (that default kept, the calibrated inverse-Wishart an option), dec-B866
+(the name stays mvbart), dec-B867 (rows with a missing predictor are kept). Plan: docs/plans/stan4bart-mvbart-shape.md. Background: dbarts docs/design/correlated-outcomes.md,
 section (B), and its July landing note, which built the composition this note keeps.
 
 ## The model
@@ -80,6 +80,23 @@ The exact check of this block: run with no rows, the Sigma-and-a update must kee
 P(sd_k < sigest_k) at 0.9 and each correlation uniform. That checks the stationary distribution against the
 published marginals, not against a re-derivation of the conditionals, and holding a_k fixed fails it.
 
+### The calibrated inverse-Wishart, an option (dec-B897)
+
+The study (200 data sets per setting, 22 settings; two referees) found the inverse-Wishart that gives each
+variance bart()'s prior better than the half-t on the means and the correlation's coverage, and worse where the
+predictors explain about 99 percent of each outcome. With no published work behind it the default stays the
+half-t, which Esser et al. argue for, and the inverse-Wishart is selectable as `prior = list(type =
+"inverse.wishart")`, the help recommending it from our simulations:
+
+    Sigma ~ IW(nu + q - 1, diag(sigest_1^2, ..., sigest_q^2) qchisq(1 - quant, nu)),   nu = 3 by default,
+
+so each variance is scaled inverse chi-square with nu degrees of freedom and P(sd_k < sigest_k) = quant, bart()'s
+sigdf and sigquant, and at q = 1 it is bart()'s prior (dbarts computes its scale from 1 - quant too). Each
+correlation has density proportional to (1 - r^2)^((nu - 2)/2) (Barnard, McCulloch and Meng 2000, eq. 7). Its
+conditional is IW(nu + q - 1 + n, S + E'E), with no auxiliary scales. It starts from (E'E + S) / (n + nu + q - 1)
+after the uncoupled sweep, as the study's harness did, where the half-t starts from a draw; its exact check is
+the same no-rows run, each draw independent.
+
 ## Rows, trees and methods
 
 - Rows: `na.action = dbarts::na.keepPredictors` (dec-B867), passed to the model frame explicitly; a row missing a
@@ -101,6 +118,8 @@ published marginals, not against a re-derivation of the conditionals, and holdin
 - Esser, Maia, Parnell, Bosmans, van Dongen, Klausch, Murphy (2025). Seemingly unrelated Bayesian additive
   regression trees for cost-effectiveness analyses in healthcare. Annals of Applied Statistics; arXiv
   2404.02228v3.
+- Barnard, McCulloch, Meng (2000). Modeling covariance matrices in terms of standard deviations and
+  correlations, with application to shrinkage. Statistica Sinica 10, 1281-1311.
 - Huang, Wand (2013). Simple marginally noninformative prior distributions for covariance matrices. Bayesian
   Analysis 8(2), 439-452, doi:10.1214/13-BA815.
 - Alvarez, Niemi, Simpson (2014). Bayesian inference for a covariance matrix. Annual Conference on Applied

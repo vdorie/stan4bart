@@ -91,7 +91,11 @@
             takes the forest settings \code{stan4bart} takes (\code{power},
             \code{base}, \code{split.probs}, \code{leaf.prior} or \code{k},
             \code{monotone}, \code{interactions}, \code{blocks}), applied to
-            every outcome's forest.
+            every outcome's forest. The errors' covariance takes Esser et
+            al.'s half-\eqn{t} prior by default; \code{prior = list(type =
+            "inverse.wishart")} gives each error variance \code{bart}'s
+            prior instead, which the help recommends from the package
+            authors' own simulations.
       \item \code{store = "trees"} keeps the trees rather than the full matrix
             of BART fits, which shrinks large fit objects considerably;
             \code{extract}, \code{fitted} and \code{predict} work either way.

@@ -66,11 +66,16 @@ mvbart(formula,
   \item{n.trees}{positive integer; the number of trees in each outcome's
   model.}
   \item{prior}{an optional named list setting the prior on \eqn{\Sigma}, with
-  elements \code{df}, a positive number (default 2), and \code{quant}, a
-  probability (default 0.9); either may be left out. Each error standard
-  deviation has a half-\eqn{t} prior with \code{df} degrees of freedom, scaled
-  so that it lies below the outcome's \code{sigest} with probability
-  \code{quant}. See Details.}
+  elements \code{type}, \code{"half.t"} (the default) or
+  \code{"inverse.wishart"}; \code{df}, a positive number; and \code{quant}, a
+  probability (default 0.9); any may be left out. Under \code{"half.t"} each
+  error standard deviation has a half-\eqn{t} prior with \code{df} degrees of
+  freedom (default 2); under \code{"inverse.wishart"} each error variance has
+  \code{\link[dbarts]{bart}}'s prior, a scaled inverse chi-square with
+  \code{df} degrees of freedom (default 3), \code{df} and \code{quant} taking
+  the meaning of \code{bart}'s \code{sigdf} and \code{sigquant}. Either way
+  each standard deviation lies below the outcome's \code{sigest} with
+  probability \code{quant}. See Details.}
   \item{sigest}{\code{NULL}, or \eqn{q} positive numbers, a rough estimate of
   each outcome's error standard deviation, at which the prior is
   calibrated. \code{NULL} takes the estimate \code{\link[dbarts]{bart}} would
@@ -113,8 +118,9 @@ mvbart(formula,
 }
 \details{
   \subsection{The prior on the error covariance}{
-    \eqn{\Sigma} takes the prior of Huang and Wand (2013), as Esser et al.
-    (2025) use it: with \eqn{\nu} = \code{df},
+    By default \eqn{\Sigma} takes the prior of Huang and Wand (2013), as Esser
+    et al. (2025) use it, following their argument for it: with \eqn{\nu} =
+    \code{df},
     \deqn{\Sigma \mid a \sim \mathrm{IW}(\nu + q - 1,\ 2\nu\,
       \mathrm{diag}(1/a_1, \ldots, 1/a_q)), \quad
       a_k \sim \mathrm{IG}(1/2, 1/A_k^2).}{Sigma | a ~ IW(df + q - 1, 2 df
@@ -132,6 +138,29 @@ mvbart(formula,
     that its error is small against its total variation; calibrating each
     standard deviation at \code{sigest} keeps the prior on the scale of the
     errors.
+
+    \code{prior = list(type = "inverse.wishart")} takes, with \eqn{\nu} =
+    \code{df},
+    \deqn{\Sigma \sim \mathrm{IW}(\nu + q - 1,\ \mathrm{diag}(s_1^2, \ldots,
+      s_q^2)\, \chi^2_{\nu}(1 - \code{quant})),}{Sigma ~ IW(df + q - 1,
+      diag(sigest^2) qchisq(1 - quant, df)),}
+    \eqn{s_k} the outcome's \code{sigest}, so that each error variance has
+    \code{\link[dbarts]{bart}}'s prior on \eqn{\sigma^2} and, with one
+    outcome, \eqn{\Sigma} would have that prior exactly. Each correlation has
+    density proportional to \eqn{(1 - r^2)^{(\nu - 2) / 2}}{(1 - r^2)^((df -
+    2) / 2)} (Barnard et al., 2000). Against the half-\eqn{t}, it puts far less
+    mass on standard deviations well below \code{sigest}.
+
+    The package authors recommend \code{prior = list(type =
+    "inverse.wishart")}. The recommendation rests on their own simulations, not
+    on published work. On simulated data, in the designs of Esser et al. (2025)
+    and others, it estimated the outcomes' means clearly more accurately than
+    the default in 11 of 39 comparisons, clearly less accurately in 1 and
+    alike in the rest, and its intervals for the error correlation covered the
+    true value more often. Its limit is outcomes the predictors explain almost
+    entirely, about 99 percent, where it overstated the error standard
+    deviations and pulled a strong error correlation toward 0, and the
+    default did better.
   }
   \subsection{The sampler}{
     Given the other outcomes' current errors, one outcome's step is an
@@ -140,8 +169,8 @@ mvbart(formula,
     conditional variance. These are set on the outcome's
     \code{\link[dbarts]{dbarts}} sampler through its \code{setOffset} and
     \code{setSigma} methods. After every outcome has been updated,
-    \eqn{\Sigma} and the \eqn{a_k} are drawn from their conditionals
-    (Huang and Wand, 2013, section 4.1) given the errors. The routine is built
+    \eqn{\Sigma} and, under the half-\eqn{t}, the \eqn{a_k} are drawn from
+    their conditionals (Huang and Wand, 2013, section 4.1) given the errors. The routine is built
     on the public \code{dbarts} R interface and adds no compiled code.
   }
   \subsection{Diagnostics}{
@@ -190,10 +219,11 @@ mvbart(formula,
   \item{\code{xlevels}}{the levels of each factor predictor, which new rows
   are framed with.}
   \item{\code{n.samples}, \code{n.burn}, \code{n.chains}}{sampler settings.}
-  \item{\code{prior}}{the prior in force: \code{df}, \code{quant}, and per
-  outcome \code{sigest}, \code{sigest.fallback} (whether the outcome's
-  standard deviation stood in for the regression's) and the half-\eqn{t}
-  scales \code{A}.}
+  \item{\code{prior}}{the prior in force: \code{type}, \code{df},
+  \code{quant}, and per outcome \code{sigest}, \code{sigest.fallback}
+  (whether the outcome's standard deviation stood in for the regression's) and
+  either the half-\eqn{t} scales \code{A} or the inverse-Wishart scale's
+  diagonal \code{scale}.}
   \item{\code{mixing}}{named vector of the split rank-normalized R-hats (Vehtari
   et al., 2021) of each outcome's error standard deviation, \dQuote{\var{y} sd},
   and of its in-sample fit, \dQuote{\var{y} fit}, the draw-by-draw root mean
@@ -210,6 +240,10 @@ mvbart(formula,
   Alvarez, I., Niemi, J. and Simpson, M. (2014). Bayesian inference for a
   covariance matrix. \emph{Annual Conference on Applied Statistics in
   Agriculture}, 71--82.
+
+  Barnard, J., McCulloch, R. and Meng, X.-L. (2000). Modeling covariance
+  matrices in terms of standard deviations and correlations, with application
+  to shrinkage. \emph{Statistica Sinica} \bold{10}(4), 1281--1311.
 
   Esser, J., Maia, M., Parnell, A. C., Bosmans, J. E., van Dongen, J. M.,
   Klausch, T. and Murphy, K. (2025). Seemingly unrelated Bayesian additive

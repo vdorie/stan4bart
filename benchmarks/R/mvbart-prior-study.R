@@ -4,14 +4,17 @@
 #   shipped     mvbart's prior (Huang and Wand, df 2, each sd calibrated at sigest, q 0.9)
 #   asbuilt     the inverse-Wishart as first built: IW(q + 2, diag(var(Y)))
 #   calibrated  an inverse-Wishart giving each variance bart()'s prior, chisq(3, 0.9) at sigest:
-#               IW(q + 2, diag(sigest^2 qchisq(0.1, 3)))
+#               IW(q + 2, diag(sigest^2 qchisq(1 - 0.9, 3))), mvbart's
+#               prior = list(type = "inverse.wishart"); the study's runs, made before that option,
+#               took qchisq(0.1, 3), which differs from bart()'s 1 - 0.9 in the last bit
 #   bart        separate dbarts::bart() fits per outcome
 # and, on request, half-t arms at other degrees of freedom:
 #   halft-df<d> mvbart's prior at df d (mvbart(prior = list(df = d))), each sd still calibrated
 #               at sigest, q 0.9; halft-df3 is subart's default (Esser et al.'s package)
 # The mvbart arms run through run_mvbart_loop, a copy of mvbart's sampling loop whose
 # covariance step is the arm's; "check" shows the copy reproduces mvbart() bit for bit under
-# the shipped arm and under halft-df3, so no other prior enters the package. Every arm, bart()'s
+# the shipped arm, under halft-df3 and, for the calibrated arm, under
+# prior = list(type = "inverse.wishart"). Every arm, bart()'s
 # too, runs mvbart's defaults (4 chains, 1000 burn-in, 1000 kept, 75 trees) times a common
 # chain-length multiplier, 1 unless asked, so the arms differ only in the model.
 #
@@ -152,13 +155,12 @@ covariance_arm <- function(arm, Y, prior) {
   inverse_wishart <- function(df, Psi)
     list(init = function(E) list(Sigma = (crossprod(E) + Psi) / (n + df)),
          draw = function(E, state) list(Sigma = riw(df + n, Psi + crossprod(E))))
-  draw_covariance <- stan4bart:::mvbart_draw_covariance
   if (!identical(halft_df(arm), NA_real_))
-    return(list(init = function(E) draw_covariance(E, 2 / prior$A^2, prior),
-                draw = function(E, state) draw_covariance(E, state$a, prior)))
+    return(list(init = function(E) stan4bart:::mvbart_covariance_start(E, prior),
+                draw = function(E, state) stan4bart:::mvbart_draw_covariance(E, state, prior)))
   switch(arm,
     asbuilt = inverse_wishart(q + 2, diag(apply(Y, 2L, var), q)),
-    calibrated = inverse_wishart(3 + q - 1, diag(prior$sigest^2 * qchisq(0.1, 3), q)),
+    calibrated = inverse_wishart(3 + q - 1, diag(prior$sigest^2 * qchisq(1 - 0.9, 3), q)),
     stop("unknown arm '", arm, "'"))
 }
 
@@ -369,7 +371,8 @@ summarize_dir <- function(outdir) {
 
 ## ---- the bitwise check -----------------------------------------------------------------------
 ## The loop under the shipped arm against mvbart() on three seeds and two cells, one with factor
-## predictors; Sigma, training and test fits must be identical.
+## predictors, then with forest settings, the half-t arms and the calibrated arm; Sigma,
+## training and test fits must be identical.
 check_loop <- function(n.samples = 200L, n.burn = 200L, n.chains = 2L) {
   ok <- TRUE
   for (cellName in c("friedman-q3-n250", "cea-n140-r-0.25")) for (seed in 1:3) {
@@ -425,6 +428,24 @@ check_loop <- function(n.samples = 200L, n.burn = 200L, n.chains = 2L) {
               df3.vs.shipped = !identical(loop$df3$Sigma, loop$shipped$Sigma))
     cat(sprintf("halft arms, seed %d: %s\n", seed,
                 paste(names(same), ifelse(same, "as required", "NOT as required"), collapse = ", ")))
+    ok <- ok && all(same)
+  }
+  ## the calibrated arm against mvbart(prior = list(type = "inverse.wishart")), at 2 and 3 outcomes
+  for (cellName in c("friedman-q2-n250", "friedman-q3-n250")) for (seed in 1:2) {
+    set.seed(seed)
+    data <- simulate_cell(CELLS[[cellName]])
+    train <- data.frame(data$Y, data$X, check.names = FALSE)
+    formula <- as.formula(paste0("cbind(", paste(colnames(data$Y), collapse = ", "), ") ~ ",
+                                 paste(names(data$X), collapse = " + ")))
+    fit <- mvbart(formula, data = train, test = data$Xtest, n.samples = n.samples, n.burn = n.burn,
+                  n.chains = n.chains, seed = seed, prior = list(type = "inverse.wishart"))
+    loop <- run_mvbart_loop(data$Y, data$X, data$Xtest, "calibrated", seed, n.samples, n.burn,
+                            n.chains, keep.train = TRUE)
+    same <- c(Sigma = identical(unname(fit$Sigma), loop$Sigma),
+              train = identical(unname(fit$train), loop$train),
+              test = identical(unname(fit$test), loop$test))
+    cat(sprintf("calibrated arm, %s seed %d: %s\n", cellName, seed,
+                paste(names(same), ifelse(same, "identical", "DIFFER"), collapse = ", ")))
     ok <- ok && all(same)
   }
   cat(if (ok) "loop reproduces mvbart bit for bit\n" else "loop DIFFERS from mvbart\n")

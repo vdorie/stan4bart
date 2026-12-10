@@ -86,9 +86,10 @@ expect_true(all(S11 * S22 - S12^2 > 0))            # positive determinant
 # scale-drift diagnostic stays well anchored (< 1 means no rescale needed)
 expect_true(max(fit$mMax) < 1.0)
 
-# the prior's record: df 2 and quant 0.9 by default; sigest is dbarts's own,
-# bart()'s on the same outcome; each A puts P(sd_k < sigest_k) at quant under
-# the half-t, in closed form
+# the prior's record: the half-t, df 2 and quant 0.9 by default; sigest is
+# dbarts's own, bart()'s on the same outcome; each A puts P(sd_k < sigest_k) at
+# quant under the half-t, in closed form
+expect_identical(fit$prior$type, "half.t")
 expect_equal(fit$prior$df, 2)
 expect_equal(fit$prior$quant, 0.9)
 for (k in 1:2) {
@@ -114,6 +115,26 @@ local({
   expect_equal(f$prior$sigest.fallback, c(y1 = TRUE, y2 = TRUE))
   expect_equal(f$prior$sigest, c(y1 = sd(wide$y1), y2 = sd(wide$y2)))
 })
+# the inverse-Wishart takes bart()'s sigdf of 3 by default, and each variance's
+# scale puts P(sd_k < sigest_k) at quant under its scaled inverse chi-square
+local({
+  fitIW <- function(prior)
+    mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L, n.burn = 1L,
+           n.chains = 1L, n.trees = 3L, seed = 5L, sigest = c(0.5, 2), prior = prior)
+  f <- fitIW(list(type = "inverse.wishart"))
+  expect_identical(f$prior$type, "inverse.wishart")
+  expect_equal(f$prior$df, 3)
+  expect_equal(f$prior$quant, 0.9)
+  expect_null(f$prior$A)
+  expect_equal(f$prior$scale, c(y1 = 0.25, y2 = 4) * qchisq(0.1, 3))
+  expect_equal(pchisq(f$prior$scale / f$prior$sigest^2, 3, lower.tail = FALSE), c(y1 = 0.9, y2 = 0.9))
+  f <- fitIW(list(type = "inverse.wishart", df = 5, quant = 0.75))
+  expect_equal(pchisq(f$prior$scale / f$prior$sigest^2, 5, lower.tail = FALSE), c(y1 = 0.75, y2 = 0.75))
+})
+for (bad in list(list(type = "wishart"), list(type = 1), list(type = c("half.t", "inverse.wishart"))))
+  expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L,
+                      n.burn = 1L, n.chains = 1L, n.trees = 3L, seed = 5L, prior = bad),
+               "prior 'type' must be \"half.t\" or \"inverse.wishart\"", fixed = TRUE)
 for (bad in list(list(scale = diag(2)), list(2), list(df = 0), list(df = c(2, 3)), list(quant = 1)))
   expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L,
                       n.burn = 1L, n.chains = 1L, n.trees = 3L, seed = 5L, prior = bad),
@@ -146,7 +167,7 @@ local({
   draw_covariance <- stan4bart:::mvbart_draw_covariance
   for (q in 2:3) {
     sigest <- c(0.3, 5, 1.2)[seq_len(q)]
-    prior <- list(df = 2, quant = 0.9, A = sigest / qt(0.95, 2))
+    prior <- list(type = "half.t", df = 2, quant = 0.9, A = sigest / qt(0.95, 2))
     E <- matrix(0.0, 0L, q)
     cov <- list(a = 2 / prior$A^2)
     n.draws <- 20000L
@@ -154,7 +175,7 @@ local({
     cors <- matrix(0.0, n.draws %/% 10L, q * (q - 1L) / 2L)
     ok <- tryCatch({
       for (it in seq_len(n.draws)) {
-        cov <- draw_covariance(E, cov$a, prior)
+        cov <- draw_covariance(E, cov, prior)
         if (it %% 10L == 0L) {
           sds[it %/% 10L, ] <- sqrt(diag(cov$Sigma))
           R <- cov2cor(cov$Sigma)
@@ -174,6 +195,53 @@ local({
     for (j in seq_len(ncol(cors))) {
       p <- suppressWarnings(ks.test(cors[, j], "punif", -1, 1)$p.value)
       expect_true(p > 0.001, info = sprintf("q = %d: correlation %d KS p = %.4f", q, j, p))
+    }
+  }
+})
+
+# The exact gate of the inverse-Wishart: with no rows each draw is the prior's
+# own, independent of the last, so each sd lies below its sigest with
+# probability quant and each correlation r has density proportional to
+# (1 - r^2)^((df - 2) / 2), (1 + r) / 2 being Beta(df / 2, df / 2) (Barnard,
+# McCulloch and Meng, 2000, eq. 7); at the default df 3 and at df 5 with quant
+# 0.75. At q = 1 the variance is bart()'s sigma prior, df sigest^2 rawScale /
+# chisq(df) with rawScale = qchisq(1 - quant, df) / df as dbarts calibrates it,
+# checked against draws of that formula. A wrong scale, df or quantile moves
+# the first reading; a scale that is not diagonal, the second.
+local({
+  oldSeed <- if (exists(".Random.seed", envir = .GlobalEnv)) get(".Random.seed", envir = .GlobalEnv)
+  on.exit(if (is.null(oldSeed)) rm(".Random.seed", envir = .GlobalEnv)
+          else assign(".Random.seed", oldSeed, envir = .GlobalEnv))
+  set.seed(20261210L)
+  for (setting in list(list(q = 2L, df = 3, quant = 0.9), list(q = 3L, df = 3, quant = 0.9),
+                       list(q = 2L, df = 5, quant = 0.75), list(q = 1L, df = 3, quant = 0.9))) {
+    q <- setting$q; df <- setting$df; quant <- setting$quant
+    sigest <- c(0.3, 5, 1.2)[seq_len(q)]
+    Y <- matrix(rnorm(20L * q), 20L, q, dimnames = list(NULL, paste0("y", seq_len(q))))
+    prior <- stan4bart:::mvbart_covariance_prior(list(type = "inverse.wishart", df = df, quant = quant),
+                                                 sigest, Y, data.frame(x = runif(20L)), colnames(Y))
+    E <- matrix(0.0, 0L, q)
+    n.draws <- 20000L
+    draws <- replicate(n.draws, stan4bart:::mvbart_draw_covariance(E, NULL, prior)$Sigma)
+    dim(draws) <- c(q, q, n.draws)
+    label <- sprintf("inverse-Wishart, q = %d, df %g, quant %g", q, df, quant)
+    for (k in seq_len(q)) {
+      below <- mean(sqrt(draws[k, k, ]) < sigest[k])
+      se <- sqrt(quant * (1 - quant) / n.draws)
+      expect_true(abs(below - quant) < 4 * se,
+                  info = sprintf("%s: P(sd_%d < sigest) = %.4f, se %.4f", label, k, below, se))
+    }
+    if (q > 1L) for (j in seq_len(q - 1L)) for (k in (j + 1L):q) {
+      r <- draws[j, k, ] / sqrt(draws[j, j, ] * draws[k, k, ])
+      p <- suppressWarnings(ks.test((1 + r) / 2, "pbeta", df / 2, df / 2)$p.value)
+      expect_true(p > 0.001, info = sprintf("%s: correlation %d-%d KS p = %.4f", label, j, k, p))
+    }
+    if (q == 1L) {
+      rawScale <- qchisq(1 - quant, df) / df
+      bart <- df * sigest^2 * rawScale / rchisq(n.draws, df)
+      p <- suppressWarnings(ks.test(draws[1L, 1L, ], bart)$p.value)
+      expect_true(p > 0.001, info = sprintf("%s: against bart()'s sigma prior, KS p = %.4f", label, p))
+      expect_equal(prior$scale, df * sigest^2 * rawScale, check.attributes = FALSE)
     }
   }
 })
@@ -673,7 +741,7 @@ refLoop <- function(setting, seed, n.samples, n.burn, n.trees)
     samplers[[k]]$setSigma(sd(Y[, k]))
     E[, k] <- Y[, k] - samplers[[k]]$run(0L, 1L)$train[, 1L]
   }
-  covariance <- stan4bart:::mvbart_draw_covariance(E, 2 / prior$A^2, prior)
+  covariance <- stan4bart:::mvbart_covariance_start(E, prior)
   Sigma <- array(0.0, c(q, q, n.samples)); train <- array(0.0, c(n, q, n.samples))
   for (it in seq_len(n.burn + n.samples)) {
     S <- covariance$Sigma
@@ -688,7 +756,7 @@ refLoop <- function(setting, seed, n.samples, n.burn, n.trees)
       E[, k] <- Y[, k] - fk
       if (it > n.burn) train[, k, it - n.burn] <- fk
     }
-    covariance <- stan4bart:::mvbart_draw_covariance(E, covariance$a, prior)
+    covariance <- stan4bart:::mvbart_draw_covariance(E, covariance, prior)
     if (it > n.burn) Sigma[, , it - n.burn] <- covariance$Sigma
   }
   list(Sigma = Sigma, train = train)
