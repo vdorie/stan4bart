@@ -207,7 +207,7 @@ local({
     else torn[[piece]] <- if (piece == "X") fit0$X[-1L, , drop = FALSE] else fit0[[piece]][-1L]
     expect_error(stan4bart:::stan4bart_fit(torn, torn$family, numeric(n), 1, range(d$y), -1L, 7L,
                                            3L, 1L, 1L, 1L, 2L, 9L, TRUE, FALSE, NULL, NULL, NULL,
-                                           list(n.trees = 5L)),
+                                           list(n.trees = 5L), environment()),
                  "are not on the same rows", fixed = TRUE, info = piece)
   }
 })

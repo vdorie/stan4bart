@@ -189,7 +189,7 @@ s4bRefusals <- c(
   verbose = "use stan4bart's own 'verbose' argument",
   printEvery = "stan4bart prints its own progress; see its 'verbose' argument",
   printCutoffs = "stan4bart prints its own progress; see its 'verbose' argument",
-  n.threads = "stan4bart runs each chain's BART sampler on one thread; 'cores' sets how many chains run at once",
+  n.threads = "stan4bart runs each chain on one thread; 'cores' sets how many chains run at once",
   control = "stan4bart builds the BART control itself; give its settings as bart_args entries",
   data = "stan4bart builds the BART data from the formula and 'data'",
   parentEnv = "stan4bart resolves the BART formula where it was called",
@@ -197,8 +197,8 @@ s4bRefusals <- c(
   keepTrainingFits = "stan4bart keeps each draw's fits; use store = \"trees\" to drop them from the fit, or keep_fits = FALSE to store no draws",
   keepFits = "stan4bart keeps each draw's fits; use store = \"trees\" to drop them from the fit, or keep_fits = FALSE to store no draws",
   categoricalExhaustiveCap = "only the grow-from-root scan reads it, and stan4bart never runs one",
-  testFitParallelCutoff = "it routes work to spare threads, and stan4bart runs each sampler on one thread",
-  predictParallelCutoff = "it routes work to spare threads, and stan4bart runs each sampler on one thread",
+  testFitParallelCutoff = "it routes a chain's test fit to threads beyond one per chain, and stan4bart runs no more threads than chains",
+  predictParallelCutoff = "it spreads a prediction over a sampler's threads, and stan4bart predicts with samplers of one thread",
   sparseDensityThreshold = "it lays out a sparse design, and stan4bart builds dense ones")
 for (nm in names(s4bRefusals))
   expect_error(fitWith(setNames(list(3L, 3L), c("n.trees", nm))),
@@ -219,6 +219,16 @@ expect_equal(data.nCuts@n.cuts, rep(20L, 3L))
 expect_true(validObject(fit.nCuts$state.bart$control))
 fit.nCutsDouble <- fitWith(list(n.trees = 3, n.cuts = 100, keepTrees = TRUE))
 expect_equal(fit.nCutsDouble$state.bart$data@n.cuts, rep(100L, 3L))
+
+# a named vector gives its elements as a list would, under store = "trees" too,
+# which adds keepTrees to it
+expect_identical(fitWith(c(n.trees = 3, n.cuts = 20))$bart_train,
+                 fitWith(list(n.trees = 3, n.cuts = 20))$bart_train)
+set.seed(21)
+fit.vecTrees <- stan4bart(y ~ bart(X1 + X2 + X3) + X4 + z + (1 | g.1), df, cores = 1, verbose = -1L,
+                          chains = 1, warmup = 3, iter = 6, store = "trees",
+                          bart_args = c(n.trees = 3, n.cuts = 20))
+expect_identical(fit.vecTrees$state.bart$data@n.cuts, rep(20L, 3L))
 
 # a 20-cut fit is not the default fit under one seed
 fit.defaultCuts <- fitWith(list(n.trees = 3))

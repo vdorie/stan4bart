@@ -55,14 +55,24 @@ check_bart_args_named <- function(bart_args, arg = "bart_args") {
   invisible(NULL)
 }
 
+# bart_args as a named list: NULL is none, and a named vector such as c(n.cuts = 20)
+# gives its elements, as a list would
+as_bart_args <- function(bart_args) {
+  bart_args <- as.list(bart_args)
+  check_bart_args_named(bart_args)
+  bart_args
+}
+
 # The dbartsControl names both stan4bart() and mvbart() refuse in bart_args, each with
 # the reason it cannot apply, 'who' naming the function. Each function sets the rest
 # of its own names in a table passed as 'own', a named character vector of reasons.
 # The first name given that is refused stops the call, naming
 # where the setting lives, rather than being overridden or dropped without a word.
 # keepTrainingFits and keepFits are refused because neither function can run without
-# the fits it reads; the three cutoffs and the grow-from-root cap are settings of
-# paths neither function takes.
+# the fits it reads. The two thread cutoffs route work to threads a sampler has beyond
+# one per chain, and neither function gives a sampler more threads than chains, nor
+# predicts with more than one; the sparse threshold and the grow-from-root cap are
+# settings of paths neither function takes.
 refuse_bart_args <- function(bart_args, who, own = character())
 {
   shared <- c(
@@ -71,10 +81,10 @@ refuse_bart_args <- function(bart_args, who, own = character())
     keepFits = paste0(who, " reads each sampler's fits, so they are always kept"),
     categoricalExhaustiveCap = paste0("only the grow-from-root scan reads it, and ",
                                       who, " never runs one"),
-    testFitParallelCutoff = paste0("it routes work to spare threads, and ", who,
-                                   " runs each sampler on one thread"),
-    predictParallelCutoff = paste0("it routes work to spare threads, and ", who,
-                                   " runs each sampler on one thread"),
+    testFitParallelCutoff = paste0("it routes a chain's test fit to threads beyond one per chain, and ",
+                                   who, " runs no more threads than chains"),
+    predictParallelCutoff = paste0("it spreads a prediction over a sampler's threads, and ", who,
+                                   " predicts with samplers of one thread"),
     sparseDensityThreshold = paste0("it lays out a sparse design, and ", who,
                                     " builds dense ones"))
   reasons <- c(own, shared)
@@ -272,7 +282,7 @@ stan4bart_fit <-
            callbackEnv,
            stan_args,
            bart_args,
-           bart_env = NULL)
+           bart_env)
 {
   matched_call <- match.call()
   
@@ -642,12 +652,6 @@ stan4bart_fit <-
     if (length(formals(callback)) != 3L) stop("callback function must take exactly 3 arguments")
   }
   
-  # have to make sure that leaf priors that are constructed as in chi(df, scale)
-  # work correctly
-  if (is.null(bart_args)) bart_args <- list()
-  if (!is.list(bart_args)) bart_args <- as.list(bart_args)
-  check_bart_args_named(bart_args)
-
   # dbarts spells the leaf prior 'leaf.prior'; dbartsSpec does not take the
   # old name, so it is refused here naming the new one rather than reported as
   # unrecognized
@@ -674,7 +678,7 @@ stan4bart_fit <-
             rngSeed = "use stan4bart's own 'seed' argument",
             keepTrainingFits = keep_fits_reason,
             keepFits = keep_fits_reason,
-            n.threads = "stan4bart runs each chain's BART sampler on one thread; 'cores' sets how many chains run at once",
+            n.threads = "stan4bart runs each chain on one thread; 'cores' sets how many chains run at once",
             control = "stan4bart builds the BART control itself; give its settings as bart_args entries",
             data = "stan4bart builds the BART data from the formula and 'data'",
             parentEnv = "stan4bart resolves the BART formula where it was called"))
@@ -719,8 +723,6 @@ stan4bart_fit <-
       stop("'useQuantiles' must be TRUE or FALSE", call. = FALSE)
     data.bart@useQuantiles <- use_quantiles
   }
-  evalEnv <- sys.frame(sys.nframe())
-
   # dbarts::dbartsSpec resolves the control/model/data triple and the family
   # token exactly as dbarts() does, so every model-level knob it understands -
   # the priors, monotone, interactions(), blocks() - rides through bart_args
@@ -754,11 +756,10 @@ stan4bart_fit <-
          " response; the other dbarts families are not wired into the Gibbs loop",
          call. = FALSE)
 
-  spec_call <- quote(dbarts::dbartsSpec(data = data.bart, control = control.bart,
-                                        parentEnv = evalEnv))
-  spec_call[["family"]] <- bart_family
   # the prior arguments are looked up where the user wrote them
-  if (!is.null(bart_env)) spec_call[["parentEnv"]] <- bart_env
+  spec_call <- quote(dbarts::dbartsSpec(data = data.bart, control = control.bart,
+                                        parentEnv = bart_env))
+  spec_call[["family"]] <- bart_family
   # The unit-variance fix rides the family object now; the probit family's
   # latent scale is already fixed and takes no residual prior of its own.
   if (is_continuous) spec_call[["family"]] <- quote(gaussian(sigma = fixed(1)))

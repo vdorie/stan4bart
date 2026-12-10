@@ -467,11 +467,11 @@ stan4bart(formula,
     \code{chains} and \code{skip}; \code{seed} and \code{rngSeed} are
     \code{stan4bart}'s own \code{seed} argument, which seeds both components;
     \code{verbose}, \code{printEvery} and
-    \code{printCutoffs} are \code{verbose}; each chain's BART sampler runs on
-    one thread with its state kept by \code{stan4bart}, so \code{n.threads}
-    (\code{cores} sets how many chains run at once), \code{updateState},
-    \code{testFitParallelCutoff} and \code{predictParallelCutoff} are
-    refused; \code{keepTrainingFits} and \code{keepFits} are refused because
+    \code{printCutoffs} are \code{verbose}; each chain runs on one thread,
+    \code{cores} setting how many run at once, with the sampler's state kept
+    by \code{stan4bart}, so \code{n.threads}, \code{updateState},
+    \code{testFitParallelCutoff} and \code{predictParallelCutoff} (the two
+    route work to threads beyond one per chain) are refused; \code{keepTrainingFits} and \code{keepFits} are refused because
     the fits are always kept, \code{store = "trees"} dropping them from the
     fit and \code{keep_fits = FALSE} storing no draws; and \code{categoricalExhaustiveCap} and
     \code{sparseDensityThreshold} are refused because they belong to a

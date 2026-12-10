@@ -131,7 +131,7 @@ mvbart <-
                                           n.burn = 0L, n.samples = 1L, updateState = FALSE,
                                           verbose = FALSE))
   ctrlFormals <- names(formals(dbarts::dbartsControl))
-  check_bart_args_named(bart_args)
+  bart_args <- as_bart_args(bart_args)
   ## A name mvbart sets itself, or whose value could not apply or would change
   ## what a sweep does, is refused by name, pointing to where it is set, rather
   ## than overridden or dropped in silence; the seeds are derived per chain and

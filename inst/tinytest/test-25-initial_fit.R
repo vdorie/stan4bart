@@ -113,7 +113,7 @@ local({
   route <- route_of(plain0, "lm")
   direct <- stan4bart:::stan4bart_fit(plain0, plain0$family, route$own, route$sigma, route$range,
                                       -1L, 20L, 10L, 1L, 2L, 1L, 2L, 5L, TRUE, FALSE, NULL, NULL,
-                                      NULL, list(n.trees = 5L))
+                                      NULL, list(n.trees = 5L), environment())
   fit <- stan4bart(plain, d, weights = w, offset = o, bart_range = "lm", cores = 1L,
                    verbose = -1L, chains = 2L, warmup = 10L, iter = 20L, seed = 5L,
                    bart_args = list(n.trees = 5L))
@@ -922,7 +922,7 @@ local({
   start <- start_of(binary_plain0)
   direct <- stan4bart:::stan4bart_fit(binary_plain0, binary_plain0$family, start, 1, NULL,
                                       -1L, 20L, 10L, 1L, 2L, 1L, 2L, 5L, TRUE, FALSE, NULL, NULL,
-                                      NULL, list(n.trees = 5L))
+                                      NULL, list(n.trees = 5L), environment())
   fit <- stan4bart(yb ~ x + s + bart(u + v), d, weights = a, offset = o, cores = 1L,
                    verbose = -1L, chains = 2L, warmup = 10L, iter = 20L, seed = 5L,
                    bart_args = list(n.trees = 5L))

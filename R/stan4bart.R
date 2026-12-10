@@ -333,14 +333,13 @@ stan4bart <-
    
   # bart_args as written, so calls like bart_args = list(k = chi(2, Inf)) work
   bart_written <- evaluate_bart_args(mc[["bart_args"]], caller)
-  bart_args <- bart_written$value
+  bart_args <- as_bart_args(bart_written$value)
 
   # store = "trees" recomputes the BART fits on demand from the kept trees
   # instead of retaining the n x draws x chains bart_train/bart_test blocks, so
   # it needs keepTrees on. Force it, but refuse a contradictory explicit
   # keepTrees = FALSE rather than silently overriding the user.
   if (store == "trees") {
-    if (is.null(bart_args)) bart_args <- list()
     if (!is.null(bart_args[["keepTrees"]]) && !isTRUE(bart_args[["keepTrees"]]))
       stop("store = \"trees\" recomputes the BART fits from the kept trees and so ",
            "requires keepTrees; drop keepTrees = FALSE from bart_args", call. = FALSE)

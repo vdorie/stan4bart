@@ -681,8 +681,8 @@ mvRefusals <- c(
   keepTrainingFits = "mvbart reads each sampler's fits, so they are always kept",
   keepFits = "mvbart reads each sampler's fits, so they are always kept",
   categoricalExhaustiveCap = "only the grow-from-root scan reads it, and mvbart never runs one",
-  testFitParallelCutoff = "it routes work to spare threads, and mvbart runs each sampler on one thread",
-  predictParallelCutoff = "it routes work to spare threads, and mvbart runs each sampler on one thread",
+  testFitParallelCutoff = "it routes a chain's test fit to threads beyond one per chain, and mvbart runs no more threads than chains",
+  predictParallelCutoff = "it spreads a prediction over a sampler's threads, and mvbart predicts with samplers of one thread",
   sparseDensityThreshold = "it lays out a sparse design, and mvbart builds dense ones")
 for (nm in names(mvRefusals))
   expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ],
@@ -691,8 +691,14 @@ for (nm in names(mvRefusals))
                paste0("bart_args cannot set '", nm, "'; ", mvRefusals[[nm]]),
                fixed = TRUE, info = nm)
 
-# an entry without a name gives no argument and is refused, not dropped
-for (ba in list(list(5), list(n.cuts = 20L, 5)))
+# a named vector gives its elements as a list would; an entry without a name
+# gives no argument and is refused, not dropped
+expect_identical(
+  mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L, n.burn = 1L,
+         n.chains = 1L, n.trees = 3L, seed = 5L, bart_args = c(n.cuts = 20))$train,
+  mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L, n.burn = 1L,
+         n.chains = 1L, n.trees = 3L, seed = 5L, bart_args = list(n.cuts = 20))$train)
+for (ba in list(list(5), list(n.cuts = 20L, 5), c(5)))
   expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ],
                       n.samples = 2L, n.burn = 1L, n.chains = 1L, n.trees = 3L,
                       seed = 5L, bart_args = ba),
@@ -813,8 +819,8 @@ expect_identical(mk(quote(list(leaf.prior = normal(k = k))))$train, literal)
 expect_identical(mk(quote(list(leaf.prior = normal(k = q))))$train,
                  mk(quote(list(leaf.prior = normal(k = 3))))$train)
 rm(k, q)
-local <- function() { k <- 2; mk(quote(list(leaf.prior = normal(k = k))))$train }
-expect_identical(local(), literal)
+inFunction <- function() { k <- 2; mk(quote(list(leaf.prior = normal(k = k))))$train }
+expect_identical(inFunction(), literal)
 fromDots <- function(...) mk(quote(list(leaf.prior = normal(...))))$train
 expect_identical(fromDots(k = 2), literal)
 nested <- function() { dd <- 2; mk(quote(list(leaf.prior = normal(k = chi(df = dd, Inf)))))$train }
