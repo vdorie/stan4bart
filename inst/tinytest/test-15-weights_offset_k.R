@@ -354,6 +354,26 @@ local({
                "the test weights must be non-negative and finite", fixed = TRUE)
 })
 
+# an na.exclude fit drew nothing at a row it dropped, so a weight missing there
+# is no refusal on the training rows
+local({
+  set.seed(5)
+  n <- 40L
+  d <- data.frame(g = factor(sample(4L, n, TRUE)), x = rnorm(n), u = runif(n), w = rep(c(1, 4), n / 2L))
+  d$y <- d$x + 3 * d$u + rnorm(4L)[d$g] + rnorm(n)
+  args <- list(cores = 1L, verbose = -1L, chains = 1L, warmup = 5L, iter = 10L, seed = 2L,
+               bart_args = list(n.trees = 5L, keepTrees = TRUE))
+  d_missing <- d
+  d_missing$w[4L] <- NA
+  fit <- do.call(stan4bart, c(list(y ~ x + bart(u) + (1 | g), d_missing, weights = quote(w),
+                                   na.action = na.exclude), args))
+  drawn <- predict(fit, type = "ppd", weights = d_missing$w)
+  expect_true(all(is.na(drawn[4L, ])))
+  expect_true(all(is.finite(drawn[-4L, ])))
+  expect_error(predict(fit, type = "ppd", weights = replace(d_missing$w, 6L, NA)),
+               "the weight of training row 6 is missing", fixed = TRUE)
+})
+
 # on a binary fit a weight is 0 or 1: a 0 holds its row out of the likelihood
 # and gives NA predictive draws by every route, where it gave draws of 0
 local({

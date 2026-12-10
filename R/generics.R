@@ -1110,13 +1110,16 @@ refuse_weights_form <- function(weights, n, what, row) {
 # The weights a predictive draw reads at 'n' rows: one number or one per row,
 # held to the fit's rule for them. A missing weight is refused, naming its
 # rows, since a draw has nothing to read there; 'what' names the weights in a
-# refusal, 'row' what its rows are of and 'from' what to drop them from.
-predictive_weights <- function(object, weights, n, what, row, from) {
+# refusal, 'row' what its rows are of and 'from' what to drop them from. Rows
+# in 'exempt' are ones the fit dropped, which draw nothing: a weight missing
+# there is let pass, and read as 1.
+predictive_weights <- function(object, weights, n, what, row, from, exempt = integer(0L)) {
   refuse_weights_form(weights, n, what, row)
   weights <- rep_len(as.double(weights), n)
-  missing_rows <- which(is.na(weights))
+  missing_rows <- setdiff(which(is.na(weights)), exempt)
   if (length(missing_rows) > 0L)
     stop(missing_test_rows_message("weight", missing_rows, from, row), call. = FALSE)
+  weights[intersect(which(is.na(weights)), exempt)] <- 1
   refuse_weight_values(weights, object$family$family == "binomial", what)
   weights
 }
@@ -1171,10 +1174,14 @@ predict.stan4bartFit <-
                           "'weights'", "training row")
       return(extract(object, type = type, combine_chains = combine_chains))
     }
-    # the training rows drawn at the weights given, in place of the fit's
+    # the training rows drawn at the weights given, in place of the fit's; the
+    # rows an na.exclude fit dropped draw nothing, so a weight missing there
+    # is no refusal
     result <- extract(object, type = "ev", combine_chains = FALSE)
+    dropped <- attr(object$frame, "na.action.all")
     weights <- predictive_weights(object, weights, dim(result)[1L], "'weights'",
-                                  "training row", NULL)
+                                  "training row", NULL,
+                                  if (inherits(dropped, "exclude")) as.vector(dropped) else integer(0L))
     result <- draw_ppd(object, result, weights)
     return(if (combine_chains) combine_chains_f(result) else result)
   }
