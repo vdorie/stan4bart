@@ -97,7 +97,29 @@ resolve_parametric_args <- function(exprs, values) {
     }
   }
   refuse_low_df_prior(result$prior)
+  refuse_covariance_prior_kind(result$prior_covariance)
   result
+}
+
+# The covariance of the random effects takes rstanarm's decov() prior and no
+# other: a list of another kind has none of the shape, scale, concentration
+# or regularization the sampler reads, and would be read as the default.
+refuse_covariance_prior_kind <- function(prior_covariance) {
+  if (is.list(prior_covariance) && identical(prior_covariance$dist, "decov"))
+    return(invisible(NULL))
+  given <- if (is.list(prior_covariance) && is.character(prior_covariance$dist)) {
+    dist <- prior_covariance$dist
+    constructor <- c(t = "student_t", normal = "normal", hs = "hs", hs_plus = "hs_plus",
+                     laplace = "laplace", lasso = "lasso", product_normal = "product_normal",
+                     exponential = "exponential", lkj = "lkj", dirichlet = "dirichlet",
+                     R2 = "R2")[dist]
+    if (identical(dist, "t") && isTRUE(all(prior_covariance$df == 1))) constructor <- "cauchy"
+    if (is.na(constructor)) paste0("a '", dist, "' prior") else paste0(constructor, "()")
+  } else {
+    "a value that is not a prior"
+  }
+  stop("'prior_covariance' must be decov(), the prior of the random effects' covariance; ",
+       given, " was given", call. = FALSE)
 }
 
 # A student_t or cauchy coefficient is drawn as a Cornish-Fisher polynomial

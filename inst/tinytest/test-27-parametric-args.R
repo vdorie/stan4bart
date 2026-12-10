@@ -129,6 +129,42 @@ local({
   expect_error(fit_call(prior_covariance = NULL), "'prior_covariance' can't be NULL")
 })
 
+# the covariance prior is decov(); a prior of another kind is refused by name,
+# from the package's constructors, rstanarm's, a list and the legacy route
+local({
+  msg <- function(what) paste0("'prior_covariance' must be decov(), the prior of the random effects' covariance; ",
+                               what, " was given")
+  expect_error(fit_call(prior_covariance = student_t(0.5)), msg("student_t()"), fixed = TRUE)
+  expect_error(fit_call(prior_covariance = student_t(3)), msg("student_t()"), fixed = TRUE)
+  expect_error(fit_call(prior_covariance = cauchy()), msg("cauchy()"), fixed = TRUE)
+  expect_error(fit_call(prior_covariance = normal(0, 1)), msg("normal()"), fixed = TRUE)
+  expect_error(fit_call(prior_covariance = stan4bart:::lkj(1)), msg("lkj()"), fixed = TRUE)
+  expect_error(fit_call(prior_covariance = exponential()), msg("exponential()"), fixed = TRUE)
+  expect_error(fit_call(prior_covariance = 1), msg("a value that is not a prior"), fixed = TRUE)
+  expect_error(fit_call(prior_covariance = list(dist = "other")), msg("a 'other' prior"), fixed = TRUE)
+  expect_error(fit_call(stan_args = list(prior_covariance = stan4bart:::student_t(0.5))),
+               msg("student_t()"), fixed = TRUE)
+  if (requireNamespace("rstanarm", quietly = TRUE)) {
+    expect_error(fit_call(prior_covariance = rstanarm::student_t(0.5)), msg("student_t()"), fixed = TRUE)
+    expect_error(fit_call(prior_covariance = rstanarm::cauchy()), msg("cauchy()"), fixed = TRUE)
+    expect_inherits(fit_call(prior_covariance = rstanarm::decov(2, 2)), "stan4bartFit")
+  }
+})
+
+# a predictor named 'b' is taken like any other name
+local({
+  db <- df
+  db$b <- db$X1
+  fit_b <- withCallingHandlers(
+    stan4bart(y ~ bart(b + X2 + X3) + X4 + X5 + (1 | g.2), db, cores = 1, verbose = -1L, chains = 1,
+              warmup = 3, iter = 6, seed = 7L, bart_args = list(n.trees = 3)),
+    warning = function(w)
+      if (startsWith(conditionMessage(w), "lme4 is not installed")) invokeRestart("muffleWarning"))
+  expect_inherits(fit_b, "stan4bartFit")
+  expect_identical(dimnames(fit_b$bart_varcount)$predictor, c("b", "X2", "X3"))
+  expect_identical(dim(extract(fit_b, "ev")), c(60L, 3L))
+})
+
 # each stan_args entry routes to its argument, and the fit is the same one
 local({
   routes <- list(

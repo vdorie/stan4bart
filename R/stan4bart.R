@@ -80,11 +80,6 @@ stan4bart <-
   glmod <- eval(gl_call, parent.frame())
   
   bartData <- glmod$bartData
-  if ("b" %in% colnames(bartData@x)) {
-    stop("stan4bart does not allow the name 'b' for predictor variables", 
-         call. = FALSE)
-  }
-  
   if (!has_outcome_variable(formula))
     stop("bart model requires a response variable")
   

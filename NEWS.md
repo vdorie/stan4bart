@@ -388,6 +388,17 @@
   it is cut by the rows the fit drops; it used to be recycled onto the wrong
   rows.
 
+* `prior_covariance` given a prior of another kind than `decov()`, such as
+  `student_t(0.5)` or `lkj()`, from this package or from rstanarm, now stops,
+  naming the prior given; it was accepted and its fields, which a `decov()`
+  prior holds and the others do not, read as missing.
+
+* A predictor named `b` in `bart()` is now accepted, as any other name is;
+  0.0-13 stopped with "stan4bart does not allow the name 'b' for predictor
+  variables". No other name clashed in a probe of 40 (among them `beta`,
+  `gamma`, `sigma`, `aux`, `k`, `offset`, `weights`, `stan`, `fit`, `lp__`);
+  only a predictor named `(weights)`, the model frame's own name, still fails.
+
 * A `treatment` fit whose formula has an `offset()` term, or a transformed
   term such as `log(z)`, stopped with "object 'o5' not found" (0.0-13 did the
   same); it now fits, the counterfactual rows reading the fit's own columns. A

@@ -261,7 +261,8 @@ stan4bart(formula,
   of the response.}
   \item{prior_covariance}{the prior on the random effect covariance matrices:
   \code{decov(regularization = 1, concentration = 1, shape = 1, scale = 1)},
-  the default and the only choice.}
+  the default and the only choice; a prior of another kind, such as
+  \code{student_t()} or \code{lkj()}, is refused.}
   \item{QR}{logical, default \code{FALSE}: whether to fit the fixed effects on
   a QR decomposition of their design matrix, mapped back after sampling. It
   needs two or more fixed predictors, and changes how the \code{prior} is read
