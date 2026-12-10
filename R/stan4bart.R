@@ -124,7 +124,9 @@ stan4bart <-
                   call = mc, family, bartData)
   # The columns of 'data' the weights expression names: test data and new data
   # are read for weights only where they hold every one.
-  weights_columns <- if (length(weights) > 0L) intersect(all.vars(mc$weights), names(data))
+  # d$w and d@w read a vector from an object, not a column of the data
+  weights_columns <- if (length(weights) > 0L && !any(c("$", "@") %in% all.names(mc$weights)))
+    intersect(all.vars(mc$weights), names(data))
   if (length(weights_columns) > 0L) {
     result$weights_columns <- weights_columns
     # every other name is read now, as it stands at the fit: new data are read

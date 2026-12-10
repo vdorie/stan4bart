@@ -435,6 +435,27 @@ local({
                "state the weights in 'weights'", fixed = TRUE)
 })
 
+# weights written d$w read a vector from an object, not a column of the data:
+# the fit carries no copy of the data, and new data holding a column of that
+# name draw at weight 1
+local({
+  set.seed(5)
+  n <- 40L
+  d <- data.frame(g = factor(sample(4L, n, TRUE)), x = rnorm(n), u = runif(n), w = rep(c(1, 4), n / 2L))
+  d$y <- d$x + 3 * d$u + rnorm(4L)[d$g] + rnorm(n)
+  args <- list(cores = 1L, verbose = -1L, chains = 1L, warmup = 5L, iter = 10L, seed = 2L,
+               bart_args = list(n.trees = 5L, keepTrees = TRUE))
+  fit <- do.call(stan4bart, c(list(y ~ x + bart(u) + (1 | g), d, weights = quote(d$w)), args))
+  expect_null(fit$weights_columns)
+  expect_null(fit$weights_expr)
+  nd <- d[1:8, ]
+  set.seed(9)
+  by_data <- predict(fit, nd, type = "ppd")
+  nd$w <- NULL
+  set.seed(9)
+  expect_identical(predict(fit, nd, type = "ppd"), by_data)
+})
+
 # on a binary fit a weight is 0 or 1: a 0 holds its row out of the likelihood
 # and gives NA predictive draws by every route, where it gave draws of 0
 local({
