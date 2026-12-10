@@ -388,6 +388,20 @@
   it is cut by the rows the fit drops; it used to be recycled onto the wrong
   rows.
 
+* A `treatment` fit whose formula has an `offset()` term, or a transformed
+  term such as `log(z)`, stopped with "object 'o5' not found" (0.0-13 did the
+  same); it now fits, the counterfactual rows reading the fit's own columns. A
+  `test` fit with an `offset()` term used the offset on the training rows only
+  and left the test rows' at zero when `offset_test` was `NULL`; the term is
+  now evaluated on the test rows, as `lm()` and `bart()` evaluate it on new
+  rows, and a row missing it is handled as a row missing `offset_test` (see
+  above). The `offset` argument (not a term) is still not applied to test
+  rows.
+
+* `predict()` with a missing value in `offset` now stops, naming the rows,
+  where its draws were missing silently; `predict()` without `newdata` given
+  `offset` now stops, where it ignored the offset silently.
+
 * A fit with a fixed factor, `test` or `treatment` data, and a dropped row that
   held the only instance of one of the factor's levels stopped with "newdata
   missing old fixef names" when its test sample was extracted (0.0-13 stopped

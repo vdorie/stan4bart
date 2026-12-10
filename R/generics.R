@@ -1166,6 +1166,11 @@ predict.stan4bartFit <-
     refuse_weights_form(weights, NULL, "'weights'", "row")
 
   if (is.null(mc[["newdata"]]) || is.null(newdata)) {
+    # the training rows are drawn at the offset the fit read; predict() does
+    # not replace it as dbarts's does, so one given here would be ignored
+    if (!is.null(mc$offset))
+      stop("'offset' is read only with 'newdata'; without it predict() gives the draws at the training rows, ",
+           "at the offset the fit was given", call. = FALSE)
     if (is.null(weights))
       return(extract(object, type = type, combine_chains = combine_chains))
     if (type != "ppd") {
@@ -1246,6 +1251,10 @@ predict.stan4bartFit <-
   
   if (type %in% c("ev", "ppd") && is.null(mc$offset)) {
     offset <- 0
+  } else if (type %in% c("ev", "ppd") && is.null(dim(offset)) && anyNA(offset)) {
+    # a missing offset would leave its row's draws missing, silently
+    stop(missing_test_rows_message("offset", which(is.na(rep_len(offset, n_rows))),
+                                  "'newdata' and 'offset'", "newdata row"), call. = FALSE)
   }
   
   result <- switch(type,

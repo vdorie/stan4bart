@@ -112,8 +112,11 @@ stan4bart(formula,
   predictions: one number, or one per row of \code{test}. A missing value on
   a test row the fit keeps is refused under the default, and in a
   \code{treatment} fit; under \code{na.omit} and \code{na.exclude} the row is
-  dropped from the test sample. For a \code{treatment} fit it defaults to the
-  fit's own \code{offset}.}
+  dropped from the test sample. Without it, the formula's \code{offset()}
+  terms are evaluated on the test rows, as \code{\link{lm}} reads them on new
+  rows; the \code{offset} argument has no test rows to be read on and is not
+  applied. For a \code{treatment} fit it defaults to the fit's own
+  \code{offset}.}
   \item{verbose}{a logical or integer. If \code{FALSE} or non-positive, runs
   quietly. Additional levels of information may be displayed for increasingly
   positive numbers, however a large number of diagnostics are suppressed when

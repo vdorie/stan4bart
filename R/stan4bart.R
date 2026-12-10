@@ -161,7 +161,8 @@ stan4bart <-
   if (!is.null(test)) {
     is_treatment <- !is.null(mc$treatment)
     fit_dropped <- if (is_treatment) attr(result$frame, "na.action.all")
-    testDataFrames <- getTestDataFrames(result, test, na.action, weights, fit_dropped = fit_dropped)
+    testDataFrames <- getTestDataFrames(result, test, na.action, weights, fit_dropped = fit_dropped,
+                                        from_frame = is_treatment)
     
     n_test <- nrow(testDataFrames$frame)
     # Test rows missing a weight or an offset. Under na.omit and na.exclude
@@ -186,6 +187,24 @@ stan4bart <-
       # the counterfactual rows are the fit's own with the treatment flipped,
       # so their offset is the fit's, offset() terms included
       offset_test <- model.offset(result$frame)
+    } else {
+      # offset() terms are evaluated on the test rows, as lm and bart() read
+      # them on new rows
+      offset_test <- model.offset(testDataFrames$frame)
+      if (!is.null(offset_test)) {
+        # the parametric frames drop a row whose offset term is missing, so a
+        # row counts as missing its offset only where its other parametric
+        # values are present, as in training
+        frame <- testDataFrames$frame
+        own <- intersect(unique(c(as.character(attr(terms(result), "predvars.fixed"))[-1L],
+                                  as.character(attr(terms(result), "predvars.random"))[-1L])),
+                         names(frame))
+        own <- own[!startsWith(own, "offset(")]
+        incomplete <- !stats::complete.cases(frame[, own, drop = FALSE])
+        missing_offset_rows <- which(is.na(offset_test) & !incomplete)
+        if (length(missing_offset_rows) > 0L && !drop_missing)
+          stop(missing_test_rows_message("offset", missing_offset_rows, "'test'"), call. = FALSE)
+      }
     }
     missing_weight_rows <- integer(0L)
     test_weights <- NULL
@@ -234,7 +253,8 @@ stan4bart <-
     if (length(dropped_more) > 0L) {
       # the rows join the ones the test frames dropped, under the same action
       class(dropped_more) <- class(attr(match.fun(na.action)(data.frame(a = c(1, NA))), "na.action"))
-      testDataFrames <- getTestDataFrames(result, test, na.action, weights, fit_dropped = dropped_more)
+      testDataFrames <- getTestDataFrames(result, test, na.action, weights, fit_dropped = dropped_more,
+                                          from_frame = is_treatment)
     }
     result$test <- testDataFrames
     

@@ -98,6 +98,16 @@
       \item A \code{treatment} fit given an \code{offset} left it out of the
             counterfactual rows, so the effect was off by the offset; they now
             take the fit's offset, and \code{offset_test} replaces it when given.
+      \item A \code{treatment} fit whose formula has an \code{offset()} term or a
+            transformed term such as \code{log(z)} stopped with "object not
+            found", as in 0.0-13; it now fits. A \code{test} fit with an
+            \code{offset()} term left the test rows' offset at zero when
+            \code{offset_test} was \code{NULL}; the term is now evaluated on
+            the test rows, as \code{lm()} and \code{bart()} do on new rows.
+      \item \code{predict()} with a missing value in \code{offset} now stops,
+            naming the rows, where its draws were missing silently, and
+            \code{predict()} without \code{newdata} given \code{offset} now
+            stops, where it ignored the offset silently.
       \item A fit with a fixed factor, \code{test} or \code{treatment} data, and a
             dropped row that held the only instance of a level of the factor
             stopped with "newdata missing old fixef names" when its test sample

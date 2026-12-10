@@ -239,6 +239,52 @@ for (act in list(na.omit, na.exclude)) {
 f_tst <- fit_it(dlev, y ~ bart(x1 + x2) + z + f, test = d[1:8, ], na.action = na.omit)
 expect_identical(dim(extract(f_tst, "ev", sample = "test")), c(8L, 10L))
 
+# an offset() term is evaluated on the test rows, as bart() and lm read it on
+# new rows, when offset_test is NULL; a treatment fit takes the fit's
+dof <- d
+dof$o5 <- 5
+dtt5 <- d[1:10, ]
+dtt5$o5 <- 5
+f_term <- fit_it(dof, y ~ bart(x1 + x2) + z + offset(o5), test = dtt5)
+f_arg <- fit_it(dof, y ~ bart(x1 + x2) + z, offset = quote(o5), test = dtt5, offset_test = 5)
+expect_identical(extract(f_term, sample = "test"), extract(f_arg, sample = "test"))
+f_given <- fit_it(dof, y ~ bart(x1 + x2) + z + offset(o5), test = dtt5, offset_test = 2)
+expect_equal(rowMeans(extract(f_given, sample = "test") - extract(f_term, sample = "test")),
+             rep(-3, 10L), tolerance = 1e-8)
+f_trt <- fit_it(dof, y ~ bart(x1 + x2) + tr + (1 | g) + offset(o5), treatment = quote(tr))
+f_trt0 <- fit_it(dof, y ~ bart(x1 + x2) + tr + (1 | g) + offset(o5), treatment = quote(tr), offset_test = 5)
+expect_identical(extract(f_trt, sample = "test"), extract(f_trt0, sample = "test"))
+# a transformed term in a treatment fit reads the fit's column
+dlog <- d
+dlog$lz <- log(abs(d$z) + 1)
+dlog$az <- abs(d$z) + 1
+f_log <- fit_it(dlog, y ~ bart(x1 + x2) + log(az) + tr, treatment = quote(tr))
+f_col <- fit_it(dlog, y ~ bart(x1 + x2) + lz + tr, treatment = quote(tr))
+expect_identical(unname(extract(f_log, sample = "test")), unname(extract(f_col, sample = "test")))
+# a test row missing the offset term's variable: refused under the default,
+# dropped under na.omit and padded under na.exclude
+dtm <- dtt5
+dtm$o5[4L] <- NA
+expect_error(fit_it(dof, y ~ bart(x1 + x2) + z + offset(o5), test = dtm),
+             "the offset of test row 4 is missing; fill it or drop that row from 'test'", fixed = TRUE)
+expect_identical(nrow(extract(fit_it(dof, y ~ bart(x1 + x2) + z + offset(o5), test = dtm, na.action = na.omit),
+                              sample = "test")), 9L)
+f_ex <- fit_it(dof, y ~ bart(x1 + x2) + z + offset(o5), test = dtm, na.action = na.exclude)
+expect_identical(which(rowSums(is.na(extract(f_ex, sample = "test"))) > 0L), 4L)
+
+# predict(): a missing offset is refused, naming the rows, and an offset
+# without newdata is refused where it would be ignored
+f_pred <- fit_it(d)
+nd <- d[1:6, ]
+ev0 <- predict(f_pred, nd, type = "ev")
+expect_error(predict(f_pred, nd, type = "ev", offset = c(NA, 1:5)),
+             "the offset of newdata row 1 is missing; fill it or drop that row from 'newdata' and 'offset'", fixed = TRUE)
+expect_error(predict(f_pred, nd, type = "ppd", offset = c(1, NA, NA, 4:6)),
+             "the offsets of the newdata rows 2, 3 are missing", fixed = TRUE)
+expect_equal(rowMeans(predict(f_pred, nd, type = "ev", offset = 1:6) - ev0), as.double(1:6), tolerance = 1e-8)
+expect_error(predict(f_pred, type = "ev", offset = 1), "'offset' is read only with 'newdata'", fixed = TRUE)
+expect_identical(predict(f_pred, type = "ev"), extract(f_pred, "ev"))
+
 # treatment: the counterfactual rows follow the fit's own rows. A row the fit
 # drops is dropped from them as well: omitted under na.omit, padded with NA
 # otherwise, with no NaN draw and no warning
