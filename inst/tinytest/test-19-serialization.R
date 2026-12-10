@@ -104,10 +104,10 @@ reload <- function(fit) {
   saveRDS(fit, file)
   readRDS(file)
 }
-fit_kept <- function(df, chains = 3L) {
+fit_kept <- function(df, chains = 3L, bart_args = list()) {
   stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2), df,
             cores = 1L, verbose = -1L, chains = chains, warmup = 7L, iter = 13L, seed = 5L,
-            bart_args = list(n.trees = 10L, keepTrees = TRUE))
+            bart_args = c(list(n.trees = 10L, keepTrees = TRUE), bart_args))
 }
 
 # predictions take their threads from the session when they run, at most 2 here
@@ -144,9 +144,10 @@ local({
 })
 
 # the threads a prediction runs on are read from the session when it runs,
-# never from the fit, and the draws are the same at every count
+# never from the fit, and the draws are the same at every count, the cutoff
+# below which a prediction stays on one thread set so that it never does
 local({
-  fit <- reload(fit_kept(df))
+  fit <- reload(fit_kept(df, bart_args = list(predictParallelCutoff = 1L)))
   op <- options(mc.cores = NULL)
   on.exit(options(op))
   default <- dbarts::defaultNumThreads(3L)
