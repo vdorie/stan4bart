@@ -125,10 +125,9 @@
 
 * The parametric part's settings are arguments of `stan4bart()`, named and
   meant as in rstanarm: `prior`, `prior_aux`, `prior_covariance` and `QR`, and
-  the sampler's `adapt_delta` and `init_r`, though `init_r` reaches less than
-  in rstanarm and 0.0-13: the scale parameters (residual sd, group scales and
-  correlations) start within the default radius, 2. They follow the existing
-  arguments, so no positional call changes. A prior constructor (`normal()`,
+  the sampler's `adapt_delta` and `init_r`, which reaches every parameter, as
+  in rstanarm and 0.0-13. They follow the existing arguments, so no
+  positional call changes. A prior constructor (`normal()`,
   `student_t()`, `cauchy()`, `exponential()`, `decov()`, ...) is written in
   the argument and needs nothing attached, as `k = chi(2, Inf)` does in
   `bart_args`; only a name called there is bound, so a value of the same name

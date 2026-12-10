@@ -63,19 +63,19 @@ and a binary response, the centered start ended warmup displaced no more often
 than the uniform start (one-sided Fisher p at least 0.69 in every cell). Only
 the start moves, so the stationary distribution is unchanged.
 
-The scale coordinates (`rho`, `zeta`, `tau`, `aux`, which trail the vector) keep
-their uniform draw but reach at most 2, the default `init_r`: above it the draw
-is scaled by `2 / init_r`, so a large radius disperses the coefficients, the
-group effects and `z_T` only, and the start at the default is the plain draw.
-Each scale coordinate is a log or logit; at `+-init_r` for a large radius the
-residual sd or a group scale starts so far out that every gradient is huge or
-the density is not finite at the start, the inverse mass collapses and the
-chain never moves. On the far-start probe (n 200, 20 trees, seeds 1 to 20) the
-uniform start failed 16, 20 and 20 of 20 fits at `init_r` 30, 100 and 224 (4
-and 18 with a zero inverse mass at freeze), against 0, 0 and 13 under Stan's
-NUTS in 0.0-13 and 0, 0 and 0 with the cap. With a correlated random intercept
-and slope (n 300, 12 groups, seeds 1 to 10) it failed 8 of 10 at 30 and could
-not start at 100, against 0 and 2 under 0.0-13 and 0 and 0 with the cap.
+The scale coordinates (`rho`, `zeta`, `tau`, `aux`, which trail the vector)
+take the whole radius too, as in rstanarm and 0.0-13. Each is a log or logit,
+so at a large radius the residual sd or a group scale can start so far out that
+every gradient is huge or the density is not finite, the inverse mass collapses
+and the chain does not recover; a radius that large is the user's choice, and
+the default stays 2. On the far-start probe (n 200, 20 trees, seeds 1 to 20)
+fits fail 0 of 20 at `init_r` 5, 10 and 15, 4 at 20 and 16 at 30, against 0
+at 30 under Stan's NUTS in 0.0-13; with a correlated random intercept and slope
+(n 300, 12 groups) 0 of 20 at 5 and 10, 3 at 15, 10 at 20 and 18 at 30,
+against 0 of 10 at 30 under 0.0-13. A cap holding the scale coordinates within
+radius 2 kept both probes at 0 failures at `init_r` 30 and 100, but made
+`init_r` mean less than in rstanarm, and was taken out. At a radius of 2 or
+less it never bound, so draws there are the same with or without it.
 
 Transforms (parametric_model.hpp:246-266): `rho = inv_logit(rho_free)`,
 `zeta = exp(zeta_free)`, `tau = exp(tau_free)` (all per-block/per-element), and for
@@ -193,9 +193,8 @@ which gains density, is rejected at every halving, the chain never moves, and
 Adam shrinks the step at its capped rate. The mass estimate discounts the past
 only slowly (an observation's final weight grows with its iteration), so the
 start's squared gradient keeps a share large enough to collapse the inverse
-mass, and the collapse is frozen into sampling. The start cap (above) now keeps
-the residual scale within the default radius; the options still serve starts
-far out in the coefficients. The options:
+mass, and the collapse is frozen into sampling. The options serve starts far
+out in the coefficients and in the scale coordinates alike. The options:
 
 - `early_window`: the first 30% of warmup (nutpie's early phase) holds macro
   steps to a one-sided bound: a step is rejected only if the joint density is not
@@ -204,8 +203,9 @@ far out in the coefficients. The options:
   parameter of `transition_w`, so the frozen `WalnutsSampler` runs upstream's
   two-sided code unchanged; the chain it runs is WALNUTS at fixed tuning, valid
   whatever values warmup chose. Held to the two-sided bound in this window, a
-  300-sweep warmup from coefficients started at init_r 100 leaves them
-  thousands of standard errors out.
+  300-sweep warmup from coefficients started at init_r 100 (the scale
+  coordinates then held within radius 2) left them thousands of standard
+  errors out.
 - `early_gradient_clip`: in the same window the mass estimate sees each gradient
   component clipped at 1e6, as nuts-rs's early phase clips it; the trajectories
   use the true gradient. Without the clip the start's gradient still collapses
@@ -275,7 +275,8 @@ log residual scale by only about 0.05 to 0.1 per warmup iteration, so with the
 residual scale started at up to `+-init_r` 16, 20 and 20 of 20 fits on the
 far-start probe failed at init_r 30, 100 and 224, 4 and 18 of them stopping at
 the freeze with an inverse mass outside (0, inf), against 0, 0 and 13 under
-Stan's NUTS in 0.0-13. The start cap fixed those starts: 0 of 20 fail in each.
+Stan's NUTS in 0.0-13. At `init_r` 10 and below none of those fits fail (the
+start section above has the counts).
 
 **The non-finite throw-contract lesson** (parametric_model.hpp:558-564): WALNUTS
 assumes Stan's `log_prob` contract that a non-finite result is signaled by a
