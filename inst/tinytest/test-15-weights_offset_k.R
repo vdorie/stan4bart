@@ -274,8 +274,20 @@ local({
   expect_equal(without - ev, matrix(rnorm(nrow(nd) * length(sigma), 0, rep(sigma, each = nrow(nd))),
                                     nrow(nd)), check.attributes = FALSE)
 
-  # the expected value reads no weight
+  # the expected value reads no weight, but the form of the weights is asked
+  # at every type: numbers, one value or one per row
   expect_identical(predict(fit, nd, type = "ev", weights = 2), ev)
+  for (type in c("ev", "ppd", "indiv.bart")) {
+    expect_error(predict(fit, nd, type = type, weights = "abc"), "'weights' must be numeric", fixed = TRUE)
+    expect_error(predict(fit, nd, type = type, weights = TRUE), "'weights' must be numeric", fixed = TRUE)
+    expect_error(predict(fit, nd, type = type, weights = 1:3),
+                 "'weights' must be one number or one per newdata row (8)", fixed = TRUE)
+    expect_error(predict(fit, nd, type = type, weights = matrix(1, 8L, 2L)),
+                 "'weights' must be one number or one per row", fixed = TRUE)
+    expect_error(predict(fit, type = type, weights = "abc"), "'weights' must be numeric", fixed = TRUE)
+    expect_error(predict(fit, type = type, weights = 1:3),
+                 "'weights' must be one number or one per training row (60)", fixed = TRUE)
+  }
 
   # refusals: a missing weight, naming its rows, and weights the fit cannot read
   nd_missing <- nd
@@ -293,12 +305,11 @@ local({
   expect_error(predict(fit, nd, type = "ppd", weights = Inf),
                "'weights' must be non-negative and finite", fixed = TRUE)
   expect_error(predict(fit, nd, type = "ppd", weights = "1"),
-               "'weights' must be one number or one per newdata row (8)", fixed = TRUE)
+               "'weights' must be numeric", fixed = TRUE)
   nd_character <- nd
   nd_character$w <- as.character(nd$w)
   expect_error(predict(fit, nd_character, type = "ppd"),
-               "the weights read from 'newdata' (w) must be one number or one per newdata row (8)",
-               fixed = TRUE)
+               "the weights read from 'newdata' (w) must be numeric", fixed = TRUE)
 
   # the training rows: weight 0 drawn and then NA, and weights stated in
   # place of the fit's

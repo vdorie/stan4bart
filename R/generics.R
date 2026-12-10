@@ -1094,13 +1094,25 @@ residuals.stan4bartFit <- function(object, ...)
   pad_kept_rows(object, object$y, NA_real_) - fitted(object, type = "ev", sample = "train")
 }
 
+# The form of weights given to predict, whatever the type: numbers, one value
+# or one per row. Numeric is asked first, so a character, factor or logical
+# value is told it must be numeric. 'n' is NULL where the rows are not yet
+# known: the length is then left to a later call.
+refuse_weights_form <- function(weights, n, what, row) {
+  if (!is.numeric(weights))
+    stop(what, " must be numeric", call. = FALSE)
+  if (!is.null(dim(weights)) || (!is.null(n) && !length(weights) %in% c(1L, n)))
+    stop(what, " must be one number or one per ", row, if (!is.null(n)) paste0(" (", n, ")"),
+         call. = FALSE)
+  invisible(NULL)
+}
+
 # The weights a predictive draw reads at 'n' rows: one number or one per row,
 # held to the fit's rule for them. A missing weight is refused, naming its
 # rows, since a draw has nothing to read there; 'what' names the weights in a
 # refusal, 'row' what its rows are of and 'from' what to drop them from.
 predictive_weights <- function(object, weights, n, what, row, from) {
-  if (!is.numeric(weights) || !is.null(dim(weights)) || !length(weights) %in% c(1L, n))
-    stop(what, " must be one number or one per ", row, " (", n, ")", call. = FALSE)
+  refuse_weights_form(weights, n, what, row)
   weights <- rep_len(as.double(weights), n)
   missing_rows <- which(is.na(weights))
   if (length(missing_rows) > 0L)
@@ -1119,9 +1131,11 @@ newdata_weights <- function(object, newdata, n) {
   frame <- if (is.matrix(newdata)) as.data.frame(newdata) else newdata
   if (length(columns) == 0L || !all(columns %in% names(frame)))
     return(NULL)
-  predictive_weights(object, eval(object$call$weights, frame, environment(object$formula)), n,
-                     paste0("the weights read from 'newdata' (", deparse1(object$call$weights), ")"),
-                     "newdata row", "'newdata', or state the weights in 'weights'")
+  expr <- object$call$weights
+  what <- paste0("the weights read from 'newdata' (", deparse1(object$call$weights), ")")
+  value <- eval(expr, frame, environment(object$formula))
+  predictive_weights(object, value, n, what, "newdata row",
+                     "'newdata', or state the weights in 'weights'")
 }
 
 predict.stan4bartFit <-
@@ -1144,9 +1158,19 @@ predict.stan4bartFit <-
   
   mc <- match.call()
 
+  # the form of the weights is asked at every type, as dbarts asks it; their
+  # values only where a draw reads them
+  if (!is.null(weights))
+    refuse_weights_form(weights, NULL, "'weights'", "row")
+
   if (is.null(mc[["newdata"]]) || is.null(newdata)) {
-    if (type != "ppd" || is.null(weights))
+    if (is.null(weights))
       return(extract(object, type = type, combine_chains = combine_chains))
+    if (type != "ppd") {
+      refuse_weights_form(weights, length(pad_kept_rows(object, object$y, NA_real_)),
+                          "'weights'", "training row")
+      return(extract(object, type = type, combine_chains = combine_chains))
+    }
     # the training rows drawn at the weights given, in place of the fit's
     result <- extract(object, type = "ev", combine_chains = FALSE)
     weights <- predictive_weights(object, weights, dim(result)[1L], "'weights'",
@@ -1163,8 +1187,10 @@ predict.stan4bartFit <-
   testData <- getTestDataFrames(object, newdata, type = testFrames)
   # A draw reads the weights given, or with none the fit's weights read from
   # the new data's columns; new data without them draw at weight 1.
+  n_rows <- nrow(testData$frame)
+  if (!is.null(weights) && type != "ppd")
+    refuse_weights_form(weights, n_rows, "'weights'", "newdata row")
   if (type == "ppd") {
-    n_rows <- nrow(testData$frame)
     weights <- if (!is.null(weights))
       predictive_weights(object, weights, n_rows, "'weights'", "newdata row", "'newdata' and 'weights'")
     else
