@@ -397,6 +397,27 @@ local({
   expect_identical(predict(fit, type = "ppd", weights = 1), by_none)
 })
 
+# a name in the weights expression that is not a column is read at the fit
+local({
+  set.seed(5)
+  n <- 40L
+  d <- data.frame(g = factor(sample(4L, n, TRUE)), x = rnorm(n), u = runif(n), w = rep(c(1, 4), n / 2L))
+  d$y <- d$x + 3 * d$u + rnorm(4L)[d$g] + rnorm(n)
+  args <- list(cores = 1L, verbose = -1L, chains = 1L, warmup = 5L, iter = 10L, seed = 2L,
+               bart_args = list(n.trees = 5L, keepTrees = TRUE))
+  scale <- 2
+  fit <- do.call(stan4bart, c(list(y ~ x + bart(u) + (1 | g), d, weights = quote(w * scale)), args))
+  nd <- d[1:8, ]
+  set.seed(9)
+  at_fit <- predict(fit, nd, type = "ppd")
+  scale <- 100
+  set.seed(9)
+  expect_identical(predict(fit, nd, type = "ppd"), at_fit)
+  rm(scale)
+  set.seed(9)
+  expect_identical(predict(fit, nd, type = "ppd"), at_fit)
+})
+
 # on a binary fit a weight is 0 or 1: a 0 holds its row out of the likelihood
 # and gives NA predictive draws by every route, where it gave draws of 0
 local({

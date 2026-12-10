@@ -1140,7 +1140,7 @@ newdata_weights <- function(object, newdata, n) {
   frame <- if (is.matrix(newdata)) as.data.frame(newdata) else newdata
   if (length(columns) == 0L || !all(columns %in% names(frame)))
     return(NULL)
-  expr <- object$call$weights
+  expr <- object$weights_expr %ORifNULL% object$call$weights
   what <- paste0("the weights read from 'newdata' (", deparse1(object$call$weights), ")")
   value <- eval(expr, frame, environment(object$formula))
   predictive_weights(object, value, n, what, "newdata row",

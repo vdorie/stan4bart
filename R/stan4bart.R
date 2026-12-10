@@ -125,7 +125,14 @@ stan4bart <-
   # The columns of 'data' the weights expression names: test data and new data
   # are read for weights only where they hold every one.
   weights_columns <- if (length(weights) > 0L) intersect(all.vars(mc$weights), names(data))
-  if (length(weights_columns) > 0L) result$weights_columns <- weights_columns
+  if (length(weights_columns) > 0L) {
+    result$weights_columns <- weights_columns
+    # every other name is read now, as it stands at the fit: new data are read
+    # for the columns alone, whatever has become of the other names
+    weights_env <- environment(formula)
+    if (is.null(weights_env)) weights_env <- parent.frame()
+    result$weights_expr <- freeze_weights_expression(mc$weights, names(data), weights_env)
+  }
   if (!is.null(glmod$X)) {
     result$X <- glmod$X
     result$X_means <- apply(glmod$X, 2L, mean)
@@ -604,6 +611,33 @@ getTreatmentData <- function(object, treatment) {
   }
   
   nlist(fr.test, treatment)
+}
+
+# A weights expression with each name that is not a column of the data
+# replaced by its value in 'env' now; function names stay, found again where
+# the expression is evaluated. A name 'env' does not hold is left as it is.
+freeze_weights_expression <- function(expr, data_names, env) {
+  freeze <- function(e) {
+    if (is.symbol(e)) {
+      name <- as.character(e)
+      if (!nzchar(name) || name %in% data_names || !exists(name, envir = env))
+        return(e)
+      value <- get(name, envir = env)
+      return(if (is.function(value)) e else value)
+    }
+    if (!is.call(e))
+      return(e)
+    positions <- seq_along(e)[-1L]
+    if (is.symbol(e[[1L]]) && as.character(e[[1L]]) %in% c("$", "@"))
+      positions <- 2L
+    if (!is.symbol(e[[1L]]))
+      e[1L] <- list(freeze(e[[1L]]))
+    for (i in positions)
+      if (!identical(e[[i]], quote(expr = )))
+        e[i] <- list(freeze(e[[i]]))
+    e
+  }
+  freeze(expr)
 }
 
 # "the weight of test row 3 is missing; ..." or "the weights of the test rows
