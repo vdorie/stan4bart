@@ -62,6 +62,8 @@
       \item A chain that fails stops the fit with an error naming the chain;
             where chains ran in parallel it used to warn and rerun every
             chain serially.
+      \item A \code{callback} is called after each iteration for every
+            chain in turn, where a serial fit ran chain 1 to the end first.
     }
   }
   \subsection{NEW FEATURES}{

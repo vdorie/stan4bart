@@ -288,6 +288,10 @@
   parallel, with `cores` and `chains` above 1, it warned and reran every chain
   serially; otherwise it raised the error.
 
+* A `callback` is called after each iteration for every chain in turn, where
+  0.0-13's serial fit ran chain 1 to the end first, so a callback that keeps
+  state between calls sees the chains interleaved.
+
 * A continuous fit's BART component is calibrated to one response range, fixed
   before sampling and shared by every chain, where each chain used to settle
   its own during warmup. The new `bart_range` argument sets it: `"mixed"`, the
