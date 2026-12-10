@@ -508,54 +508,45 @@ extern "C" {
     return result;
   }
   
-  static SEXP predictBART(SEXP bartSamplerExpr, SEXP x_testExpr, SEXP offset_testExpr)
+  /// Replays every chain's kept trees over \p x_testExpr, a real matrix of the
+  /// sampler's predictors: rows x draws x chains, on the original response
+  /// scale, since the restored state carries the fit's transform. dbarts
+  /// partitions the replay by (chain, draw), so the result is bitwise the same
+  /// at every \p numThreadsExpr. A null \p x_testExpr returns NULL once the
+  /// handle is known to be live, which is the R-side liveness probe.
+  static SEXP predictBART(SEXP bartSamplerExpr, SEXP x_testExpr, SEXP numThreadsExpr)
   {
     dbarts_sampler* fit = bartSamplerFromExpression(bartSamplerExpr, "predictBART");
-        
+
     if (Rf_isNull(x_testExpr)) return R_NilValue;
-    
+
     if (!Rf_isReal(x_testExpr)) Rf_error("x.test must be of type real");
-    
+
     rc_assertDimConstraints(x_testExpr, "dimensions of x_test", RC_LENGTH | RC_EQ, rc_asRLength(2),
                             RC_NA,
                             RC_VALUE | RC_EQ, static_cast<int>(dbarts_sampler_numPredictors(fit)),
                             RC_END);
+    int numThreads = rc_getInt(numThreadsExpr, "num_threads", RC_VALUE | RC_GEQ, 1, RC_END);
     int* dims = INTEGER(Rf_getAttrib(x_testExpr, R_DimSymbol));
-    
+
     size_t numChains = dbarts_sampler_numChains(fit);
-    size_t numSavedSamples = dbarts_sampler_numSavedSamples(fit);
-    bool usesSavedTrees = numSavedSamples > 0;
-    size_t numSamples = usesSavedTrees ? numSavedSamples : 1;
+    size_t numSamples = dbarts_sampler_numSavedSamples(fit);
+    // without kept draws dbarts would write the live trees' n x chains values
+    if (numSamples == 0) Rf_error("internal error: the BART sampler holds no kept trees");
     size_t numTestObservations = static_cast<size_t>(dims[0]);
-    
-    double* testOffset = NULL;
-    if (!Rf_isNull(offset_testExpr)) {
-      if (!Rf_isReal(offset_testExpr)) Rf_error("offset.test must be of type real");
-      if (rc_getLength(offset_testExpr) != 1 || !ISNA(REAL(offset_testExpr)[0])) {
-        if (rc_getLength(offset_testExpr) != numTestObservations) Rf_error("length of offset.test must equal number of rows in x.test");
-        testOffset = REAL(offset_testExpr);
-      }
-    }
-    
+
     SEXP result = PROTECT(Rf_allocVector(REALSXP, numTestObservations * numSamples * numChains));
-    if (usesSavedTrees) {
-      if (numChains <= 1)
-        rc_setDims(result, static_cast<int>(numTestObservations), static_cast<int>(numSamples), -1);
-      else
-        rc_setDims(result, static_cast<int>(numTestObservations), static_cast<int>(numSamples), static_cast<int>(numChains), -1);
-    } else {
-      if (numChains > 1)
-        rc_setDims(result, static_cast<int>(numTestObservations), static_cast<int>(numChains), -1);
-    }
-    
-    // predictions arrive on the original response scale: the restored state
-    // carries the fit's transform, so no R-side rescaling remains
+    rc_setDims(result, static_cast<int>(numTestObservations), static_cast<int>(numSamples),
+               static_cast<int>(numChains), -1);
+
     dbarts_predictor_source x_test = dbarts_dense_predictor_source(
       REAL(x_testExpr), numTestObservations, dbarts_sampler_numPredictors(fit));
-    dbarts_sampler_predict(fit, &x_test, testOffset, 0, REAL(result));
-    
+    if (dbarts_sampler_predict(fit, &x_test, NULL, static_cast<size_t>(numThreads),
+                               REAL(result)) == 0)
+      Rf_error("internal error: the BART sampler cannot predict");
+
     UNPROTECT(1);
-    
+
     return result;
   }
   

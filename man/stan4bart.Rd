@@ -183,7 +183,8 @@ stan4bart(formula,
   cores on the machine, no more than \code{chains}, and no more than 2 when
   \command{R CMD check} sets \env{_R_CHECK_LIMIT_CORES_}; see
   \code{\link[dbarts]{defaultNumThreads}}. A stated value is never capped.
-  Draws do not depend on \code{cores}.}
+  Draws do not depend on \code{cores}. A fit does not keep it: predictions
+  read their own count when they run (see \code{\link{predict.stan4bartFit}}).}
   \item{refresh}{positive integer giving the frequency, in iterations, with
   which progress is printed as the sampler runs when \code{verbose} is above
   1. One line counts every chain.}
@@ -476,11 +477,9 @@ stan4bart(formula,
     \code{verbose}, \code{printEvery} and
     \code{printCutoffs} are \code{verbose}; each chain runs on one thread,
     \code{cores} setting how many run at once, with the sampler's state kept
-    by \code{stan4bart}, so \code{n.threads}, \code{updateState},
-    \code{testFitParallelCutoff} and \code{predictParallelCutoff} are refused
-    (the first routes a chain's test fit to threads beyond one per chain; the
-    second spreads a prediction over a sampler's threads, and \code{stan4bart}
-    predicts with samplers of one thread); \code{keepTrainingFits} and \code{keepFits} are refused because
+    by \code{stan4bart}, so \code{n.threads}, \code{updateState} and
+    \code{testFitParallelCutoff} are refused (the last routes a chain's test
+    fit to threads beyond one per chain); \code{keepTrainingFits} and \code{keepFits} are refused because
     the fits are always kept, \code{store = "trees"} dropping them from the
     fit and \code{keep_fits = FALSE} storing no draws; and \code{categoricalExhaustiveCap} and
     \code{sparseDensityThreshold} are refused because they belong to a

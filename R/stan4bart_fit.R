@@ -70,10 +70,9 @@ as_bart_args <- function(bart_args) {
 # where the setting lives, rather than being overridden or dropped without a word.
 # keepTrainingFits and keepFits are refused because neither function can run without
 # the fits it reads. The test-fit cutoff routes a chain's test fit to threads beyond
-# one per chain, and neither function gives a sampler more threads than chains; the
-# predict cutoff spreads a prediction over a sampler's threads, and both predict with
-# samplers of one thread. The sparse threshold and the grow-from-root cap are
-# settings of paths neither function takes.
+# one per chain, and neither function gives a sampler more threads than chains. The
+# sparse threshold and the grow-from-root cap are settings of paths neither function
+# takes.
 refuse_bart_args <- function(bart_args, who, own = character())
 {
   shared <- c(
@@ -84,8 +83,6 @@ refuse_bart_args <- function(bart_args, who, own = character())
                                       who, " never runs one"),
     testFitParallelCutoff = paste0("it routes a chain's test fit to threads beyond one per chain, and ",
                                    who, " runs no more threads than chains"),
-    predictParallelCutoff = paste0("it spreads a prediction over a sampler's threads, and ", who,
-                                   " predicts with samplers of one thread"),
     sparseDensityThreshold = paste0("it lays out a sparse design, and ", who,
                                     " builds dense ones"))
   reasons <- c(own, shared)
@@ -184,22 +181,11 @@ stan4bart_fit_chains <- function(control.bart, data.bart, model.bart, data.stan,
   # scale (the state carries the fit's transform), so only the state exports
   if (control.bart@keepTrees) {
     sampler.bart$storeState()
-    states <- split_chain_states(sampler.bart$state)
-    for (chain in seq_len(n_chains)) results[[chain]]$state.bart <- states[[chain]]
+    attr(results, "bart.state") <- sampler.bart$state
   }
 
   results
 }
-
-# One single-chain state per chain of a sampler's stored state, each carrying
-# the attributes the chains share, as a one-chain sampler of that chain would
-# store it.
-split_chain_states <- function(state)
-  lapply(seq_along(state), function(chain) {
-    chain_state <- state
-    chain_state[-chain] <- NULL
-    chain_state
-  })
 
 # The value of a count option that only tests set: 0 when it is unset, else
 # one positive whole number.
@@ -854,19 +840,15 @@ stan4bart_fit <-
     }
   }
   
-  if (!is.null(chainResults[[1L]]$state.bart)) {
-    # one state per chain, each as its own single-chain sampler stored it
-    all_state <- lapply(chainResults, function(chainResult) chainResult$state.bart)
-    
-    # restoration needs the control shaped to a chain's state: one chain, and
-    # tree storage sized to the saved sampling iterations
-    control.bart@n.chains <- 1L
+  state <- attr(chainResults, "bart.state")
+  if (!is.null(state)) {
+    # restoration needs tree storage sized to the saved sampling iterations;
+    # a prediction passes its own thread count (prediction_threads)
     control.bart@n.threads <- 1L
     control.bart@keepTrees <- TRUE
     control.bart@n.samples <- as.integer(iter - warmup)
     attr(chainResults, "sampler.bart") <-
-      restoreBartSampler(control.bart, model.bart, data.bart, all_state,
-                         is_continuous, range_bart)
+      restoreBartSampler(control.bart, model.bart, data.bart, state, range_bart)
 
     # Retain the SERIALIZABLE inputs so the stored-tree external pointer can be
     # rebuilt lazily after saveRDS/readRDS (the live pointer dies on reload).
@@ -877,7 +859,7 @@ stan4bart_fit <-
     data.bart.light@x <- data.bart.light@x[integer(0L), , drop = FALSE]
     data.bart.light@x.test <- data.bart.light@x.test[integer(0L), , drop = FALSE]
     attr(chainResults, "state.bart") <-
-      list(state = all_state, control = control.bart,
+      list(state = state, control = control.bart,
            model = model.bart, data = data.bart.light)
   }
   

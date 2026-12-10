@@ -18,7 +18,7 @@ fit <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1
                  cores = 1, verbose = -1L, chains = 1, warmup = 3, iter = 6, seed = 11,
                  bart_args = list(n.trees = 5, keepTrees = TRUE))
 membership <- function(sampler) sampler$data@weights
-expect_identical(lapply(stan4bart:::getBartSampler(fit), membership), list(a))
+expect_identical(membership(stan4bart:::getBartSampler(fit)), a)
 
 # a masked row leaves the likelihood: substituting arbitrary labels at the
 # inactive rows leaves every active row's draw bitwise, matching dbarts's own

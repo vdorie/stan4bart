@@ -104,19 +104,88 @@ reload <- function(fit) {
   saveRDS(fit, file)
   readRDS(file)
 }
-fit_kept <- function(df) {
+fit_kept <- function(df, chains = 3L) {
   stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2), df,
-            cores = 1L, verbose = -1L, chains = 3L, warmup = 7L, iter = 13L, seed = 5L,
+            cores = 1L, verbose = -1L, chains = chains, warmup = 7L, iter = 13L, seed = 5L,
             bart_args = list(n.trees = 10L, keepTrees = TRUE))
 }
 
-# a continuous fit's kept trees replay to its stored fits after a reload, each
-# chain through a sampler of its own at the one response range the fit fixed
+# predictions take their threads from the session when they run, at most 2 here
+options(mc.cores = 2L)
+
+# one sampler holds every chain, so a fit carries one copy of the BART data
+# whatever its chain count
+local({
+  sampler_size <- function(fit) length(serialize(stan4bart:::getBartSampler(fit), NULL))
+  fit <- fit_kept(df)
+  expect_inherits(fit$sampler.bart, "dbartsSampler")
+  expect_identical(fit$sampler.bart$control@n.chains, 3L)
+  expect_true(sampler_size(fit) < 1.2 * sampler_size(fit_kept(df, 1L)))
+})
+
+# The fit's sampler is built afresh from the state its run stored, so it holds
+# no sweep hook of that run, and a stan4bart creation on it, which registers
+# its own hook only after its creation draw, starts as on another restore.
+local({
+  captured <- NULL
+  invisible(suppressMessages(trace("stan4bart_fit_chains", where = asNamespace("stan4bart"),
+                                   print = FALSE,
+                                   tracer = function() captured <<- as.list(parent.frame()))))
+  fit <- tryCatch(fit_kept(df, 2L), finally = invisible(suppressMessages(
+    untrace("stan4bart_fit_chains", where = asNamespace("stan4bart")))))
+  created <- function(sampler) {
+    control.stan <- captured$control.stan
+    control.stan$seed <- 99L
+    handle <- .Call(stan4bart:::C_stan4bart_create, sampler$getPointer(), captured$control.bart,
+                    captured$data.stan, control.stan, captured$control.common)
+    .Call(stan4bart:::C_stan4bart_run, handle, 2L, TRUE)
+  }
+  expect_identical(created(fit$sampler.bart), created(stan4bart:::getBartSampler(reload(fit))))
+})
+
+# the threads a prediction runs on are read from the session when it runs,
+# never from the fit, and the draws are the same at every count
+local({
+  fit <- reload(fit_kept(df))
+  op <- options(mc.cores = NULL)
+  on.exit(options(op))
+  default <- dbarts::defaultNumThreads(3L)
+  expect_identical(stan4bart:::prediction_threads(3L),
+                   if (is.na(default)) 1L else as.integer(min(default, 3L)))
+  for (cores in 1:5) {
+    options(mc.cores = cores)
+    expect_identical(stan4bart:::prediction_threads(3L), min(cores, 3L), info = cores)
+  }
+  for (cores in list(0L, 1.5, "2", 1:2)) {
+    options(mc.cores = cores)
+    expect_error(stan4bart:::prediction_threads(3L), "option 'mc.cores' must be a positive integer",
+                 fixed = TRUE)
+  }
+
+  asked <- new.env()
+  asked$threads <- integer()
+  invisible(suppressMessages(trace("prediction_threads", where = asNamespace("stan4bart"),
+                                   print = FALSE,
+                                   exit = bquote(assign("threads", c(.(asked)$threads,
+                                                                     returnValue()),
+                                                        envir = .(asked))))))
+  draws <- tryCatch(lapply(1:2, function(cores) {
+    options(mc.cores = cores)
+    list(predict = predict(fit, df, type = "indiv.bart", combine_chains = FALSE),
+         recomputed = stan4bart:::recompute_bart_block(fit, "train"))
+  }), finally = invisible(suppressMessages(
+    untrace("prediction_threads", where = asNamespace("stan4bart")))))
+  expect_identical(asked$threads, c(1L, 1L, 2L, 2L))
+  expect_identical(draws[[1L]], draws[[2L]])
+})
+
+# a continuous fit's kept trees replay to its stored fits after a reload,
+# every chain through one sampler at the one response range the fit fixed
 local({
   fit <- fit_kept(df)
 
   # every chain ended warmup on the range the fit records
-  mappings <- vapply(fit$state.bart$state, function(state) state[[1L]]$fit.scale, double(2L))
+  mappings <- vapply(fit$state.bart$state, function(state) state$fit.scale, double(2L))
   expect_identical(mappings, matrix(fit$range.bart, 2L, 3L))
 
   stored <- extract(fit, "indiv.bart", combine_chains = FALSE)
@@ -128,22 +197,25 @@ local({
   expect_equal(predict(fit2, df, type = "indiv.bart", combine_chains = FALSE), stored,
                tolerance = 1e-10, check.attributes = FALSE)
   expect_equal(predict(fit2, df, type = "ev"), extract(fit, "ev"), tolerance = 1e-10)
-  expect_identical(length(stan4bart:::getBartSampler(fit2)), 3L)
+  expect_identical(stan4bart:::getBartSampler(fit2)$control@n.chains, 3L)
   expect_identical(extract(fit2, "trees"), extract(fit, "trees"))
+  expect_identical(extract(fit2, "trees", chainNums = c(3L, 1L)),
+                   extract(fit, "trees", chainNums = c(3L, 1L)))
+  expect_identical(rle(extract(fit2, "trees", chainNums = c(3L, 1L))$chain)$values, c(3L, 1L))
 
-  # each restored sampler reports that range, as the width and the midpoint
+  # the restored sampler reports that range, as the width and the midpoint
   # dbarts's getLeafPrior reads off the sampler
-  for (restored in list(fit, fit2)) for (i in seq_len(3L)) {
-    leafPrior <- stan4bart:::getBartSampler(restored)[[i]]$getLeafPrior()
+  for (restored in list(fit, fit2)) {
+    leafPrior <- stan4bart:::getBartSampler(restored)$getLeafPrior()
     expect_identical(leafPrior$response.scale, diff(fit$range.bart))
     expect_equal(leafPrior$response.shift, mean(fit$range.bart), tolerance = 1e-12)
   }
 
-  # the re-anchor lands on the recorded mapping only with no offset in force
+  # the range goes on only with no offset in force
   restore <- fit$state.bart
   restore$data@offset <- double(nrow(df))
   expect_error(stan4bart:::restoreBartSampler(restore$control, restore$model, restore$data,
-                                              restore$state, TRUE),
+                                              restore$state, fit$range.bart),
                "carrying an offset", fixed = TRUE)
 
   # the reloaded trees are tied to the fits the run stored: a leaf's value is
@@ -206,40 +278,12 @@ local({
   expect_true(diff(fit$range.bart) <= diff(range(df$y[w > 0])))
 })
 
-# a fit saved before there was one range has no range.bart: each chain's
-# sampler is restored at the range its own state records
-local({
-  one_chain <- function(pair)
-    stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2), df,
-              bart_range = pair, cores = 1L, verbose = -1L, chains = 1L, warmup = 7L, iter = 13L,
-              seed = 5L, bart_args = list(n.trees = 10L, keepTrees = TRUE))
-  pairs <- list(range(df$y), range(df$y) + c(-3, 7))
-  fits <- lapply(pairs, one_chain)
-  old <- fits[[1L]]
-  old$state.bart$state <- c(fits[[1L]]$state.bart$state, fits[[2L]]$state.bart$state)
-  old$bart_train <- array(c(fits[[1L]]$bart_train, fits[[2L]]$bart_train),
-                          c(dim(old$bart_train)[1:2], 2L))
-  old$range.bart <- old$range.route <- old$range.info <- NULL
-  old <- reload(old)
-
-  # PRECONDITION: the two chains' states record different ranges
-  mappings <- vapply(old$state.bart$state, function(state) state[[1L]]$fit.scale, double(2L))
-  expect_identical(mappings, matrix(unlist(pairs), 2L, 2L))
-  expect_equal(predict(old, df, type = "indiv.bart", combine_chains = FALSE), old$bart_train,
-               tolerance = 1e-10, check.attributes = FALSE)
-  for (i in 1:2)
-    expect_identical(stan4bart:::getBartSampler(old)[[i]]$getLeafPrior()$response.scale,
-                     diff(pairs[[i]]))
-  expect_false(any(grepl("BART response range", suppressMessages(capture.output(print(summary(old)))))))
-  expect_true(any(grepl("BART response range", suppressMessages(capture.output(print(summary(fits[[1L]])))))))
-})
-
 # a binary fit's mapping is fixed, and its kept trees replay to its stored fits
 # the same way
 local({
   fit <- fit_kept(df_b)
 
-  mappings <- vapply(fit$state.bart$state, function(state) state[[1L]]$fit.scale, double(2L))
+  mappings <- vapply(fit$state.bart$state, function(state) state$fit.scale, double(2L))
   expect_identical(anyDuplicated(mappings, MARGIN = 2L), 2L)
 
   stored <- extract(fit, "indiv.bart", combine_chains = FALSE)

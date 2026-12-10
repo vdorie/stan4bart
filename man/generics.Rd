@@ -90,6 +90,14 @@
   \code{fitted} averages those samples, and \code{predict} operates on data
   not available at the time of fitting. Note: \code{predict} requires that the
   model be fit with \code{bart_args = list(keepTrees = TRUE)}.
+
+  Predictions from the kept trees, and the BART fits a \code{store = "trees"}
+  fit recomputes, run across the chains on threads. Their number is read when
+  the call runs, not from the fit, so a fit saved on one machine does not bring
+  its count to another: it is \code{getOption("mc.cores")} when that is set,
+  and otherwise \code{\link[dbarts]{defaultNumThreads}(chains)}, as for the
+  default \code{cores} of \code{\link{stan4bart}}, never more than the fit's
+  chains. The result does not depend on it.
   
   \subsection{Return type}{
     The type argument accepts:

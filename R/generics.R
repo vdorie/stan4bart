@@ -235,60 +235,49 @@ get_samples <- function(expr, include_warmup, only_warmup)
   result
 }
 
-# Builds the dbarts samplers a restored fit drives, one per chain: dbarts.h has
-# no creation entry, so each is a dbartsSampler object built here from the
-# (control, model, data) triple and handed its chain's saved forests through
-# the object's own setState. 'state' holds one single-chain state per chain, in
-# chain order. dbarts installs a state as stored, read against the receiving
-# sampler's response range, so under 'reanchor' each sampler is put on the
-# range its chain drew under before the install: 'range', the one range a
-# continuous fit fixes for every chain, or, for a fit saved before there was
-# one, the range each chain's state records. The range goes on through
-# install_bart_range, which needs a sampler holding no offset, so data carrying
-# one is refused. A state recording a range of no width is that of a constant
-# response, which the sampler's creation maps the same way. A binary
-# response's range is fixed, and takes reanchor = FALSE. The state is
-# dropped from each object afterwards because this fit retains its own
+# Builds the one dbarts sampler a restored fit drives, holding every chain:
+# dbarts.h has no creation entry, so it is a dbartsSampler object built here
+# from the (control, model, data) triple and handed the saved forests of every
+# chain through the object's own setState. dbarts installs a state as stored,
+# read against the receiving sampler's response range, so the sampler is first
+# put on 'range', the one range a continuous fit fixes for every chain; NULL,
+# for a binary response or a constant one, leaves the range the sampler's
+# creation maps. The range goes on through install_bart_range, which needs a
+# sampler holding no offset, so data carrying one is refused. The state is
+# dropped from the object afterwards because the fit retains its own
 # serializable copy (state.bart) and must not write a second one into saveRDS;
 # the dead-pointer rebuild after a reload is getBartSampler's below, not
 # dbarts's transparent re-creation.
-restoreBartSampler <- function(control, model, data, state, reanchor = FALSE,
-                               range = NULL) {
-  if (reanchor && !is.null(data@offset))
-    stop("internal error: cannot restore the BART samplers of a continuous fit from data carrying an offset")
-  lapply(state, function(state.chain) {
-    sampler <- new("dbartsSampler", control, model, data)
-    if (reanchor) {
-      pair <- if (!is.null(range)) range else state.chain[[1L]]$fit.scale
-      if (pair[2L] > pair[1L]) install_bart_range(sampler, pair)
-    }
-    sampler$setState(state.chain, forceUpdate = TRUE)
-    sampler$state <- NULL
-    sampler
-  })
+restoreBartSampler <- function(control, model, data, state, range = NULL) {
+  if (!is.null(range) && !is.null(data@offset))
+    stop("internal error: cannot restore the BART sampler of a continuous fit from data carrying an offset")
+  sampler <- new("dbartsSampler", control, model, data)
+  if (!is.null(range)) install_bart_range(sampler, range)
+  sampler$setState(state, forceUpdate = TRUE)
+  sampler$state <- NULL
+  sampler
 }
 
-# Liveness probe for a fit's restored samplers: TRUE when there are any and
-# every one is live. A sampler's 'pointer' field is read directly rather than
-# through $getPointer(), which would re-create the engine instead of reporting
-# it dead; predictBART null-checks the handle BEFORE its early return on a NULL
-# test matrix, so predictBART(pointer, NULL, NULL) is a cheap, side-effect-free
-# test: NULL for a live pointer, an error for the dead one a saveRDS/readRDS
-# round trip leaves behind.
-bart_pointer_is_live <- function(samplers) {
-  length(samplers) > 0L && all(vapply(samplers, function(sampler)
-    !inherits(tryCatch(.Call(C_stan4bart_predictBART, sampler$pointer, NULL, NULL),
-                       error = function(e) e), "error"), NA))
+# Liveness probe for a fit's restored sampler: TRUE when there is one and it is
+# live. The sampler's 'pointer' field is read directly rather than through
+# $getPointer(), which would re-create the engine instead of reporting it dead;
+# predictBART null-checks the handle BEFORE its early return on a NULL test
+# matrix, so predictBART(pointer, NULL, 1L) is a cheap, side-effect-free test:
+# NULL for a live pointer, an error for the dead one a saveRDS/readRDS round
+# trip leaves behind.
+bart_pointer_is_live <- function(sampler) {
+  inherits(sampler, "dbartsSampler") &&
+    !inherits(tryCatch(.Call(C_stan4bart_predictBART, sampler$pointer, NULL, 1L),
+                       error = function(e) e), "error")
 }
 
-# Return the live dbarts samplers for `object`, one per chain in chain order,
-# rebuilding them from the retained serializable state (object$state.bart)
-# when the live pointers have died in a fresh session after reload. The
-# training design matrix, dropped from the retained bundle to keep it
-# n-independent, is re-spliced from $bartData. The rebuilt samplers are cached
-# in object$bart_env (a reference cell), so a reloaded fit rebuilds at most
-# once and holds them for the session; the in-session path returns the
-# original live samplers untouched.
+# Return the live dbarts sampler for `object`, rebuilding it from the retained
+# serializable state (object$state.bart) when the live pointer has died in a
+# fresh session after reload. The training design matrix, dropped from the
+# retained bundle to keep it n-independent, is re-spliced from $bartData. The
+# rebuilt sampler is cached in object$bart_env (a reference cell), so a
+# reloaded fit rebuilds at most once and holds it for the session; the
+# in-session path returns the original live sampler untouched.
 getBartSampler <- function(object) {
   if (bart_pointer_is_live(object$sampler.bart))
     return(object$sampler.bart)
@@ -302,24 +291,31 @@ getBartSampler <- function(object) {
   data.bart@x <- object$bartData@x
   data.bart@x.test <- object$bartData@x.test
   ptr <- restoreBartSampler(restore$control, restore$model, data.bart,
-                            restore$state,
-                            object$family$family != "binomial", object$range.bart)
+                            restore$state, object$range.bart)
   if (!is.null(env)) env$ptr <- ptr
   ptr
 }
 
-# Replays every chain's kept trees over the design matrix X, each chain through
-# its own sampler (predictBART, init.cpp): observations x draws x chains, in
-# chain order, on the original response scale.
+# The threads a prediction or a recomputed block runs on, read when it runs
+# rather than from the fit's saved control, so that a fit saved on one machine
+# does not bring its count to another: the rule stan4bart()'s 'cores' default
+# follows, getOption("mc.cores") when set and otherwise
+# dbarts::defaultNumThreads(), and no more than the fit's chains.
+prediction_threads <- function(n_chains) {
+  cores <- getOption("mc.cores", dbarts::defaultNumThreads(n_chains))
+  if (length(cores) == 1L && is.na(cores)) return(1L)
+  if (!is.numeric(cores) || length(cores) != 1L || cores < 1 || cores != round(cores))
+    stop("option 'mc.cores' must be a positive integer", call. = FALSE)
+  as.integer(min(cores, n_chains))
+}
+
+# Replays every chain's kept trees over the design matrix X through the one
+# sampler (predictBART, init.cpp): observations x draws x chains, in chain
+# order, on the original response scale, on prediction_threads() threads.
 predict_bart_chains <- function(object, X) {
-  samplers <- getBartSampler(object)
-  result <- NULL
-  for (i in seq_along(samplers)) {
-    draws <- .Call(C_stan4bart_predictBART, samplers[[i]]$getPointer(), X, NULL)
-    if (is.null(result)) result <- array(0, c(dim(draws), length(samplers)))
-    result[, , i] <- draws
-  }
-  result
+  sampler <- getBartSampler(object)
+  .Call(C_stan4bart_predictBART, sampler$getPointer(), X,
+        prediction_threads(sampler$control@n.chains))
 }
 
 # The sampling run's draw x chain counts, read off whichever per-draw BART
@@ -443,24 +439,10 @@ extract.stan4bartFit <-
     treeArgs <- list(current = FALSE)
     if (!is.null(treeNums)) treeArgs$treeNums <- treeNums
     if (!is.null(sampleNums)) treeArgs$sampleNums <- sampleNums
-    # Each chain's trees are read off its own single-chain sampler, which
-    # reports no chain column: the chains are selected and labeled here, and
-    # stacked in the order asked for, as one sampler holding them all reports
-    # them. An empty selection still reads one sampler, for its columns.
-    samplers <- getBartSampler(object)
-    if (is.null(chainNums)) chainNums <- seq_along(samplers)
-    if (anyNA(chainNums)) stop("'chainNums' contains missing values")
-    if (any(chainNums <= 0L | chainNums > length(samplers)))
-      stop("'chainNums' must be in [1, ", length(samplers), "]")
-    if (length(chainNums) == 0L) {
-      treeArgs$chainNums <- chainNums
-      chainNums <- 1L
-    }
-    trees <- lapply(chainNums, function(chainNum) do.call(samplers[[chainNum]]$getTrees, treeArgs))
-    chain <- rep.int(chainNums, vapply(trees, nrow, 0L))
-    trees <- do.call(rbind, trees)
-    trees <- cbind(chain = chain, trees)
-    row.names(trees) <- as.character(seq_len(nrow(trees)))
+    if (!is.null(chainNums)) treeArgs$chainNums <- chainNums
+    trees <- do.call(getBartSampler(object)$getTrees, treeArgs)
+    # dbarts reports no chain column for a sampler of one chain; a fit always does
+    if (is.null(trees$chain)) trees <- cbind(chain = rep.int(1L, nrow(trees)), trees)
     return(trees)
   } else {
     warn_unused_arguments(list(...), names(formals(extract.stan4bartFit)))

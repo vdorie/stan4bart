@@ -1,5 +1,8 @@
 # stan4bart treatment argument
 
+# predictions take their threads from the session when they run, at most 2 here
+options(mc.cores = 2L)
+
 source(system.file("common", "friedmanData.R", package = "stan4bart"), local = TRUE)
 
 testData <- generateFriedmanData(100, TRUE, TRUE, FALSE)

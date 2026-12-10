@@ -3,6 +3,9 @@
 # so draws depend neither on cores nor on how a phase is split into runs, and
 # chain 1 is the one-chain fit.
 
+# predictions take their threads from the session when they run, at most 2 here
+options(mc.cores = 2L)
+
 source(system.file("common", "friedmanData.R", package = "stan4bart"), local = TRUE)
 testData <- generateFriedmanData(100, TRUE, TRUE, FALSE)
 rm(generateFriedmanData)

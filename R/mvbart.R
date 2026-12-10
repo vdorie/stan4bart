@@ -163,7 +163,9 @@ mvbart <-
             n.thin = "mvbart advances each forest by one sweep per covariance draw; 'n.burn' and 'n.samples' count those sweeps",
             printEvery = "mvbart prints its own progress; see its 'verbose' argument",
             printCutoffs = "mvbart prints its own progress; see its 'verbose' argument",
-            n.threads = "mvbart runs each outcome's sampler on one thread"))
+            n.threads = "mvbart runs each outcome's sampler on one thread",
+            predictParallelCutoff = paste0("it spreads a prediction over a sampler's threads, ",
+                                           "and mvbart predicts with samplers of one thread")))
   ## The forest settings are each outcome's own and go to its dbarts() call, as
   ## stan4bart() passes them: the tree prior (power, base, split.probs), the leaf
   ## prior (leaf.prior, or its scale k), monotone, and the forest structure

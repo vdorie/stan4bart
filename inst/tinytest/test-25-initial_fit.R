@@ -3,6 +3,9 @@
 # and shared by every chain, with the values the first sweep starts from; for
 # a binary response those values alone
 
+# predictions take their threads from the session when they run, at most 2 here
+options(mc.cores = 2L)
+
 has_lme4 <- requireNamespace("lme4", quietly = TRUE)
 
 # the value of an expression, the warnings it raised and the lines it printed
@@ -32,7 +35,7 @@ fit_short <- function(...) {
   eval(call, parent.frame())
 }
 state_pairs <- function(fit)
-  vapply(fit$state.bart$state, function(state) state[[1L]]$fit.scale, double(2L))
+  vapply(fit$state.bart$state, function(state) state$fit.scale, double(2L))
 
 set.seed(21L)
 n <- 200L
@@ -678,11 +681,9 @@ local({
   held <- function(fit, pair, chains = 2L) {
     expect_identical(fit$range.bart, pair)
     expect_identical(state_pairs(fit), matrix(pair, 2L, chains))
-    for (sampler in stan4bart:::getBartSampler(fit)) {
-      leaf_prior <- sampler$getLeafPrior()
-      expect_identical(leaf_prior$response.scale, pair[2L] - pair[1L])
-      expect_true(abs(leaf_prior$response.shift - mean(pair)) <= 1e-12)
-    }
+    leaf_prior <- stan4bart:::getBartSampler(fit)$getLeafPrior()
+    expect_identical(leaf_prior$response.scale, pair[2L] - pair[1L])
+    expect_true(abs(leaf_prior$response.shift - mean(pair)) <= 1e-12)
   }
   # a pair far from the data's own, on weights with zeros and an offset
   pair <- c(-150.5, 300.25)
@@ -729,22 +730,16 @@ local({
     expect_identical(fit$range.bart, pair, info = bart_range)
     expect_identical(state_pairs(fit), matrix(pair, 2L, 2L), info = bart_range)
     stored <- extract(fit, "indiv.bart", combine_chains = FALSE)
-    # the restore of the saved fit, and of one saved before there was a
-    # range.bart, whose chains take the pair their states record
-    old <- fit
-    old$range.bart <- old$range.route <- old$range.info <- NULL
-    for (saved in list(reload(fit), reload(old))) {
-      for (sampler in stan4bart:::getBartSampler(saved)) {
-        leaf_prior <- sampler$getLeafPrior()
-        expect_identical(leaf_prior$response.scale, pair[2L] - pair[1L], info = bart_range)
-        # the sampler's middle is within rounding of the pair's
-        rounded <- c(rounded, abs(leaf_prior$response.shift - mean(pair)) > 1e-12)
-        expect_true(abs(leaf_prior$response.shift - mean(pair)) <=
-                      2 * .Machine$double.eps * pair[2L], info = bart_range)
-      }
-      expect_equal(predict(saved, big, type = "indiv.bart", combine_chains = FALSE), stored,
-                   tolerance = 1e-10, check.attributes = FALSE, info = bart_range)
-    }
+    # the restore of the saved fit
+    saved <- reload(fit)
+    leaf_prior <- stan4bart:::getBartSampler(saved)$getLeafPrior()
+    expect_identical(leaf_prior$response.scale, pair[2L] - pair[1L], info = bart_range)
+    # the sampler's middle is within rounding of the pair's
+    rounded <- c(rounded, abs(leaf_prior$response.shift - mean(pair)) > 1e-12)
+    expect_true(abs(leaf_prior$response.shift - mean(pair)) <=
+                  2 * .Machine$double.eps * pair[2L], info = bart_range)
+    expect_equal(predict(saved, big, type = "indiv.bart", combine_chains = FALSE), stored,
+                 tolerance = 1e-10, check.attributes = FALSE, info = bart_range)
   }
   # PRECONDITION: on some range the sampler's middle is not within 1e-12 of
   # the pair's, so a restore reads it relative to the pair's size; which range
