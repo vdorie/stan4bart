@@ -108,9 +108,9 @@ stan4bart(formula,
   experimental, the counterfactual takes the observed offset. When the offset
   depends on the treatment, give it through the \code{offset} argument and pass
   its value at the counterfactual rows as \code{offset_test}, which replaces
-  the argument's; an \code{offset()} term in the formula is kept and
-  \code{offset_test} adds to it, so it then carries only the difference. Only one of
-  \code{test} and \code{treatment} can be supplied.}
+  the argument's. With an \code{offset()} term, \code{offset_test} adds to the
+  term's observed value, so pass the counterfactual offset minus the term. Only
+  one of \code{test} and \code{treatment} can be supplied.}
   \item{offset_test}{optional vector which will be added to the test
   predictions: one number, or one per row of \code{test}. A missing value on
   a test row the fit keeps is refused under the default, and in a
