@@ -114,3 +114,19 @@ local({
   f_lgl <- do.call(stan4bart, c(list(form, dl, treatment = quote(tr)), args))
   expect_equal(counterfactual(f_lgl), dd$o + 5 * (1 - dd$tr))
 })
+
+# an offset that cannot be read on the counterfactual rows is named as the user
+# wrote it, not as the fit froze it with its data
+local({
+  set.seed(4)
+  n <- 40L
+  dd <- data.frame(x = rnorm(n), tr = rep(0:1, length.out = n), o = 10, g = gl(4L, n / 4L))
+  dd$y <- dd$x + dd$tr + rnorm(n)
+  e <- quote(if (all(tr == dd$tr)) o else stop("boom"))
+  msg <- tryCatch(stan4bart(y ~ bart(x) + tr + (1 | g), dd, treatment = tr, offset = if (all(tr == dd$tr)) o else stop("boom"),
+                            chains = 1L, warmup = 2L, iter = 4L, cores = 1L, verbose = -1L,
+                            bart_args = list(n.trees = 3L)),
+                  error = conditionMessage)
+  expect_identical(msg, paste0("the offset ", paste(deparse(e), collapse = ""),
+                               " could not be read on the counterfactual rows: boom"))
+})

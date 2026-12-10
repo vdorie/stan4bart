@@ -755,7 +755,9 @@ flipped_offset <- function(object, data, env) {
   argument <- object$offset_expr
   reads_treatment <- function(expr) treatment %in% all.vars(expr)
   scope <- rows <- NULL
-  read <- function(expr) {
+  # 'label' is the offset as the user wrote it: the argument's expression holds
+  # the data it was frozen with
+  read <- function(expr, label = paste(deparse(expr, width.cutoff = 500L), collapse = "")) {
     if (is.null(scope)) {
       flip <- function(x) if (is.logical(x)) !x else 1 - x
       scope <<- as.list(data)
@@ -766,16 +768,16 @@ flipped_offset <- function(object, data, env) {
     }
     value <- tryCatch(eval(expr, scope, env), error = function(e) e)
     if (inherits(value, "error"))
-      stop("the offset ", paste(deparse(expr, width.cutoff = 500L), collapse = ""),
+      stop("the offset ", label,
            " could not be read on the counterfactual rows: ", conditionMessage(value), call. = FALSE)
     if (!is.numeric(value) && !is.logical(value) || !is.null(dim(value)))
-      stop("the offset ", paste(deparse(expr, width.cutoff = 500L), collapse = ""),
+      stop("the offset ", label,
            " is not a number for each counterfactual row", call. = FALSE)
     n <- nrow(frame)
     value <- if (length(value) == 1L) rep_len(value, n)
              else if (!anyNA(rows) && length(value) >= max(rows, 0L)) value[rows]
              else if (length(value) == n) value
-             else stop("the offset ", paste(deparse(expr, width.cutoff = 500L), collapse = ""),
+             else stop("the offset ", label,
                        " is not a number for each counterfactual row", call. = FALSE)
     as.double(value)
   }
@@ -784,7 +786,7 @@ flipped_offset <- function(object, data, env) {
     Reduce(`+`, lapply(positions, function(i)
       if (reads_treatment(variables[[i]])) read(variables[[i]]) else as.double(frame[[i]])))
   argument <- if (!is.null(argument)) {
-    if (reads_treatment(argument)) read(argument) else frame[["(offset)"]]
+    if (reads_treatment(argument)) read(argument, object$offset_label) else frame[["(offset)"]]
   }
   list(terms = terms, argument = argument)
 }
