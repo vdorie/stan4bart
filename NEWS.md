@@ -172,6 +172,11 @@
   fit's weights expression that are not columns are read at the fit, not at
   `predict()`.
 
+* A weighted continuous fit's predictive draws (`type = "ppd"`) at a fixed
+  seed differ from 0.0-13's: every continuous fit now draws its noise in one
+  order, with the weights only scaling its standard deviation, so weights of 1
+  draw as no weights do.
+
 * A row of weight 0 has `NA` predictive draws (`type = "ppd"`) on the
   training, test and counterfactual rows and in `predict()`, with no warning.
   It is drawn as at weight 1 and then set missing, so the other rows draw what
