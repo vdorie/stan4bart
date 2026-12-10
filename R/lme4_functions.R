@@ -180,9 +180,15 @@ glFormula <- function(formula, data = NULL, subset, weights,
       ranfr <- cut_to_kept(ranfr)
       # the fixed design is built on the rows kept: a level held only by a row
       # that another part dropped has no column, whichever part dropped it
-      for (name in names(fixedfr))
-        if (is.factor(fixedfr[[name]]) && !is.matrix(fixedfr[[name]]))
-          fixedfr[[name]] <- droplevels(fixedfr[[name]])
+      # (a factor with every level in use is left as it is, contrasts and all)
+      for (name in names(fixedfr)) {
+        column <- fixedfr[[name]]
+        if (is.factor(column) && !is.matrix(column) && length(unique(column[!is.na(column)])) < nlevels(column)) {
+          if (!is.null(attr(column, "contrasts")))
+            warning(gettextf("contrasts dropped from factor %s due to missing levels", name), call. = FALSE)
+          fixedfr[[name]] <- droplevels(column)
+        }
+      }
     }
     
     if (length(attr(ranterms, "term.labels")) > 0L) {
