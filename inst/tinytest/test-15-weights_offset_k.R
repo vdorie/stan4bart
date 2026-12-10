@@ -11,6 +11,23 @@ rm(testData)
 
 # weights ------------------------------------------------------------------
 
+# the warning that predictive draws are asked at rows of a weighted fit that
+# have no weights
+no_weights_warning <- function(to, columns = NULL)
+  paste0("predictive draws at rows with no weights assume weight 1",
+         if (length(columns) > 0L)
+           paste0("; add the column", if (length(columns) > 1L) "s", " ",
+                  paste0("'", columns, "'", collapse = ", "), " to '", to, "'"))
+# the warnings a call gives, with its value
+with_warnings <- function(expr) {
+  caught <- character()
+  value <- withCallingHandlers(expr, warning = function(cond) {
+    caught <<- c(caught, conditionMessage(cond))
+    invokeRestart("muffleWarning")
+  })
+  list(value = value, caught = caught)
+}
+
 set.seed(7)
 w <- runif(nrow(df), 0.5, 2)
 w[c(2L, 11L)] <- 0
@@ -78,18 +95,36 @@ local({
     expect_equal(res$fit$test$frame[["(weights)"]], df.test$wt, info = deparse(weights_arg))
   }
   
+  # no warning at the fit: the test rows are told at the predictive draws,
+  # once for each call, and not at the other types
   df.test$wt <- NULL
   res <- fit_with_test(quote(wt), df.test)
-  expect_equal(res$caught, "weights specified but not found in test data - ignoring; add the column 'wt' to 'test'")
+  expect_equal(res$caught, character())
   expect_true(is.null(res$fit$test$frame[["(weights)"]]))
+  drawn <- with_warnings(extract(res$fit, "ppd", sample = "test"))
+  expect_equal(drawn$caught, no_weights_warning("test", "wt"))
+  expect_false(anyNA(drawn$value))
+  expect_equal(with_warnings(fitted(res$fit, "ppd", sample = "test"))$caught, no_weights_warning("test", "wt"))
+  expect_equal(with_warnings(fitted(res$fit, "ev", sample = "test"))$caught, character())
+  expect_equal(with_warnings(extract(res$fit, "ev", sample = "test"))$caught, character())
+  expect_equal(with_warnings(extract(res$fit, "ppd", sample = "train"))$caught, character())
+  expect_equal(with_warnings(fitted(res$fit, "ppd", sample = "train"))$caught, character())
 
   # a variable of the column's name outside the test frame is not the column,
   # even with the test frame's row count: the rows carry no weight
   wt <- rep(100, nrow(df.test))
   res <- fit_with_test(quote(wt), df.test)
-  expect_equal(res$caught, "weights specified but not found in test data - ignoring; add the column 'wt' to 'test'")
+  expect_equal(res$caught, character())
   expect_true(is.null(res$fit$test$frame[["(weights)"]]))
+  expect_equal(with_warnings(extract(res$fit, "ppd", sample = "test"))$caught, no_weights_warning("test", "wt"))
   rm(wt)
+
+  # several columns are named, each once
+  two <- cbind(df, wa = 1, wb = 2)
+  fit_two <- stan4bart(y ~ bart(X1 + X2 + X3) + X4 + z + (1 | g.1), two, weights = wa * wb, test = df,
+                       cores = 1, verbose = -1L, chains = 1, warmup = 2, iter = 4, bart_args = list(n.trees = 3))
+  expect_equal(with_warnings(extract(fit_two, "ppd", sample = "test"))$caught,
+               no_weights_warning("test", c("wa", "wb")))
 
   # weights that name no column of the data, a vector given as a value, as
   # do.call writes it, or a variable outside the data, are the training rows'
@@ -103,7 +138,9 @@ local({
       expect_equal(res$caught, character(), info = info)
       expect_true(is.null(res$fit$test$frame[["(weights)"]]), info = info)
       expect_equal(res$fit$weights, wt.fit, info = info)
-      expect_false(anyNA(extract(res$fit, "ppd", sample = "test")), info = info)
+      drawn <- with_warnings(extract(res$fit, "ppd", sample = "test"))
+      expect_equal(drawn$caught, no_weights_warning("test"), info = info)
+      expect_false(anyNA(drawn$value), info = info)
     }
   }
 
@@ -273,15 +310,11 @@ local({
                bart_args = list(n.trees = 5L, keepTrees = TRUE))
   fit <- do.call(stan4bart, c(list(y ~ x + bart(u) + (1 | g), d, weights = quote(w),
                                    test = d[1:6, ]), args))
-  draw <- function(...) {
+  draw <- function(..., expected = character()) {
     set.seed(9)
-    caught <- character()
-    value <- withCallingHandlers(predict(fit, type = "ppd", ...), warning = function(cond) {
-      caught <<- c(caught, conditionMessage(cond))
-      invokeRestart("muffleWarning")
-    })
-    expect_identical(caught, character())
-    value
+    drawn <- with_warnings(predict(fit, type = "ppd", ...))
+    expect_identical(drawn$caught, expected)
+    drawn$value
   }
   nd <- d[1:8, ]
   nd$w[3L] <- 1
@@ -309,9 +342,10 @@ local({
   # its name elsewhere
   nd_without <- nd
   nd_without$w <- NULL
-  without <- draw(nd_without)
+  # and the call says so, once, naming the column to add
+  without <- draw(nd_without, expected = no_weights_warning("newdata", "w"))
   w <- rep(100, nrow(nd_without))
-  expect_identical(draw(nd_without), without)
+  expect_identical(draw(nd_without, expected = no_weights_warning("newdata", "w")), without)
   rm(w)
   # weights of 1, stated or read from a column, draw as none do, on a weighted fit as well
   expect_identical(draw(nd_without, weights = 1), without)
@@ -397,7 +431,10 @@ local({
   # a treatment fit's counterfactual rows carry the fit's weights
   fit_t <- do.call(stan4bart, c(list(y ~ t + x + bart(u) + (1 | g), d, weights = quote(w),
                                      treatment = quote(t)), args))
-  counterfactual <- extract(fit_t, "ppd", sample = "test")
+  # at the fit's weights: its rows are asked at no row without weights, so no warning
+  counterfactual <- with_warnings(extract(fit_t, "ppd", sample = "test"))
+  expect_equal(counterfactual$caught, character())
+  counterfactual <- counterfactual$value
   expect_true(all(is.na(counterfactual[3L, ])))
   expect_true(all(is.finite(counterfactual[-3L, ])))
 
@@ -407,7 +444,11 @@ local({
   ev_value <- predict(fit_value, nd, type = "ev")
   sigma <- as.vector(extract(fit_value, "sigma"))
   set.seed(9)
-  by_value <- predict(fit_value, nd, type = "ppd")
+  by_value <- with_warnings(predict(fit_value, nd, type = "ppd"))
+  expect_equal(by_value$caught, no_weights_warning("newdata"))
+  by_value <- by_value$value
+  expect_equal(with_warnings(predict(fit_value, nd, type = "ev"))$caught, character())
+  expect_equal(with_warnings(predict(fit_value, type = "ppd"))$caught, character())
   set.seed(9)
   expect_equal(by_value - ev_value,
                matrix(rnorm(nrow(nd) * length(sigma), 0, rep(sigma, each = nrow(nd))), nrow(nd)),
@@ -530,10 +571,14 @@ local({
   expect_null(fit$weights_expr)
   nd <- d[1:8, ]
   set.seed(9)
-  by_data <- predict(fit, nd, type = "ppd")
+  by_data <- with_warnings(predict(fit, nd, type = "ppd"))
+  # the weights name no column, so the draws say they are at weight 1 and add no column
+  expect_equal(by_data$caught, no_weights_warning("newdata"))
   nd$w <- NULL
   set.seed(9)
-  expect_identical(predict(fit, nd, type = "ppd"), by_data)
+  again <- with_warnings(predict(fit, nd, type = "ppd"))
+  expect_equal(again$caught, no_weights_warning("newdata"))
+  expect_identical(again$value, by_data$value)
 })
 
 # a qualified name in the weights expression stays as written when the rest is read at the fit

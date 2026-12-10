@@ -229,6 +229,9 @@ stan4bart <-
     }
     missing_weight_rows <- integer(0L)
     test_weights <- NULL
+    # the columns of the data a test row lacks the weights of, for the warning
+    # that predictive draws at such rows assume weight 1
+    test_weights_columns <- NULL
     if (!is.null(weights) && length(weights) > 0L) {
       if (is_treatment) {
         # the counterfactual rows are the fit's own with the treatment flipped,
@@ -257,12 +260,10 @@ stan4bart <-
                    error = function(e) e)
         }
         if (inherits(try_result, "error")) {
-          warning("weights specified but not found in test data - ignoring",
-                  if (length(absent) > 0L)
-                    paste0("; add the column", if (length(absent) > 1L) "s", " ",
-                           paste0("'", absent, "'", collapse = ", "), " to 'test'"),
-                  call. = FALSE)
+          # no warning here: the test rows draw at weight 1, which extract()
+          # and fitted() say when predictive draws are asked at them
           test_weights <- NULL
+          test_weights_columns <- if (length(absent) > 0L) absent else result$weights_columns
         } else {
           # a column of missing values alone is logical: its weights are
           # missing, as predict reads such an offset, not of another type
@@ -291,6 +292,8 @@ stan4bart <-
                                           from_frame = is_treatment)
     }
     result$test <- testDataFrames
+    if (!is.null(test_weights_columns))
+      result$test$weights_columns <- test_weights_columns
     
     if (!is.null(offset_test) && length(offset_test) > 0L) {
       # under na.omit the sample holds only the rows no part dropped

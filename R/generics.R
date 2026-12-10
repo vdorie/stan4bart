@@ -796,6 +796,8 @@ extract.stan4bartFit <-
     } else {
       pad_kept_rows(object, object$weights, 1)
     }
+    if (sample == "test" && length(object$weights) > 0L && is.null(object$test$frame[["(weights)"]]))
+      warn_ppd_without_weights(object$test$weights_columns, "test")
     result <- draw_ppd(object, result, weights)
   }
     
@@ -1125,6 +1127,18 @@ predictive_weights <- function(object, weights, n, what, row, from, exempt = int
   weights
 }
 
+# The warning that predictive draws are asked at rows of a weighted fit that
+# have no weights, which are drawn at weight 1. 'columns' are the columns of
+# the fit's data that its weights were read from and the rows lack, none where
+# the weights were a value or an outside variable; 'to' names where to add them.
+warn_ppd_without_weights <- function(columns, to) {
+  warning("predictive draws at rows with no weights assume weight 1",
+          if (length(columns) > 0L)
+            paste0("; add the column", if (length(columns) > 1L) "s", " ",
+                   paste0("'", columns, "'", collapse = ", "), " to '", to, "'"),
+          call. = FALSE)
+}
+
 # The fit's weights read from new data that hold every column of the fit's
 # data the weights expression names: the expression evaluated on the new data,
 # so a variable of that name elsewhere is never read, as a test frame's
@@ -1211,6 +1225,10 @@ predict.stan4bartFit <-
                          logical_ok = TRUE)
     else
       newdata_weights(object, newdata, n_rows)
+    if (is.null(weights) && length(object$weights) > 0L)
+      warn_ppd_without_weights(
+        setdiff(object$weights_columns, if (is.matrix(newdata)) colnames(newdata) else names(newdata)),
+        "newdata")
   }
   
   # refuses a fit that stored no per-draw BART component

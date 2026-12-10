@@ -673,16 +673,22 @@
   row taking its unit's own weight as the fitted rows do. A fit with `test`
   data reads the weights from the test data by the same expression as for the
   fit, so a weights column the formula does not name is no longer dropped.
-  When the weights name a column of the data that the `test` data lacks, the
-  test rows are read at weight 1 with a warning saying to add the column; a
-  variable of that name outside `test` with the test rows' count was read
-  silently before, so the test draws of such a fit change. Weights that name
-  no column of the data, a vector or a variable outside the data, are the
-  training rows' alone: the test rows draw at weight 1 without a warning,
-  where 0.0-13 read them on the test rows when they had the test rows' count
-  and otherwise warned "weights specified but not found in test data". Names
-  in the weights expression that are not columns of the data are read at the
-  fit for the test rows too, as for `predict()`.
+  Test rows without weights draw at weight 1: those of a `test` that lacks a
+  column of the data that the weights name, and, for weights that name no
+  column, a vector or a variable outside the data, which are the training
+  rows' alone, all of them (0.0-13 read them on the test rows when they had
+  the test rows' count). A variable of the column's name outside `test` with
+  the test rows' count was read silently before, so the test draws of such a
+  fit change. The fit no longer warns about these rows, as 0.0-13 did
+  ("weights specified but not found in test data"); `extract()` and
+  `fitted()` of `type = "ppd"` at the test rows, and `predict()` of `type =
+  "ppd"` at new data given no weights, warn once per call that "predictive
+  draws at rows with no weights assume weight 1", naming the column to add
+  when the weights were a column of the data. The other types, an unweighted
+  fit, the training rows and a treatment fit's counterfactual rows, which draw
+  at the fit's weights, do not warn. Names in the weights expression that are
+  not columns of the data are read at the fit for the test rows too, as for
+  `predict()`.
 
 * `extract(type = "ppd", sample = "test")` on a weighted fit with
   `na.action = "na.omit"`, the default, gave every row after a row dropped for

@@ -77,7 +77,8 @@
   \code{weights} naming columns of its data, the weights are read from
   \code{newdata} where it holds those columns, by the fit's expression and never
   from a variable of the same name elsewhere; otherwise new rows draw at weight
-  1. A missing weight is refused, naming its rows. Other types read no
+  1, and \code{type = "ppd"} warns once per call that they do, naming the
+  column to add where the weights were one of the fit's data. A missing weight is refused, naming its rows. Other types read no
   weights, but the form of \code{weights} is checked at every type. Names in
   the fit's weights expression that are not columns of its data are read at the
   fit.}
@@ -104,7 +105,8 @@
       noise as in the fit, and a row of weight 0, training, test, a treatment
       fit's counterfactual or new, has \code{NA} draws: it is drawn as at
       weight 1 and then set missing, so every other row draws what it would
-      otherwise. The mean of these draws
+      otherwise. A weighted fit's test rows that have no weights draw at weight
+      1, with a warning once per call. The mean of these draws
       estimates the same quantity as the mean of the \code{"ev"} draws, so if only the
       posterior-predictive mean is needed, \code{fitted(type = "ev")} computes
       it exactly and faster; \code{fitted(type = "ppd")} notes this once per

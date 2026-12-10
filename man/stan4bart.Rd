@@ -89,7 +89,12 @@ stan4bart(formula,
   weights by the fit's \code{weights} expression where it names columns of
   \code{data}; weights that name none, a vector or a variable outside
   \code{data}, are the training rows' alone, and the test rows draw at weight
-  1. Test weights must be non-negative and finite, and 0 or 1 for a binary
+  1. The fit does not warn of this; \code{extract} and \code{fitted} of
+  \code{type = "ppd"} at such test rows, and \code{predict} at new data given
+  no weights, warn once per call that the draws assume weight 1, naming the
+  column to add where the weights were one of \code{data}. A treatment fit's
+  counterfactual rows draw at the fit's weights and do not warn. Test weights
+  must be non-negative and finite, and 0 or 1 for a binary
   response. The initial fit
   for \code{bart_range} reads the rows complete in the BART predictors.
   \code{weights} and \code{offset} are used as double precision numbers
