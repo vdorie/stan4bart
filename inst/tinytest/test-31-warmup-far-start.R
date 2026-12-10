@@ -181,8 +181,9 @@ if (at_home()) local({
   # A mass restart seeded from the gradient alone gave a coordinate whose
   # gradient happened to be near zero an inverse mass thousands of times its
   # posterior variance, so every later step was rejected and a later restart
-  # reseeded from the same point: with seed 11, the second chain did not move
-  # from iteration 400 on. Every chain moves on most of its kept draws.
+  # reseeded from the same point: seed 19, chosen for each chain's own seeds,
+  # leaves the second chain unmoved on every kept draw. Every chain moves on
+  # most of its kept draws.
   set.seed(1011)
   n <- 200L
   df <- data.frame(x1 = rnorm(n), x2 = rnorm(n), x3 = 0.02 * rnorm(n), xb = runif(n))
@@ -192,7 +193,7 @@ if (at_home()) local({
   fit <- withCallingHandlers(
     stan4bart(y ~ x1 + x2 + x3 + x4 + bart(xb), df, offset = f, offset_type = "bart",
               prior = student_t(1, 0, 2.5, autoscale = FALSE), chains = 2L, warmup = 1000L,
-              iter = 1100L, seed = 11L, cores = 1L, verbose = -1L,
+              iter = 1100L, seed = 19L, cores = 1L, verbose = -1L,
               bart_args = list(n.trees = 75L, n.threads = 1L)),
     warning = function(w) {
       if (startsWith(conditionMessage(w), "Some predictor variables are on very different scales"))
