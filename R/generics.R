@@ -856,7 +856,9 @@ fitted.stan4bartFit <-
 
   if (type == "ppd" && !isTRUE(.message_env$ppd_mean)) {
     .message_env$ppd_mean <- TRUE
-    message("the \"ppd\" mean equals the \"ev\" mean; fitted(type = \"ev\") computes it exactly and faster (once per session)")
+    message("the \"ppd\" mean equals the \"ev\" mean",
+            if (any(object$weights == 0)) ", except at the rows of weight 0, which are NA",
+            "; fitted(type = \"ev\") computes it exactly and faster (once per session)")
   }
 
   # store = "trees": for the BART-bearing linear surfaces, stream the posterior
