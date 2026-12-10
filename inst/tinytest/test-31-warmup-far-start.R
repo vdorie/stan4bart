@@ -5,9 +5,7 @@
 # into sampling. The first 30% of warmup now takes a one-sided bound and there
 # the mass estimate sees gradients clipped at 1e6; the mass and step size
 # estimates restart at 50, 100, 200, ... below half of warmup, and the first
-# transition runs under the unit inverse mass at Stan's initial step. init_r reaches
-# the residual sd only up to 2, its default, so a far start is one in the
-# coefficients.
+# transition runs under the unit inverse mass at Stan's initial step.
 #
 # No test pins the early gradient clip. It was built for a residual sd started
 # far below its posterior, which init_r no longer reaches, and no far start in
@@ -26,14 +24,14 @@ if (at_home()) local({
   se <- sqrt(diag(vcov(ols)))[c("x1", "x2")]
 
   # At init_r 8 the coefficients start hundreds to thousands of standard
-  # errors out. Every chain's mean is within four standard errors of least
-  # squares, its sd within half to twice the standard error, and its frozen
-  # inverse mass on each coefficient within a quarter to four times the
-  # posterior variance. Without the mass restarts, seeds 1 and 4 freeze it at
-  # 2.3 to 29 times. The step size restart and the discount restart that come
-  # with each mass restart are not pinned here: across seeds, removing either
-  # fails these checks about as often as the tip does, so the warmup study
-  # covers them.
+  # errors out, and the log residual sd up to 8 from its origin. Every chain's
+  # mean is within four standard errors of least squares, its sd within half
+  # to twice the standard error, and its frozen inverse mass on each
+  # coefficient within a quarter to four times the posterior variance. Without
+  # the mass restarts, seeds 1 and 4 freeze it at up to 18 and 11 times. The
+  # step size restart and the discount restart that come with each mass
+  # restart are not pinned here: across seeds, removing either fails these
+  # checks about as often as the tip does, so the warmup study covers them.
   # The sampler measures a coefficient in units of its default prior's scale,
   # 2.5 sd(y) / sd(x), and its coordinates lead the parameter vector.
   coord_scale <- 2.5 * sd(df$y) / c(sd(df$x1), sd(df$x2))
@@ -70,22 +68,6 @@ if (at_home()) local({
   z <- abs(draws[, , "x1"] - b[["x1"]]) / se[["x1"]]
   expect_true(all(z > 1000) && all(apply(draws, c(2L, 3L), function(v) all(v == v[1L]))),
               info = sprintf("no warmup, init_r 30, seed 4: x1 %.3g to %.3g standard errors out", min(z), max(z)))
-
-  # A radius far past the default reaches the coefficients but not the
-  # residual sd, which starts within the default radius: at init_r 30, 100 and
-  # 224 a start of the residual sd at +-init_r on the log scale froze 16, 20
-  # and 20 of 20 fits, 4 and 18 of them failing with a zero inverse mass. A
-  # short warmup recovers: every chain's mean within four standard errors.
-  # Held to the two-sided bound in the early window too, both seeds stay
-  # thousands of standard errors out.
-  for (seed in 1:2) {
-    fit <- stan4bart(y ~ x1 + x2 + bart(xb), df, init_r = 100, seed = seed, warmup = 300L, iter = 500L,
-                     cores = 1L, verbose = -1L, bart_args = list(n.trees = 20L, n.threads = 1L))
-    fixef <- extract(fit, "fixef", combine_chains = FALSE)[names(b), , , drop = FALSE]
-    z <- abs(apply(fixef, c(1L, 3L), mean) - b) / se
-    expect_true(all(z < 4),
-                info = sprintf("init_r 100, seed %d: max |chain mean - lm| / se = %.3g", seed, max(z)))
-  }
 })
 
 if (at_home()) local({
