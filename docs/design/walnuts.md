@@ -63,19 +63,21 @@ and a binary response, the centered start ended warmup displaced no more often
 than the uniform start (one-sided Fisher p at least 0.69 in every cell). Only
 the start moves, so the stationary distribution is unchanged.
 
-The scale coordinates (`rho`, `zeta`, `tau`, `aux`, which trail the vector)
-take the whole radius too, as in rstanarm and 0.0-13. Each is a log or logit,
-so at a large radius the residual sd or a group scale can start so far out that
-every gradient is huge or the density is not finite, the inverse mass collapses
-and the chain does not recover; a radius that large is the user's choice, and
-the default stays 2. On the far-start probe (n 200, 20 trees, seeds 1 to 20)
+The start draws every coordinate uniformly on `+-init_r`, the scale
+coordinates (`rho`, `zeta`, `tau`, `aux`, which trail the vector) included, as
+in rstanarm and 0.0-13. Each scale coordinate is a log or logit, so at a large
+radius the residual sd or a group scale can start so far out that every
+gradient is huge or the density is not finite, the inverse mass collapses and
+the chain does not recover. The start holds no coordinate within a smaller
+radius: the default, 2, is a reasonable start, and a value large enough to
+break a fit is the user's choice, as extreme settings break down in samplers
+generally. On the far-start probe (n 200, 20 trees, seeds 1 to 20)
 fits fail 0 of 20 at `init_r` 5, 10 and 15, 4 at 20 and 16 at 30, against 0
 at 30 under Stan's NUTS in 0.0-13; with a correlated random intercept and slope
 (n 300, 12 groups) 0 of 20 at 5 and 10, 3 at 15, 10 at 20 and 18 at 30,
-against 0 of 10 at 30 under 0.0-13. A cap holding the scale coordinates within
-radius 2 kept both probes at 0 failures at `init_r` 30 and 100, but made
-`init_r` mean less than in rstanarm, and was taken out. At a radius of 2 or
-less it never bound, so draws there are the same with or without it.
+against 0 of 10 at 30 under 0.0-13. Holding the scale coordinates within
+radius 2 keeps both probes at 0 failures at `init_r` 30 and 100, but makes
+`init_r` mean less than in rstanarm.
 
 Transforms (parametric_model.hpp:246-266): `rho = inv_logit(rho_free)`,
 `zeta = exp(zeta_free)`, `tau = exp(tau_free)` (all per-block/per-element), and for
@@ -209,16 +211,19 @@ out in the coefficients and in the scale coordinates alike. The options:
 - `early_gradient_clip`: in the same window the mass estimate sees each gradient
   component clipped at 1e6, as nuts-rs's early phase clips it; the trajectories
   use the true gradient. Without the clip the start's gradient still collapses
-  the inverse mass along the scale, and the chain then cannot climb before the
-  window ends. After the window the estimate sees the true gradient: on data
-  precise enough that the posterior's score exceeds the clip at every draw, a
-  clip held through warmup froze the inverse mass at tens of times the
-  posterior variance. Far scale starts are what it is for: on the correlated
+  the inverse mass, and the chain then cannot climb before the window ends.
+  After the window the estimate sees the true gradient: on data precise enough
+  that the posterior's score exceeds the clip at every draw, a clip held
+  through warmup froze the inverse mass at tens of times the posterior
+  variance. Far scale starts are what it is for: on the correlated
   random intercept and slope probe (n 300, 12 groups, seeds 1 to 20) at
   `init_r` 10, 11 of 20 fits leave a chain more than four posterior sds off
-  without it and none with it, and at 2 and 5 none either way; on the continuous far-start probe it changes no
-  count at 2, 5 or 10. It also changes the draws of precise fits at the
-  default.
+  without it and none with it, and at 2 and 5 none either way; on the
+  continuous far-start probe it changes no count at 2, 5 or 10. It is not a
+  full cure: on the random-effects probe at `init_r` 10 with 20 and 25 trees,
+  2 of 120 fits with it still ended a chain far off (14 and 78 standard errors
+  of lmer's estimates), depending on the draws. It also changes the draws of
+  precise fits at the default.
 - `mass_matrix_switch_freq`: the mass and step size estimators restart at
   iterations 50, 100, 200, ... below half of warmup, so the frozen mass comes
   from the final window, as Stan's doubling windows do. Adam restarts from the

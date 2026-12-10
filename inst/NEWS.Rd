@@ -9,10 +9,8 @@
       \item Stan is no longer used. The parametric component is drawn with the
             WALNUTS sampler from the Walnutpie library. The priors, \code{QR},
             \code{adapt_delta} and \code{init_r} are now arguments of
-            \code{stan4bart()}, named as in \pkg{rstanarm};
-            \code{init_r} reaches every parameter, as in \pkg{rstanarm} and
-            0.0-13. \code{stan_args} is deprecated and routes its entries to
-            them with a warning.
+            \code{stan4bart()}, named as in \pkg{rstanarm}; \code{stan_args}
+            is deprecated and routes its entries to them with a warning.
             The NUTS tuning arguments
             (\code{adapt_gamma}, \code{adapt_kappa}, \code{adapt_t0},
             \code{adapt_init_buffer}, \code{adapt_term_buffer},

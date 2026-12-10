@@ -65,16 +65,16 @@ if (at_home()) local({
               info = sprintf("no warmup, init_r 30, seed 4: x1 %.3g to %.3g standard errors out", min(z), max(z)))
 })
 
-if (at_home()) local({
+if (at_home() && requireNamespace("lme4", quietly = TRUE)) local({
   # The early gradient clip. A correlated random intercept and slope at init_r
   # 10 starts the log residual sd and group scales up to 10 from their origins,
-  # where the squared gradient along a scale, unclipped, collapses the inverse
-  # mass there and the chain does not move again. Without the clip, 11 of 20
-  # such fits (seeds 1 to 20) leave a chain more than four posterior sds off;
-  # seeds 2 and 5 freeze one, a coefficient over 700 standard errors out and
-  # sigma under a tenth of lmer's. With it, every chain's mean of x1 and x2 is
-  # within four standard errors of lmer's estimate (at most 0.33 here) and of
-  # sigma within half to twice lmer's.
+  # where their squared gradient, unclipped, collapses the inverse mass and the
+  # chain does not move again. Without the clip, 11 of 20 such fits (seeds 1 to
+  # 20) leave a chain more than four posterior sds off; seeds 2 and 5 freeze at
+  # least one chain, a coefficient over 700 standard errors out and sigma under
+  # a tenth of lmer's. With it, every chain's mean of x1 and x2 is within four
+  # standard errors of lmer's estimate (at most 0.33 here) and of sigma within
+  # half to twice lmer's.
   set.seed(31)
   n <- 300L
   df <- data.frame(x1 = rnorm(n), x2 = rnorm(n), xb = runif(n), g = factor(sample.int(12L, n, TRUE)))
@@ -216,7 +216,7 @@ if (at_home()) local({
   # while its draws stay right, it is on the smaller of the two chains'
   # medians. Either is about 1 to 2.5 at the tip and 34 and up for those
   # failures; the band is half to five times. Without the mass restarts both
-  # cells fail (a median of 241 and 31.5); held to the two-sided bound in the
+  # cells fail (a median of 473 and 44.9); held to the two-sided bound in the
   # early window, the noise sd 1e-5 cell fails.
   cells <- list(list(noise = 0.02, signal = 1, seed = 3L, by_chain = FALSE),
                 list(noise = 1e-5, signal = 0, seed = 4L, by_chain = TRUE))
