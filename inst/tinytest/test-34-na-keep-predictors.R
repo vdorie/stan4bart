@@ -218,26 +218,49 @@ for (act in list(na.omit, na.exclude)) {
 expect_error(fit_it(d, test = dto, offset_test = ot3), "the offset of test row 5 is missing")
 
 # a level of a fixed factor that only a dropped row holds has no column: the
-# training design and the test and counterfactual designs agree on that, so
-# test and treatment fits extract, and match the fit on the rows left
+# training design and the test and counterfactual designs agree on that, for
+# every cause that drops the row, under every action, on both routes; the test
+# sample is the fit's on the rows left
 dlev <- d
 dlev$f <- as.character(dlev$f)
 dlev$f[5L] <- "rare"
 dlev$f <- factor(dlev$f)
-dlev$z[5L] <- NA
-dlev_left <- dlev[-5L, ]
-dlev_left$f <- droplevels(dlev_left$f)
-form_f <- y ~ bart(x1 + x2) + z + f + tr
-for (act in list(na.omit, na.exclude)) {
-  f_lev <- fit_it(dlev, form_f, treatment = quote(tr), na.action = act)
-  f_left <- fit_it(dlev_left, form_f, treatment = quote(tr), na.action = na.omit)
-  expect_identical(colnames(f_lev$X), colnames(f_left$X))
-  ev_lev <- extract(f_lev, "ev", sample = "test")
-  ev_left <- extract(f_left, "ev", sample = "test")
-  expect_identical(if (identical(act, na.omit)) ev_lev else ev_lev[-5L, , drop = FALSE], ev_left)
+form_f <- y ~ bart(x1 + x2) + z + f + tr + (1 | g)
+dtest_f <- dlev[c(1:4, 6:12), ]
+for (cause in c("z", "y", "g", "x1")) for (act in list(dbarts::na.keepPredictors, na.omit, na.exclude)) {
+  dd <- dlev
+  dd[[cause]][5L] <- NA
+  dropped <- !(cause == "x1" && identical(act, dbarts::na.keepPredictors))
+  info <- paste(cause, identical(act, na.omit), identical(act, na.exclude))
+  f_trt <- fit_it(dd, form_f, treatment = quote(tr), na.action = act)
+  f_tst <- fit_it(dd, form_f, test = dtest_f, na.action = act)
+  if (dropped) {
+    left <- dd[-5L, ]
+    left$f <- droplevels(left$f)
+    f_left <- fit_it(left, form_f, treatment = quote(tr), na.action = na.omit)
+    expect_identical(colnames(f_trt$X), colnames(f_left$X), info = info)
+    ev <- extract(f_trt, "ev", sample = "test")
+    expect_identical(if (nrow(ev) == n) ev[-5L, , drop = FALSE] else ev,
+                     extract(f_left, "ev", sample = "test"), info = info)
+    f_left_tst <- fit_it(left, form_f, test = dtest_f, na.action = na.omit)
+    expect_identical(extract(f_tst, "ev", sample = "test"),
+                     extract(f_left_tst, "ev", sample = "test"), info = info)
+  } else {
+    # a row missing only a BART predictor stays, with its level
+    expect_true("fq" %in% colnames(f_trt$X) || "frare" %in% colnames(f_trt$X), info = info)
+    expect_identical(nrow(extract(f_tst, "ev", sample = "test")), 11L, info = info)
+  }
 }
-f_tst <- fit_it(dlev, y ~ bart(x1 + x2) + z + f, test = d[1:8, ], na.action = na.omit)
-expect_identical(dim(extract(f_tst, "ev", sample = "test")), c(8L, 10L))
+# a column the rank check drops sits at the same place in the test design
+dcol <- dlev
+dcol$z2 <- 2 * dcol$z
+dcol$z[5L] <- NA
+f_col <- fit_it(dcol, y ~ bart(x1 + x2) + z + z2 + f + tr + (1 | g), treatment = quote(tr))
+dcol_left <- dcol[-5L, ]
+dcol_left$f <- droplevels(dcol_left$f)
+f_col_left <- fit_it(dcol_left, y ~ bart(x1 + x2) + z + z2 + f + tr + (1 | g), treatment = quote(tr), na.action = na.omit)
+expect_identical(colnames(f_col$X), colnames(f_col_left$X))
+expect_identical(extract(f_col, "ev", sample = "test")[-5L, ], extract(f_col_left, "ev", sample = "test"))
 
 # an offset() term is evaluated on the test rows, as bart() and lm read it on
 # new rows, when offset_test is NULL; a treatment fit takes the fit's

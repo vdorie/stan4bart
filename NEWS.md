@@ -414,10 +414,13 @@
   `offset` now stops, where it ignored the offset silently.
 
 * A fit with a fixed factor, `test` or `treatment` data, and a dropped row that
-  held the only instance of one of the factor's levels stopped with "newdata
-  missing old fixef names" when its test sample was extracted (0.0-13 stopped
-  at the same point). The level has no coefficient, as no row the fit keeps
-  holds it, and the test sample now extracts.
+  held the only instance of one of the factor's levels stopped when its test
+  sample was extracted, whatever dropped the row (a fixed predictor, the
+  response, a group or, under `na.omit` and `na.exclude`, a `bart()` predictor;
+  0.0-13 stopped too). The level has no coefficient, as no row the fit keeps
+  holds it, and the test sample now extracts. The same stop met a fixed
+  column the fit drops as collinear with another, in `test`, `treatment` and
+  `predict()` new data; the dropped column is now the right one.
 
 * A coefficient prior many orders of magnitude wider than the posterior, such
   as `normal(0, 1e8, autoscale = FALSE)`, now fits as a flat prior does;

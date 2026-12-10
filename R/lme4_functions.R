@@ -178,6 +178,11 @@ glFormula <- function(formula, data = NULL, subset, weights,
       fixedfr <- cut_to_kept(fixedfr)
       bartfr <- cut_to_kept(bartfr)
       ranfr <- cut_to_kept(ranfr)
+      # the fixed design is built on the rows kept: a level held only by a row
+      # that another part dropped has no column, whichever part dropped it
+      for (name in names(fixedfr))
+        if (is.factor(fixedfr[[name]]) && !is.matrix(fixedfr[[name]]))
+          fixedfr[[name]] <- droplevels(fixedfr[[name]])
     }
     
     if (length(attr(ranterms, "term.labels")) > 0L) {

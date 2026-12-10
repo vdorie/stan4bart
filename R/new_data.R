@@ -36,15 +36,22 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
   
   result <- list(frame = eval(mf_call))
   
+  # A row the fit dropped is dropped here whatever it holds: its factor values,
+  # which may be a level no row the fit kept holds, are not read.
+  if (length(fit_dropped) > 0L && is.data.frame(newdata))
+    for (name in names(newdata))
+      if (is.factor(newdata[[name]]) || is.character(newdata[[name]]))
+        newdata[[name]][as.vector(fit_dropped)] <- NA
+  
   # define the sub-model frames as applicable
   if (type %in% c("all", "fixed") && !is.null(object$X)) {
     orig.fixed.levs <- get.orig.levs(object, type = "fixed")
-    # the fixed design was built on the rows the fixed part itself kept, whose
-    # unused levels the model frame drops: a level held only by a row dropped
-    # for a missing value has no column, in the design or in the coefficients
+    # the fixed design was built on the rows the fit kept: a level held only by
+    # a row dropped for a missing value, in any part, has no column, in the
+    # design or in the coefficients
     if (!is.null(orig.fixed.levs)) {
       fixed.frame <- model.frame(object, type = "fixed")
-      kept <- setdiff(seq_len(nrow(fixed.frame)), attr(object$frame, "na.action.fixed"))
+      kept <- setdiff(seq_len(nrow(fixed.frame)), attr(object$frame, "na.action.all"))
       for (n in names(orig.fixed.levs))
         orig.fixed.levs[[n]] <- orig.fixed.levs[[n]][orig.fixed.levs[[n]] %in% as.character(fixed.frame[[n]][kept])]
     }
@@ -154,11 +161,12 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
     rhs.fixed <- formula(substitute(~R, list(R = RHSForm(formula(object, type = "fixed")))))
     X.col.dropped <- attr(object$X, "col.dropped")
     X <- model.matrix(rhs.fixed, data = mf.fixed, contrasts.arg = attr(object$X, "contrasts"))
-    if (is.numeric(X.col.dropped) && length(X.col.dropped) > 0)
-      X <- X[, -X.col.dropped, drop = FALSE]
-    
+    # the training design's columns, which hold neither the intercept nor the
+    # offset, are what the dropped indices count
     keepcols <- colnames(X) %not_in% c("(Intercept)", "`(offset)`")
     X <- X[,keepcols,drop=FALSE]
+    if (is.numeric(X.col.dropped) && length(X.col.dropped) > 0)
+      X <- X[, -X.col.dropped, drop = FALSE]
     result$X <- X
   }
 
