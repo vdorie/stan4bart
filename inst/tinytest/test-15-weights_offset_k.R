@@ -474,6 +474,31 @@ local({
   expect_true(all(is.finite(by_column)))
 })
 
+# the fitted ppd message names the rows of weight 0 where the fit has them
+local({
+  set.seed(5)
+  n <- 40L
+  d <- data.frame(g = factor(sample(4L, n, TRUE)), x = rnorm(n), u = runif(n), w = rep(c(1, 4), n / 2L))
+  d$y <- d$x + 3 * d$u + rnorm(4L)[d$g] + rnorm(n)
+  args <- list(cores = 1L, verbose = -1L, chains = 1L, warmup = 5L, iter = 10L, seed = 2L,
+               bart_args = list(n.trees = 5L, keepTrees = TRUE))
+  d_held <- d
+  d_held$w[3L] <- 0
+  fit_held <- do.call(stan4bart, c(list(y ~ x + bart(u) + (1 | g), d_held, weights = quote(w)), args))
+  fit_kept <- do.call(stan4bart, c(list(y ~ x + bart(u) + (1 | g), d, weights = quote(w)), args))
+  said <- function(fit) {
+    rm(list = ls(stan4bart:::.message_env), envir = stan4bart:::.message_env)
+    caught <- character()
+    withCallingHandlers(invisible(fitted(fit, "ppd")), message = function(m) {
+      caught <<- c(caught, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    })
+    caught
+  }
+  expect_true(any(grepl("except at the rows of weight 0", said(fit_held), fixed = TRUE)))
+  expect_false(any(grepl("except at the rows of weight 0", said(fit_kept), fixed = TRUE)))
+})
+
 # on a binary fit a weight is 0 or 1: a 0 holds its row out of the likelihood
 # and gives NA predictive draws by every route, where it gave draws of 0
 local({
