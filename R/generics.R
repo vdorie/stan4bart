@@ -389,8 +389,12 @@ pad_kept_rows <- function(object, x, fill) {
 # precision, the row's noise drawn at sigma / sqrt(w), and on a binary fit a 0
 # or 1. A row of weight 0 is drawn as at weight 1 and then set to NA, so the
 # random stream, and with it every other row's draw, is the same whichever rows
-# are held out. A row whose expected value is missing stays missing.
+# are held out. A row whose expected value is missing stays missing. On a fit
+# that took no weights, weights that are all 1 draw as none do.
 draw_ppd <- function(object, result, weights) {
+  # weights of 1 on a fit with none are no weights, and draw as none do
+  if (length(object$weights) == 0L && length(weights) > 0L && all(weights == 1))
+    weights <- double(0L)
   held <- if (length(weights) > 0L) which(weights == 0) else integer(0L)
   if (object$family$family == "binomial") {
     # storage.mode<- keeps the shape in place, where array() would copy
