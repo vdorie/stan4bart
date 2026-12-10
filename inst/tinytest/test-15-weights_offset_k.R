@@ -812,3 +812,14 @@ local({
                 error = conditionMessage),
        suppressWarnings(short(binary, d, weights = ad, offset = od)), "binary")
 })
+
+# the offset argument as written, d$o: the object d is read at the fit, and the
+# name after $ is a member's, whatever else is called o
+local({
+  env <- new.env()
+  env$src <- data.frame(o = 1:3)
+  env$o <- 100
+  frozen <- stan4bart:::freeze_weights_expression(quote(src$o + z), "z", env)
+  expect_identical(frozen, call("+", call("$", env$src, quote(o)), quote(z)))
+  expect_equal(eval(frozen, list(z = 1)), c(2, 3, 4))
+})

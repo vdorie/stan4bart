@@ -655,9 +655,10 @@ getTreatmentData <- function(object, treatment) {
   nlist(fr.test, treatment)
 }
 
-# A weights expression with each name that is not a column of the data
-# replaced by its value in 'env' now; function names stay, found again where
-# the expression is evaluated. A name 'env' does not hold is left as it is.
+# A weights or offset expression with each name that is not a column of the
+# data replaced by its value in 'env' now; function names stay, found again
+# where the expression is evaluated. A name 'env' does not hold is left as it
+# is.
 freeze_weights_expression <- function(expr, data_names, env) {
   freeze <- function(e) {
     if (is.symbol(e)) {
@@ -672,6 +673,8 @@ freeze_weights_expression <- function(expr, data_names, env) {
     if (is.symbol(e[[1L]]) && as.character(e[[1L]]) %in% c("::", ":::", "function"))
       return(e)
     positions <- seq_along(e)[-1L]
+    # the name after $ or @ is a member's, not a variable to read: the offset
+    # argument reaches this as offset = d$o, with an o that may also exist
     if (is.symbol(e[[1L]]) && as.character(e[[1L]]) %in% c("$", "@"))
       positions <- 2L
     if (!is.symbol(e[[1L]]))
