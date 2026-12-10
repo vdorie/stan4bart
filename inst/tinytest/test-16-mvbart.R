@@ -722,7 +722,7 @@ expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ],
 # missed the setting would move its own fit and, through the offsets, the others'.
 # The loop is the one the study harness runs (benchmarks/R/mvbart-prior-study.R),
 # one chain and no test rows.
-refLoop <- function(setting, seed, n.samples, n.burn, n.trees)
+refLoop <- function(setting, seed, n.samples, n.burn, n.trees, step = NULL)
 {
   Y <- as.matrix(df[tr, c("y1", "y2")]); X <- df[tr, c("x1", "x2", "x3")]
   n <- nrow(Y); q <- ncol(Y)
@@ -747,7 +747,10 @@ refLoop <- function(setting, seed, n.samples, n.burn, n.trees)
     samplers[[k]]$setSigma(sd(Y[, k]))
     E[, k] <- Y[, k] - samplers[[k]]$run(0L, 1L)$train[, 1L]
   }
-  covariance <- stan4bart:::mvbart_covariance_start(E, prior)
+  if (is.null(step))
+    step <- list(start = stan4bart:::mvbart_covariance_start,
+                 draw = function(E, covariance, prior) stan4bart:::mvbart_draw_covariance(E, covariance, prior))
+  covariance <- step$start(E, prior)
   Sigma <- array(0.0, c(q, q, n.samples)); train <- array(0.0, c(n, q, n.samples))
   for (it in seq_len(n.burn + n.samples)) {
     S <- covariance$Sigma
@@ -762,7 +765,7 @@ refLoop <- function(setting, seed, n.samples, n.burn, n.trees)
       E[, k] <- Y[, k] - fk
       if (it > n.burn) train[, k, it - n.burn] <- fk
     }
-    covariance <- stan4bart:::mvbart_draw_covariance(E, covariance, prior)
+    covariance <- step$draw(E, covariance, prior)
     if (it > n.burn) Sigma[, , it - n.burn] <- covariance$Sigma
   }
   list(Sigma = Sigma, train = train)
@@ -794,6 +797,31 @@ for (nm in names(settings)) {
 # and the loop at no setting is the default fit, so the comparison above has no other difference
 ref0 <- refLoop(list(), 31L, 12L, 6L, 8L)
 expect_identical(unname(default$train[, , , 1L]), ref0$train)
+
+# The inverse-Wishart option's step given the data, written out here rather than
+# taken from the package: Sigma ~ IW(df + q - 1, S), S = diag(sigest^2 qchisq(1 - quant, df)),
+# starts at the posterior mean given the first residuals and draws from the full
+# conditional IW(df + q - 1 + n, S + E'E), so a step that loses E'E or n, or starts
+# elsewhere, moves every draw.
+iwStep <- function(df, quant)
+  list(start = function(E, prior) {
+         n <- nrow(E); q <- ncol(E)
+         S <- diag(prior$sigest^2 * qchisq(1 - quant, df), q)
+         list(Sigma = (crossprod(E) + S) / (n + df + q - 1))
+       },
+       draw = function(E, covariance, prior) {
+         n <- nrow(E); q <- ncol(E)
+         S <- diag(prior$sigest^2 * qchisq(1 - quant, df), q)
+         list(Sigma = solve(rWishart(1L, df + q - 1 + n, solve(S + crossprod(E)))[, , 1L]))
+       })
+for (iw in list(list(prior = list(type = "inverse.wishart"), df = 3, quant = 0.9),
+                list(prior = list(type = "inverse.wishart", df = 5, quant = 0.75), df = 5, quant = 0.75))) {
+  fitted <- mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 12L, n.burn = 6L,
+                   n.chains = 1L, n.trees = 8L, seed = 31L, prior = iw$prior)
+  ref <- refLoop(list(), 31L, 12L, 6L, 8L, step = iwStep(iw$df, iw$quant))
+  expect_identical(unname(fitted$Sigma[, , , 1L]), ref$Sigma, info = paste("df", iw$df))
+  expect_identical(unname(fitted$train[, , , 1L]), ref$train, info = paste("df", iw$df))
+}
 
 # k and a leaf prior object are two spellings of one prior, refused as dbarts refuses them
 expect_error(fitSetting(quote(list(k = 3, leaf.prior = normal(k = 3)))),
