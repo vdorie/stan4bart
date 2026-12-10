@@ -50,6 +50,12 @@ warmup_trace <- three$adaptation$trace
 # PRECONDITION: every warmup draw of every chain is in the trace
 expect_identical(dim(warmup_trace$sigma), c(5L, 3L))
 expect_equal(warmup_trace$sigma, warmup_trace$stan["aux.1", , ], check.attributes = FALSE, tolerance = 1e-12)
+# So it does under BART thinning, where the parametric step runs only on the
+# sweeps that end an iteration.
+thinned_trace <- fit_continuous(chains = 2L, cores = 2L, skip = c(bart = 2L, stan = 1L))$adaptation$trace
+# PRECONDITION: every warmup draw of every chain is in the trace
+expect_identical(dim(thinned_trace$sigma), c(5L, 2L))
+expect_equal(thinned_trace$sigma, thinned_trace$stan["aux.1", , ], check.attributes = FALSE, tolerance = 1e-12)
 
 # every pair of chains differs, in the residual standard deviation (aux.1) too
 expect_true(chains_differ(three$bart_train))
