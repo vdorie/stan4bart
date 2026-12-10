@@ -23,7 +23,7 @@ if (at_home()) local({
   # mean is within four standard errors of least squares, its sd within half
   # to twice the standard error, and its frozen inverse mass on each
   # coefficient within a quarter to four times the posterior variance. Without
-  # the mass restarts, seeds 1 and 4 freeze it at up to 18 and 11 times. The
+  # the mass restarts, seeds 1 and 4 freeze it at up to 12.5 and 4.8 times. The
   # step size restart and the discount restart that come with each mass
   # restart are not pinned here: across seeds, removing either fails these
   # checks about as often as the tip does, so the warmup study covers them.
@@ -52,7 +52,7 @@ if (at_home()) local({
 
   # Sampling holds every macro step to the two-sided bound, which keeps the
   # kernel reversible; only warmup takes the one-sided bound. With no warmup,
-  # both chains of seed 4 at init_r 30 start with x1 over 150 out, thousands of
+  # both chains of seed 4 at init_r 30 start with x1 over 75 out, thousands of
   # standard errors, where no step down the gradient meets the two-sided
   # bound, so neither moves; a one-sided bound in sampling lets both move and
   # fails this case.
@@ -69,12 +69,12 @@ if (at_home() && requireNamespace("lme4", quietly = TRUE)) local({
   # The early gradient clip. A correlated random intercept and slope at init_r
   # 10 starts the log residual sd and group scales up to 10 from their origins,
   # where their squared gradient, unclipped, collapses the inverse mass and the
-  # chain does not move again. Without the clip, 11 of 20 such fits (seeds 1 to
-  # 20) leave a chain more than four posterior sds off; seeds 2 and 5 freeze at
-  # least one chain, a coefficient over 700 standard errors out and sigma under
-  # a tenth of lmer's. With it, every chain's mean of x1 and x2 is within four
-  # standard errors of lmer's estimate (at most 0.33 here) and of sigma within
-  # half to twice lmer's.
+  # chain does not move again. Without the clip, 9 of 20 such fits (seeds 1 to
+  # 20) leave a chain more than four posterior sds off; seeds 1 and 16 freeze
+  # at least one chain, a coefficient over 900 standard errors out and sigma
+  # under a twentieth of lmer's. With it, every chain's mean of x1 and x2 is
+  # within four standard errors of lmer's estimate (at most 0.41 here) and of
+  # sigma within half to twice lmer's.
   set.seed(31)
   n <- 300L
   df <- data.frame(x1 = rnorm(n), x2 = rnorm(n), xb = runif(n), g = factor(sample.int(12L, n, TRUE)))
@@ -82,7 +82,7 @@ if (at_home() && requireNamespace("lme4", quietly = TRUE)) local({
   ref <- lme4::lmer(y ~ x1 + x2 + (1 + x1 | g), df)
   b <- lme4::fixef(ref)[c("x1", "x2")]
   se <- sqrt(diag(as.matrix(vcov(ref))))[c("x1", "x2")]
-  for (seed in c(2L, 5L)) {
+  for (seed in c(1L, 16L)) {
     fit <- stan4bart(y ~ x1 + x2 + (1 + x1 | g) + bart(xb), df, init_r = 10, seed = seed, cores = 1L,
                      verbose = -1L, bart_args = list(n.trees = 20L, n.threads = 1L))
     fixef <- extract(fit, "fixef", combine_chains = FALSE)[names(b), , , drop = FALSE]
@@ -105,8 +105,8 @@ if (at_home()) local({
   # prior's scale. At init_r 30, after the first sweep every chain's
   # coordinates are within 15, half the radius: left where they started,
   # uniform on +-30, all 16 would be with probability 2^-16. Seeds 1 and 3
-  # then end more than 4 standard errors off without it (18.8 and 17.9) and
-  # within 1.3 with it.
+  # then end more than 4 standard errors off without it (7.95 and 17.9) and
+  # within 2.1 with it.
   set.seed(31)
   n <- 200L
   df <- data.frame(x1 = rnorm(n), x2 = rnorm(n), xb = runif(n))
@@ -216,7 +216,7 @@ if (at_home()) local({
   # while its draws stay right, it is on the smaller of the two chains'
   # medians. Either is about 1 to 2.5 at the tip and 34 and up for those
   # failures; the band is half to five times. Without the mass restarts both
-  # cells fail (a median of 473 and 44.9); held to the two-sided bound in the
+  # cells fail (a median of 323 and 35.6); held to the two-sided bound in the
   # early window, the noise sd 1e-5 cell fails.
   cells <- list(list(noise = 0.02, signal = 1, seed = 3L, by_chain = FALSE),
                 list(noise = 1e-5, signal = 0, seed = 4L, by_chain = TRUE))

@@ -271,7 +271,7 @@ local({
 local({
   captured <- NULL
   # at exit, so control.stan carries the chain's seed
-  invisible(suppressMessages(trace("stan4bart_fit_worker", where = asNamespace("stan4bart"),
+  invisible(suppressMessages(trace("stan4bart_fit_chains", where = asNamespace("stan4bart"),
                                    print = FALSE,
                                    exit = function() captured <<- as.list(parent.frame()))))
   set.seed(3L)
@@ -281,7 +281,7 @@ local({
                             chains = 1L, warmup = 2L, iter = 3L, seed = 11L,
                             bart_args = list(n.trees = 10L, n.threads = 1L)),
                   finally = invisible(suppressMessages(
-                    untrace("stan4bart_fit_worker", where = asNamespace("stan4bart")))))
+                    untrace("stan4bart_fit_chains", where = asNamespace("stan4bart")))))
   expect_inherits(fit, "stan4bartFit")
 
   control.stan <- captured$control.stan
@@ -291,7 +291,7 @@ local({
   handle <- .Call(stan4bart:::C_stan4bart_create, sampler$getPointer(), captured$control.bart,
                   captured$data.stan, control.stan, captured$control.common)
   .Call(stan4bart:::C_stan4bart_disengageAdaptation, handle)
-  inv_mass <- .Call(stan4bart:::C_stan4bart_getAdaptationInfo, handle)$inv_mass
+  inv_mass <- .Call(stan4bart:::C_stan4bart_getAdaptationInfo, handle)[[1L]]$inv_mass
 
   seeded_inv_mass <- function(seed) {
     start <- C_start(captured$data.stan, seed, control.stan$init_r)
