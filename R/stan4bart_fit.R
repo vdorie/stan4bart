@@ -679,6 +679,7 @@ stan4bart_fit <-
             keepTrainingFits = keep_fits_reason,
             keepFits = keep_fits_reason,
             n.threads = "stan4bart runs each chain on one thread; 'cores' sets how many chains run at once",
+            family = "stan4bart takes the BART family from the response",
             control = "stan4bart builds the BART control itself; give its settings as bart_args entries",
             data = "stan4bart builds the BART data from the formula and 'data'",
             parentEnv = "stan4bart resolves the BART formula where it was called"))
@@ -751,10 +752,6 @@ stan4bart_fit <-
          "not dbarts's multi-forest interface", call. = FALSE)
 
   bart_family <- if (is_continuous) "gaussian" else "probit"
-  if (!is.null(bart_args[["family"]]) && !identical(bart_args[["family"]], bart_family))
-    stop("bart_args$family must be \"", bart_family, "\" for a ", famname,
-         " response; the other dbarts families are not wired into the Gibbs loop",
-         call. = FALSE)
 
   # the prior arguments are looked up where the user wrote them
   spec_call <- quote(dbarts::dbartsSpec(data = data.bart, control = control.bart,

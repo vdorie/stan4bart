@@ -26,7 +26,7 @@
             nothing recognizes is now an error; before it was silently ignored.
             So is one \code{stan4bart} sets itself or that could not apply
             (\code{n.samples}, \code{n.burn}, \code{n.chains},
-            \code{n.thin}, \code{seed}, \code{rngSeed},
+            \code{n.thin}, \code{seed}, \code{rngSeed}, \code{family},
             \code{n.threads}, \code{updateState},
             \code{verbose}, \code{printEvery}, \code{printCutoffs},
             \code{control}, \code{data}, \code{parentEnv},

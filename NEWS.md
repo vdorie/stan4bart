@@ -249,8 +249,7 @@
   `sigma`, `resid.prior`, `resid.dist`, and `variance` are refused: the
   parametric component draws the residual standard deviation and the BART
   component conditions on it each sweep, so the forest has no residual model
-  of its own to configure. `family` is refused unless it names the one the
-  response already implies.
+  of its own to configure.
 
 * New `mvbart()` jointly fits BART to two or more continuous outcomes that
   share a predictor set and have correlated errors: the seemingly unrelated
@@ -375,7 +374,8 @@
 
 * `stan4bart()` now refuses, by name, a `bart_args` entry that it sets itself
   or that could not apply: the counts and thinning (`n.samples`, `n.burn`,
-  `n.chains`, `n.thin`), the seed (`seed`, `rngSeed`), the thread and the
+  `n.chains`, `n.thin`), the seed (`seed`, `rngSeed`), the BART family
+  (`family`, which follows the response), the thread and the
   sampler's state (`n.threads`, `updateState`), its printing (`verbose`,
   `printEvery`, `printCutoffs`), the control, data and environment it builds
   (`control`, `data`, `parentEnv`), and the fit, cutoff and sparse-layout

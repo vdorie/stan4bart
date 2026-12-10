@@ -540,10 +540,9 @@ stan4bart(formula,
     are \emph{not} accepted: the parametric component draws the residual
     standard deviation and the BART component conditions on it, so the forest
     holds its own error scale fixed and has no residual model to configure.
-    Neither is \code{family}, beyond naming the one the response already
-    implies (\code{"gaussian"} or \code{"probit"}) - the response family
-    follows the fitted data, and the remaining \code{dbarts} families are not
-    wired into the two-block sampler.
+    Neither is \code{family}, whatever its value: the BART family follows the
+    response (\code{"gaussian"} or \code{"probit"}), and the remaining
+    \code{dbarts} families are not wired into the two-block sampler.
   }
   \subsection{The initial fit and lme4}{
     Before sampling, the model is fitted once without its BART component: for
