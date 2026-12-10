@@ -233,10 +233,11 @@ stan4bart <-
         # so their weights are the fit's: the weights expression cannot be
         # evaluated again against a frame that holds only the formula's variables
         test_weights <- result$frame[["(weights)"]]
+      }
       # only weights that name columns of the data are read on the test rows:
       # a vector or a variable outside the data are the training rows' alone,
       # and the test rows draw at weight 1, as predict's new rows do
-      } else if (length(result$weights_columns) > 0L) {
+      else if (length(result$weights_columns) > 0L) {
         # read by the fit's expression, in the formula's environment, its names
         # that are not columns of the data read at the fit: the test rows read
         # the weights predict reads at the same rows
