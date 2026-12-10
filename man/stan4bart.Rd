@@ -470,8 +470,10 @@ stan4bart(formula,
     \code{printCutoffs} are \code{verbose}; each chain runs on one thread,
     \code{cores} setting how many run at once, with the sampler's state kept
     by \code{stan4bart}, so \code{n.threads}, \code{updateState},
-    \code{testFitParallelCutoff} and \code{predictParallelCutoff} (the two
-    route work to threads beyond one per chain) are refused; \code{keepTrainingFits} and \code{keepFits} are refused because
+    \code{testFitParallelCutoff} and \code{predictParallelCutoff} are refused
+    (the first routes a chain's test fit to threads beyond one per chain; the
+    second spreads a prediction over a sampler's threads, and \code{stan4bart}
+    predicts with samplers of one thread); \code{keepTrainingFits} and \code{keepFits} are refused because
     the fits are always kept, \code{store = "trees"} dropping them from the
     fit and \code{keep_fits = FALSE} storing no draws; and \code{categoricalExhaustiveCap} and
     \code{sparseDensityThreshold} are refused because they belong to a

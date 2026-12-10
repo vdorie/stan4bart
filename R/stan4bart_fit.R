@@ -69,9 +69,10 @@ as_bart_args <- function(bart_args) {
 # The first name given that is refused stops the call, naming
 # where the setting lives, rather than being overridden or dropped without a word.
 # keepTrainingFits and keepFits are refused because neither function can run without
-# the fits it reads. The two thread cutoffs route work to threads a sampler has beyond
-# one per chain, and neither function gives a sampler more threads than chains, nor
-# predicts with more than one; the sparse threshold and the grow-from-root cap are
+# the fits it reads. The test-fit cutoff routes a chain's test fit to threads beyond
+# one per chain, and neither function gives a sampler more threads than chains; the
+# predict cutoff spreads a prediction over a sampler's threads, and both predict with
+# samplers of one thread. The sparse threshold and the grow-from-root cap are
 # settings of paths neither function takes.
 refuse_bart_args <- function(bart_args, who, own = character())
 {
@@ -688,7 +689,7 @@ stan4bart_fit <-
   # dbartsControl/dbartsSpec formal, one of the k/power/base/split.probs
   # shorthands, or 'sigma'/'resid.dist'/'resid.prior' (none a dbartsSpec
   # formal, all reserved further down alongside the other residual-model
-  # names) - or it is silently dropped rather than reaching the sampler.
+  # names) - so any other name is refused here rather than dropped.
   known_bart_args <- unique(c(names(formals(dbarts::dbartsControl)),
                               names(formals(dbarts::dbartsSpec)),
                               "k", "power", "base", "split.probs", "n.cuts",
