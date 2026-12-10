@@ -66,7 +66,7 @@ mvbart(formula,
   \item{n.trees}{positive integer; the number of trees in each outcome's
   model.}
   \item{prior}{an optional named list setting the prior on \eqn{\Sigma}, with
-  elements \code{type}, \code{"half.t"} (the default) or
+  elements \code{type}, one of \code{"half.t"} (the default) and
   \code{"inverse.wishart"}; \code{df}, a positive number; and \code{quant}, a
   probability (default 0.9); any may be left out. Under \code{"half.t"} each
   error standard deviation has a half-\eqn{t} prior with \code{df} degrees of
@@ -141,10 +141,10 @@ mvbart(formula,
 
     \code{prior = list(type = "inverse.wishart")} takes, with \eqn{\nu} =
     \code{df},
-    \deqn{\Sigma \sim \mathrm{IW}(\nu + q - 1,\ \mathrm{diag}(s_1^2, \ldots,
-      s_q^2)\, \chi^2_{\nu}(1 - \code{quant})),}{Sigma ~ IW(df + q - 1,
-      diag(sigest^2) qchisq(1 - quant, df)),}
-    \eqn{s_k} the outcome's \code{sigest}, so that each error variance has
+    \deqn{\Sigma \sim \mathrm{IW}(\nu + q - 1,\ c\, \mathrm{diag}(s_1^2,
+      \ldots, s_q^2)), \quad c = F^{-1}_{\chi^2_\nu}(1 - \mathit{quant}),}{
+      Sigma ~ IW(df + q - 1, c diag(s_1^2, ..., s_q^2)), c = qchisq(1 - quant, df),}
+    \eqn{s_k} outcome \eqn{k}'s \code{sigest}, so that each error variance has
     \code{\link[dbarts]{bart}}'s prior on \eqn{\sigma^2} and, with one
     outcome, \eqn{\Sigma} would have that prior exactly. Each correlation has
     density proportional to \eqn{(1 - r^2)^{(\nu - 2) / 2}}{(1 - r^2)^((df -
