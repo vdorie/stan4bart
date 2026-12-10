@@ -261,6 +261,10 @@ stan4bart <-
                   call. = FALSE)
           test_weights <- NULL
         } else {
+          # a column of missing values alone is logical: its weights are
+          # missing, as predict reads such an offset, not of another type
+          if (is.logical(test_weights) && all(is.na(test_weights)))
+            test_weights <- as.double(test_weights)
           # an expression that also reads a vector of the training rows'
           # length gives the test rows no weight of their own
           refuse_weights_form(test_weights, n_test,

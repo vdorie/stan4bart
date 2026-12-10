@@ -135,6 +135,18 @@ local({
   df.test$wt[c(2L, 5L, 7L, 9L, 11L, 13L, 15L)] <- NA
   expect_error(fit_with_test(quote(wt), df.test),
                "the weights of the test rows 2, 5, 7, 9, 11 and 2 more are missing", fixed = TRUE)
+  # a test column of missing values alone is logical: its weights are missing
+  # all the same, refused under the default and dropped under na.omit (on a
+  # formula with no group, whose terms cannot be built on no rows)
+  all.na <- cbind(df, wt = NA)[1:6, ]
+  expect_error(fit_with_test(quote(wt), all.na),
+               "the weights of the test rows 1, 2, 3, 4, 5 and 1 more are missing; fill them or drop those rows from 'test'",
+               fixed = TRUE)
+  omitted <- suppressWarnings(stan4bart(y ~ bart(X1 + X2 + X3) + X4 + z, df.fit, weights = wt, test = all.na,
+                                        na.action = "na.omit", cores = 1, verbose = -1L, chains = 1, warmup = 2,
+                                        iter = 4, bart_args = list(n.trees = 3)))
+  expect_equal(as.vector(omitted$test$na.action.all), 1:6)
+  expect_equal(nrow(extract(omitted, "ev", sample = "test")), 0L)
   df.test$wt[c(5L, 7L, 9L, 11L, 13L, 15L)] <- 1
   df.test$X4[2L] <- NA
   res <- fit_with_test(quote(wt), df.test)
