@@ -32,7 +32,7 @@ mvbart(formula,
        n.burn = 1000L,
        n.chains = 4L,
        n.trees = 75L,
-       prior = NULL,
+       prior = half_t(),
        sigest = NULL,
        seed = NULL,
        verbose = FALSE,
@@ -66,7 +66,7 @@ mvbart(formula,
   \item{n.trees}{positive integer; the number of trees in each outcome's
   model.}
   \item{prior}{the prior on \eqn{\Sigma}: \code{\link{half_t}(df = 2, quant =
-  0.9)}, the default, which \code{NULL} also gives, or
+  0.9)}, the default, which \code{NULL}, read as absent, also gives, or
   \code{\link{inv_wishart}(df = 3, quant = 0.9)}. Each is read inside the
   argument, with nothing attached; a list of settings is refused. Under
   \code{half_t} each error standard deviation has a half-\eqn{t} prior with

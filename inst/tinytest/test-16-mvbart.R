@@ -150,6 +150,13 @@ for (bad in list(quote(half_t(quant = 1)), quote(inv_wishart(quant = 0)), quote(
                fixed = TRUE, info = deparse(bad))
 # NULL is half_t(), and each constructor's defaults are its own
 expect_identical(fitPrior(NULL)$train, fitPrior(quote(half_t()))$train)
+# NULL is the argument left out: the whole fit is the same
+local({
+  absent <- mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L,
+                   n.burn = 1L, n.chains = 1L, n.trees = 3L, seed = 5L)
+  given <- fitPrior(NULL)
+  for (part in c("Sigma", "train", "prior")) expect_identical(given[[part]], absent[[part]], info = part)
+})
 expect_identical(fitPrior(NULL)$train, fitPrior(quote(half_t(df = 2, quant = 0.9)))$train)
 expect_identical(fitPrior(quote(inv_wishart()))$train,
                  fitPrior(quote(inv_wishart(df = 3, quant = 0.9)))$train)

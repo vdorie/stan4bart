@@ -55,7 +55,7 @@ mvbart <-
            n.burn = 1000L,
            n.chains = 4L,
            n.trees = 75L,
-           prior = NULL,
+           prior = half_t(),
            sigest = NULL,
            seed = NULL,
            verbose = FALSE,
