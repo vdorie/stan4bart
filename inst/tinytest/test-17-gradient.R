@@ -279,7 +279,7 @@ local({
   df$y <- df$x + rnorm(10L)[df$g] + rnorm(200L, 0, 0.3)
   fit <- tryCatch(stan4bart(y ~ x + (1 + x | g) + bart(u), df, cores = 1L, verbose = -1L,
                             chains = 1L, warmup = 2L, iter = 3L, seed = 11L,
-                            bart_args = list(n.trees = 10L, n.threads = 1L)),
+                            bart_args = list(n.trees = 10L)),
                   finally = invisible(suppressMessages(
                     untrace("stan4bart_fit_chains", where = asNamespace("stan4bart")))))
   expect_inherits(fit, "stan4bartFit")
