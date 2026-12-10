@@ -179,9 +179,10 @@ struct ParametricModel {
   /// \brief Reusable eval() scratch. THREAD-SAFETY: one ParametricModel lives
   ///        per chain (walnuts_sampler.cpp Impl::model); WALNUTS holds it by
   ///        const reference (util.hpp NoExceptLogpGrad's std::cref), and eval()
-  ///        is never entered concurrently on a single instance - chains run as
-  ///        separate R processes (stan4bart_fit.R makeCluster), the per-chain
-  ///        WALNUTS classes (AdaptiveWalnuts/WalnutsSampler) spawn no threads,
+  ///        is never entered concurrently on a single instance - each
+  ///        chain's model is touched only by the thread that owns the chain,
+  ///        whose calls are ordered, the per-chain WALNUTS classes
+  ///        (AdaptiveWalnuts/WalnutsSampler) spawn no threads,
   ///        and the leapfrog evaluations and the re-emission eval run in
   ///        sequence. These mutable buffers are therefore reused across calls
   ///        (buffer reuse only; the arithmetic and its order are unchanged).
