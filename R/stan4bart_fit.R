@@ -104,7 +104,9 @@ refuse_k_with_leaf_prior <- function(bart_args)
 
 # A fit's chains, every one in one dbarts sampler that runs them on its own
 # threads: the parametric step and the hand-off run on the chain's thread,
-# inside the sampler's run (init.cpp). Returns one list per chain.
+# inside the sampler's run (init.cpp). Returns one list per chain, with the
+# sampler's stored state of every chain as attribute "bart.state" when the
+# trees are kept.
 stan4bart_fit_chains <- function(control.bart, data.bart, model.bart, data.stan, control.stan, control.common)
 {
   # chain 1's parametric seed is drawn first and the sampler's chain seeds
@@ -178,7 +180,9 @@ stan4bart_fit_chains <- function(control.bart, data.bart, model.bart, data.stan,
   }
 
   # predictions from a restored sampler arrive on the original response
-  # scale (the state carries the fit's transform), so only the state exports
+  # scale (the state carries the fit's transform), so only the state exports:
+  # the sampler that ran holds the fit's sweep hook, and its engine goes with
+  # the fit's handle
   if (control.bart@keepTrees) {
     sampler.bart$storeState()
     attr(results, "bart.state") <- sampler.bart$state
