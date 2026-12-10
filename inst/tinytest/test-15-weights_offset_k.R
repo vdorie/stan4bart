@@ -320,6 +320,10 @@ local({
   expect_identical(draw(weights = replace(d$w, 3L, 1))[-3L, ], train[-3L, ])
   expect_error(predict(fit, type = "ppd", weights = replace(d$w, 7L, NA)),
                "the weight of training row 7 is missing; fill it", fixed = TRUE)
+  # a weight stated as 0 holds its training row out, the rest drawing as the fit's
+  stated <- draw(weights = replace(d$w, 5L, 0))
+  expect_true(all(is.na(stated[5L, ])))
+  expect_identical(stated[-5L, ], train[-5L, ])
 
   # the test rows
   set.seed(9)
