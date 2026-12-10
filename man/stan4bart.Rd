@@ -77,19 +77,19 @@ stan4bart(formula,
   \code{residuals} report. Under the default, a missing weight or offset stops
   the fit when its row is one the fit keeps; a row dropped for its response, a
   fixed effect, a variable of a random term or a group drops with it, missing
-  weight or offset and all. Under \code{na.omit} a row with a missing value anywhere,
-  the BART predictors included, is dropped and not reported; under
+  weight or offset and all. Under \code{na.omit} a row with a missing value
+  anywhere, the BART predictors included, is dropped and not reported; under
   \code{na.exclude} it is dropped and reported as missing. The
   same holds for \code{test} and \code{treatment} data; a missing BART
-  predictor value in a test row is routed only for a predictor that had missing
-  values in the training rows, and is otherwise refused. A test row's missing weight
-  or \code{offset_test} stops the fit under the default unless a missing predictor
-  drops the row; under \code{na.omit} and \code{na.exclude} the row drops from the
-  test sample, as in training. Test weights
-  must be non-negative and finite, and 0 or 1 for a binary response. The initial fit for
-  \code{bart_range} reads the rows complete in the BART predictors. \code{weights} and
-  \code{offset} are used as double precision numbers whatever type they are
-  given in. For a binary
+  predictor value in a test row is routed only for a predictor that had
+  missing values in the training rows, and is otherwise refused. A test row's
+  missing weight or \code{offset_test} stops the fit under the default unless a
+  missing predictor drops the row; under \code{na.omit} and \code{na.exclude}
+  the row drops from the test sample, as in training. Test weights must be
+  non-negative and finite, and 0 or 1 for a binary response. The initial fit
+  for \code{bart_range} reads the rows complete in the BART predictors.
+  \code{weights} and \code{offset} are used as double precision numbers
+  whatever type they are given in. For a binary
   response, \code{weights} follow \code{\link[dbarts]{dbarts}}'s probit rule:
   weights identically 1 are treated as absent, weights that are all 0 and 1
   name the rows in the data set, which the BART component's engine reads as
@@ -110,10 +110,10 @@ stan4bart(formula,
   \code{test} and \code{treatment} can be supplied.}
   \item{offset_test}{optional vector which will be added to the test
   predictions: one number, or one per row of \code{test}. A missing value on
-  a test row the fit keeps is refused under the default, and in a \code{treatment}
-  fit; under \code{na.omit} and \code{na.exclude} the row is dropped from the
-  test sample. For a \code{treatment} fit it defaults
-  to the fit's own \code{offset}.}
+  a test row the fit keeps is refused under the default, and in a
+  \code{treatment} fit; under \code{na.omit} and \code{na.exclude} the row is
+  dropped from the test sample. For a \code{treatment} fit it defaults to the
+  fit's own \code{offset}.}
   \item{verbose}{a logical or integer. If \code{FALSE} or non-positive, runs
   quietly. Additional levels of information may be displayed for increasingly
   positive numbers, however a large number of diagnostics are suppressed when
@@ -166,7 +166,10 @@ stan4bart(formula,
   the model. When \code{"parametric"}, it replaces both of the fixed and random
   parametric components. Sampling is still done for these components and their
   draws are stored, however whenever they were present in the fit the
-  supplied value is used instead.}
+  supplied value is used instead. In a \code{treatment} fit the part replaced
+  takes the observed offset in the counterfactual rows as well, so it carries
+  no treatment effect; pass \code{offset_test} when the offset depends on the
+  treatment.}
   \item{seed}{Optional integer specifying the desired pRNG \link[=set.seed]{seed}.
   It should not be needed when running single-threaded - calling
   \code{\link{set.seed}} will suffice. The primary use of \code{seed} is to
