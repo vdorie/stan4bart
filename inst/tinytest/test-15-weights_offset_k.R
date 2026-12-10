@@ -882,3 +882,23 @@ local({
   expect_identical(frozen, call("+", call("$", env$src, quote(o)), quote(z)))
   expect_equal(eval(frozen, list(z = 1)), c(2, 3, 4))
 })
+
+# a binary fit's weights are 0 or 1, row membership and no precision: its
+# predictive draws assume nothing at rows without them, so nothing is said
+local({
+  set.seed(5)
+  n <- 40L
+  d <- data.frame(g = factor(sample(4L, n, TRUE)), x = rnorm(n), u = runif(n), w = rep(c(1, 0), n / 2L))
+  d$y <- as.double(d$x + 3 * d$u + rnorm(n) > 1.5)
+  args <- list(cores = 1L, verbose = -1L, chains = 1L, warmup = 5L, iter = 10L, seed = 2L,
+               bart_args = list(n.trees = 5L, keepTrees = TRUE))
+  nd <- d[1:8, ]
+  nd$w <- NULL
+  for (weights_arg in list(quote(w), d$w)) {
+    fit <- do.call(stan4bart, c(list(y ~ x + bart(u) + (1 | g), d, weights = weights_arg,
+                                     test = nd), args))
+    expect_equal(with_warnings(extract(fit, "ppd", sample = "test"))$caught, character())
+    expect_equal(with_warnings(fitted(fit, "ppd", sample = "test"))$caught, character())
+    expect_equal(with_warnings(predict(fit, nd, type = "ppd"))$caught, character())
+  }
+})

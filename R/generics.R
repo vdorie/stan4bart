@@ -796,7 +796,8 @@ extract.stan4bartFit <-
     } else {
       pad_kept_rows(object, object$weights, 1)
     }
-    if (sample == "test" && length(object$weights) > 0L && is.null(object$test$frame[["(weights)"]]))
+    if (sample == "test" && length(object$weights) > 0L && !is_bernoulli_fit(object) &&
+        is.null(object$test$frame[["(weights)"]]))
       warn_ppd_without_weights(object$test$weights_columns, "test")
     result <- draw_ppd(object, result, weights)
   }
@@ -1127,6 +1128,10 @@ predictive_weights <- function(object, weights, n, what, row, from, exempt = int
   weights
 }
 
+# A binary fit's weights are 0 or 1, which keep a row or hold it out: its
+# predictive draw reads no weight as a precision, so nothing is assumed.
+is_bernoulli_fit <- function(object) object$family$family == "binomial"
+
 # The warning that predictive draws are asked at rows of a weighted fit that
 # have no weights, which are drawn at weight 1. 'columns' are the columns of
 # the fit's data that its weights were read from and the rows lack, none where
@@ -1225,7 +1230,7 @@ predict.stan4bartFit <-
                          logical_ok = TRUE)
     else
       newdata_weights(object, newdata, n_rows)
-    if (is.null(weights) && length(object$weights) > 0L)
+    if (is.null(weights) && length(object$weights) > 0L && !is_bernoulli_fit(object))
       warn_ppd_without_weights(
         setdiff(object$weights_columns, if (is.matrix(newdata)) colnames(newdata) else names(newdata)),
         "newdata")
