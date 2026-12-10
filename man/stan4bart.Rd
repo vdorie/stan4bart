@@ -83,7 +83,9 @@ stan4bart(formula,
   same holds for \code{test} and \code{treatment} data; a missing BART
   predictor value in a test row is routed only for a predictor that had missing
   values in the training rows, and is otherwise refused. A test row's missing weight
-  stops the fit unless a missing predictor drops the row, and test weights
+  or \code{offset_test} stops the fit under the default unless a missing predictor
+  drops the row; under \code{na.omit} and \code{na.exclude} the row drops from the
+  test sample, as in training. Test weights
   must be non-negative and finite, and 0 or 1 for a binary response. The initial fit for
   \code{bart_range} reads the rows complete in the BART predictors. \code{weights} and
   \code{offset} are used as double precision numbers whatever type they are
@@ -108,7 +110,9 @@ stan4bart(formula,
   \code{test} and \code{treatment} can be supplied.}
   \item{offset_test}{optional vector which will be added to the test
   predictions: one number, or one per row of \code{test}. A missing value on
-  a test row the fit keeps is refused. For a \code{treatment} fit it defaults
+  a test row the fit keeps is refused under the default, and in a \code{treatment}
+  fit; under \code{na.omit} and \code{na.exclude} the row is dropped from the
+  test sample. For a \code{treatment} fit it defaults
   to the fit's own \code{offset}.}
   \item{verbose}{a logical or integer. If \code{FALSE} or non-positive, runs
   quietly. Additional levels of information may be displayed for increasingly

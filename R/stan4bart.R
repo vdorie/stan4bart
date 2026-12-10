@@ -159,39 +159,42 @@ stan4bart <-
   }
   
   if (!is.null(test)) {
-    testDataFrames <- getTestDataFrames(result, test, na.action, weights,
-                                         fit_dropped = if (!is.null(mc$treatment)) attr(result$frame, "na.action.all"))
-    result$test <- testDataFrames
+    is_treatment <- !is.null(mc$treatment)
+    fit_dropped <- if (is_treatment) attr(result$frame, "na.action.all")
+    testDataFrames <- getTestDataFrames(result, test, na.action, weights, fit_dropped = fit_dropped)
     
     n_test <- nrow(testDataFrames$frame)
-    is_treatment <- !is.null(mc$treatment)
+    # Test rows missing a weight or an offset. Under na.omit and na.exclude
+    # such a row drops from the test sample, as the same row drops from the
+    # training sample; under the default it is refused. A counterfactual row
+    # is the fit's own, so a missing offset_test there is refused in any case:
+    # dropping only the counterfactual row would misalign it with its observed
+    # row.
+    drop_missing <- !keeps_predictors(na.action) && !is_treatment
+    missing_offset_rows <- integer(0L)
     if (!is.null(offset_test)) {
       if (!is.numeric(offset_test) || !length(offset_test) %in% c(1L, n_test))
         stop("'offset_test' must be one number or one per test row (", n_test, ")", call. = FALSE)
       offset_test <- rep_len(as.double(offset_test), n_test)
       # a missing offset leaves its row's draws NA, so it is refused, unless
       # the row is dropped for a missing predictor anyway
-      missing_rows <- setdiff(which(is.na(offset_test)), as.vector(testDataFrames$na.action.all))
-      if (length(missing_rows) > 0L)
-        stop(missing_test_rows_message("offset", missing_rows,
+      missing_offset_rows <- setdiff(which(is.na(offset_test)), as.vector(testDataFrames$na.action.all))
+      if (length(missing_offset_rows) > 0L && !drop_missing)
+        stop(missing_test_rows_message("offset", missing_offset_rows,
                paste0("'", if (is_treatment) "data" else "test", "' and 'offset_test'")), call. = FALSE)
     } else if (is_treatment) {
       # the counterfactual rows are the fit's own with the treatment flipped,
       # so their offset is the fit's, offset() terms included
       offset_test <- model.offset(result$frame)
     }
-    if (!is.null(offset_test) && length(offset_test) > 0L) {
-      # under na.omit the sample holds only the rows no part dropped
-      if (inherits(testDataFrames$na.action.all, "omit"))
-        offset_test <- offset_test[-as.vector(testDataFrames$na.action.all)]
-      result$test$offset <- offset_test
-    }
+    missing_weight_rows <- integer(0L)
+    test_weights <- NULL
     if (!is.null(weights) && length(weights) > 0L) {
-      if (!is.null(mc$treatment)) {
+      if (is_treatment) {
         # the counterfactual rows are the fit's own with the treatment flipped,
         # so their weights are the fit's: the weights expression cannot be
         # evaluated again against a frame that holds only the formula's variables
-        result$test$frame[["(weights)"]] <- result$frame[["(weights)"]]
+        test_weights <- result$frame[["(weights)"]]
       } else {
         # read as the model frame read them for the fit, from the data by the
         # same expression, in the formula's environment
@@ -205,27 +208,44 @@ stan4bart <-
         try_result <- if (length(absent) > 0L) {
           simpleError("absent")
         } else {
-          tryCatch(result$test$frame[["(weights)"]] <- eval(mc$weights, test, weights_env),
+          tryCatch(test_weights <- eval(mc$weights, test, weights_env),
                    error = function(e) e)
         }
-        if (inherits(try_result, "error"))
+        if (inherits(try_result, "error")) {
           warning("weights specified but not found in test data - ignoring",
                   if (length(absent) > 0L)
                     paste0("; add the column", if (length(absent) > 1L) "s", " ",
                            paste0("'", absent, "'", collapse = ", "), " to 'test'"),
                   call. = FALSE)
-        else {
+          test_weights <- NULL
+        } else {
           # a missing weight leaves its row's predictive draws NaN, so it is
           # refused, unless the row is dropped for a missing predictor anyway
-          test_weights <- result$test$frame[["(weights)"]]
-          missing_rows <- setdiff(which(is.na(test_weights)),
-                                  as.vector(testDataFrames$na.action.all))
-          if (length(missing_rows) > 0L)
-            stop(missing_test_rows_message("weight", missing_rows, "'test'"), call. = FALSE)
+          missing_weight_rows <- setdiff(which(is.na(test_weights)),
+                                         as.vector(testDataFrames$na.action.all))
+          if (length(missing_weight_rows) > 0L && !drop_missing)
+            stop(missing_test_rows_message("weight", missing_weight_rows, "'test'"), call. = FALSE)
           refuse_weight_values(test_weights, is_bernoulli, "the test weights")
         }
       }
     }
+    
+    dropped_more <- sort(unique(c(missing_offset_rows, missing_weight_rows)))
+    if (length(dropped_more) > 0L) {
+      # the rows join the ones the test frames dropped, under the same action
+      class(dropped_more) <- class(attr(match.fun(na.action)(data.frame(a = c(1, NA))), "na.action"))
+      testDataFrames <- getTestDataFrames(result, test, na.action, weights, fit_dropped = dropped_more)
+    }
+    result$test <- testDataFrames
+    
+    if (!is.null(offset_test) && length(offset_test) > 0L) {
+      # under na.omit the sample holds only the rows no part dropped
+      if (inherits(testDataFrames$na.action.all, "omit"))
+        offset_test <- offset_test[-as.vector(testDataFrames$na.action.all)]
+      result$test$offset <- offset_test
+    }
+    if (!is.null(test_weights))
+      result$test$frame[["(weights)"]] <- test_weights
     
     result$bartData@x.test <- testDataFrames$X.bart
     result$bartData@testUsesRegularOffset <- FALSE

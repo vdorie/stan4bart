@@ -99,9 +99,11 @@
             counterfactual rows, so the effect was off by the offset; they now
             take the fit's offset, and \code{offset_test} replaces it when given.
       \item \code{offset_test} must be one number or one per test row, and a
-            missing value on a test row the fit keeps stops the fit. Under
-            \code{na.omit} it is cut by the dropped rows, where it used to be
-            recycled onto the wrong rows.
+            missing value on a test row the fit keeps stops the fit, unless the
+            action is \code{na.omit} or \code{na.exclude}, which drop the row
+            from the test sample as training drops it (a \code{treatment} fit
+            still stops). Under \code{na.omit} it is cut by the dropped rows,
+            where it used to be recycled onto the wrong rows.
     }
   }
 }

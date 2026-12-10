@@ -186,6 +186,37 @@ dtw$z[3L] <- NA
 fit <- fit_it(d, weighted = TRUE, test = dtw)
 expect_identical(which(rowSums(is.na(extract(fit, "ev", sample = "test"))) > 0L), 3L)
 
+# under na.omit and na.exclude a test row missing only its weight or its offset
+# drops from the test sample as the same row drops from training: omitted, or
+# padded with NA, and the rest are the draws of the fit without that row
+dtw <- d[1:10, ]
+dtw$w[3L] <- NA
+dtw$z[8L] <- NA
+dto <- d[1:10, ]
+ot3 <- replace(rep(0.5, 10L), 5L, NA)
+for (act in list(na.omit, na.exclude)) {
+  omitted <- identical(act, na.omit)
+  by_weight <- fit_it(d, weighted = TRUE, test = dtw, na.action = act)
+  by_offset <- fit_it(d, test = dto, offset_test = ot3, na.action = act)
+  ev_w <- extract(by_weight, "ev", sample = "test")
+  ev_o <- extract(by_offset, "ev", sample = "test")
+  expect_identical(nrow(ev_w), if (omitted) 8L else 10L)
+  expect_identical(nrow(ev_o), if (omitted) 9L else 10L)
+  if (!omitted) {
+    expect_identical(which(rowSums(is.na(ev_w)) > 0L), c(3L, 8L))
+    expect_identical(which(rowSums(is.na(ev_o)) > 0L), 5L)
+  }
+  # the same draws as the fit whose test rows leave out the missing one
+  by_hand <- fit_it(d, weighted = TRUE, test = dtw[-c(3L, 8L), ], na.action = act)
+  expect_identical(ev_w[rowSums(is.na(ev_w)) == 0L, , drop = FALSE],
+                   extract(by_hand, "ev", sample = "test"))
+  by_hand <- fit_it(d, test = dto[-5L, ], offset_test = ot3[-5L], na.action = act)
+  expect_identical(ev_o[rowSums(is.na(ev_o)) == 0L, , drop = FALSE],
+                   extract(by_hand, "ev", sample = "test"))
+}
+# the default keeps the refusal, and so does a counterfactual's offset_test
+expect_error(fit_it(d, test = dto, offset_test = ot3), "the offset of test row 5 is missing")
+
 # treatment: the counterfactual rows follow the fit's own rows. A row the fit
 # drops is dropped from them as well: omitted under na.omit, padded with NA
 # otherwise, with no NaN draw and no warning

@@ -152,7 +152,10 @@
 
 * A missing (`NA`) weight in `test` data now stops the fit, naming the rows
   (a row dropped for a missing predictor does not count), where its
-  predictive draws were `NaN` with a warning.
+  predictive draws were `NaN` with a warning. Under `na.omit` and `na.exclude`
+  the row is dropped from the test sample instead, as the same row is dropped
+  from the training sample: omitted under `na.omit`, missing under
+  `na.exclude`.
 
 * `predict()` takes `weights` for `type = "ppd"`, meant as the fit's weights
   are: a precision, a row of weight `w` drawing its noise at
@@ -379,8 +382,11 @@
 
 * `offset_test` is now checked: it must be one number or one per test row, and
   a missing value on a test row the fit keeps stops the fit, naming the rows,
-  as a missing test weight does. Under `na.omit` it is cut by the rows the fit
-  drops; it used to be recycled onto the wrong rows.
+  as a missing test weight does; under `na.omit` and `na.exclude` the row
+  drops from the test sample instead, as in training, except for a `treatment`
+  fit, whose counterfactual rows stay those of the observed rows. Under `na.omit`
+  it is cut by the rows the fit drops; it used to be recycled onto the wrong
+  rows.
 
 * A coefficient prior many orders of magnitude wider than the posterior, such
   as `normal(0, 1e8, autoscale = FALSE)`, now fits as a flat prior does;
