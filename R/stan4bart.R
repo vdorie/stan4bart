@@ -629,6 +629,8 @@ freeze_weights_expression <- function(expr, data_names, env) {
     }
     if (!is.call(e))
       return(e)
+    if (is.symbol(e[[1L]]) && as.character(e[[1L]]) %in% c("::", ":::", "function"))
+      return(e)
     positions <- seq_along(e)[-1L]
     if (is.symbol(e[[1L]]) && as.character(e[[1L]]) %in% c("$", "@"))
       positions <- 2L
