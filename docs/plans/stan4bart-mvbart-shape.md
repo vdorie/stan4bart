@@ -2,7 +2,9 @@
 
 Status: plan, revised 2026-12-03 after a blind critique (dbarts scratch/s4b-mvbart/critique.md). Ruled: dbarts
 dec-B863 (ship once the shape is settled), dec-B865 (Huang-Wand prior, nu 2, scales at sigest with quantile
-0.9, with a study), dec-B866 (the name stays mvbart; the help names suBART; a later shared-tree model would be an
+0.9, with a study), dec-B897 (after the study: that default kept, the calibrated inverse-Wishart an option the
+help recommends; built as `prior = list(type = "inverse.wishart")`, the update then taking the covariance's
+state, `mvbart_draw_covariance(E, state, prior)`, with `mvbart_covariance_start`), dec-B866 (the name stays mvbart; the help names suBART; a later shared-tree model would be an
 argument), dec-B867 (rows with a missing predictor kept), dec-B869 (the study at 200 replicates per cell). Design note:
 docs/design/mvbart.md.
 
