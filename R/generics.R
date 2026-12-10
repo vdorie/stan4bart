@@ -1142,7 +1142,9 @@ newdata_weights <- function(object, newdata, n) {
     return(NULL)
   expr <- object$weights_expr %ORifNULL% object$call$weights
   what <- paste0("the weights read from 'newdata' (", deparse1(object$call$weights), ")")
-  value <- eval(expr, frame, environment(object$formula))
+  value <- tryCatch(eval(expr, frame, environment(object$formula)), error = function(e)
+    stop(what, " could not be evaluated: ", conditionMessage(e),
+         "; state the weights in 'weights'", call. = FALSE))
   predictive_weights(object, value, n, what, "newdata row",
                      "'newdata', or state the weights in 'weights'")
 }

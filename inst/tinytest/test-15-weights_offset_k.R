@@ -418,6 +418,23 @@ local({
   expect_identical(predict(fit, nd, type = "ppd"), at_fit)
 })
 
+# a weights expression that cannot be evaluated at predict is refused naming it
+local({
+  set.seed(5)
+  n <- 40L
+  d <- data.frame(g = factor(sample(4L, n, TRUE)), x = rnorm(n), u = runif(n), w = rep(c(1, 4), n / 2L))
+  d$y <- d$x + 3 * d$u + rnorm(4L)[d$g] + rnorm(n)
+  args <- list(cores = 1L, verbose = -1L, chains = 1L, warmup = 5L, iter = 10L, seed = 2L,
+               bart_args = list(n.trees = 5L, keepTrees = TRUE))
+  twice <- function(x) x
+  fit <- do.call(stan4bart, c(list(y ~ x + bart(u) + (1 | g), d, weights = quote(twice(w))), args))
+  rm(twice)
+  expect_error(predict(fit, d[1:8, ], type = "ppd"),
+               "the weights read from 'newdata' (twice(w)) could not be evaluated: ", fixed = TRUE)
+  expect_error(predict(fit, d[1:8, ], type = "ppd"),
+               "state the weights in 'weights'", fixed = TRUE)
+})
+
 # on a binary fit a weight is 0 or 1: a 0 holds its row out of the likelihood
 # and gives NA predictive draws by every route, where it gave draws of 0
 local({
