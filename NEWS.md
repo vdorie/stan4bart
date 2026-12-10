@@ -439,7 +439,15 @@
 
 * A `treatment` fit given an `offset` left the offset out of the counterfactual
   rows, so the effect it reported was off by the offset. The counterfactual
-  rows now take the fit's offset, and `offset_test` replaces it when given.
+  rows now take the fit's offset, read on the data with the treatment flipped,
+  so that `treatment` reads as `test` given the data with the treatment
+  flipped: an `offset()` term, or an `offset` expression naming columns of the
+  data, that names the treatment has its counterfactual value, an exposure
+  such as `offset(log(time))` has the fit's, and an `offset` given as a vector
+  is the fit's. `offset_test` replaces what the argument gives, as on test
+  rows, and adds to the terms. 0.0-13 left `offset()` terms out of the
+  counterfactual rows, and could not fit `offset(o + 5 * tr)` with
+  `treatment = tr`.
 
 * `offset_test` now adds to the formula's `offset()` terms on the test rows and
   replaces only what the `offset` argument would give there, as `predict()`'s

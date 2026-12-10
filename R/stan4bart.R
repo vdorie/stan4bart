@@ -179,6 +179,10 @@ stan4bart <-
     # is the fit's own, so a missing offset_test there is refused in any case:
     # dropping only the counterfactual row would misalign it with its observed
     # row.
+    # a treatment fit's offset on the counterfactual rows, read on the data
+    # with the treatment flipped
+    counterfactual_offset <- if (is_treatment)
+      flipped_offset(result, data, if (is.null(environment(formula))) parent.frame() else environment(formula))
     drops_kind <- if (identical(na.action, stats::na.omit) || identical(na.action, "na.omit")) "omit"
                   else if (identical(na.action, stats::na.exclude) || identical(na.action, "na.exclude")) "exclude"
     drop_missing <- !is.null(drops_kind) && !is_treatment
@@ -195,13 +199,14 @@ stan4bart <-
                paste0("'", if (is_treatment) "data" else "test", "' and 'offset_test'")), call. = FALSE)
       # it adds to the formula's offset() terms on the test rows, and takes the
       # place of what the offset argument would give there
-      terms_offset <- term_offset(if (is_treatment) result$frame else testDataFrames$frame)
+      terms_offset <- if (is_treatment) counterfactual_offset$terms else term_offset(testDataFrames$frame)
       if (!is.null(terms_offset))
         offset_test <- offset_test + terms_offset
     } else if (is_treatment) {
       # the counterfactual rows are the fit's own with the treatment flipped,
-      # so their offset is the fit's, offset() terms included
-      offset_test <- model.offset(result$frame)
+      # so their offset is the fit's read on the flipped data: what names the
+      # treatment changes with it
+      offset_test <- Reduce(`+`, Filter(Negate(is.null), counterfactual_offset))
     } else {
       # offset() terms and the offset argument are evaluated on the test rows,
       # as lm and bart() read them on new rows
@@ -734,6 +739,54 @@ offset_argument_value <- function(object, data, n) {
   if (!is.numeric(value) && !is.logical(value) || !is.null(dim(value)) || !length(value) %in% c(1L, n))
     return(FALSE)
   rep_len(as.double(value), n)
+}
+
+# The offset of a treatment fit's counterfactual rows: the fit's own with the
+# treatment flipped. The formula's offset() terms, and the offset argument where
+# it names columns of the data, that name the treatment are read again on the
+# data with the treatment flipped and cut to the frame's rows, the rows the
+# fit's subset keeps; the others are the fit's values, as is an offset given as
+# a vector. list(terms, argument), each NULL where the fit has none.
+flipped_offset <- function(object, data, env) {
+  frame <- object$frame
+  treatment <- object$treatment
+  tt <- attr(frame, "terms")
+  positions <- attr(tt, "offset")
+  argument <- object$offset_expr
+  reads_treatment <- function(expr) treatment %in% all.vars(expr)
+  scope <- rows <- NULL
+  read <- function(expr) {
+    if (is.null(scope)) {
+      flip <- function(x) if (is.logical(x)) !x else 1 - x
+      scope <<- as.list(data)
+      scope[[treatment]] <<- flip(if (treatment %in% names(scope)) scope[[treatment]]
+                                  else get(treatment, envir = env))
+      rows <<- if (is.null(data)) suppressWarnings(as.integer(rownames(frame)))
+               else match(rownames(frame), rownames(data))
+    }
+    value <- tryCatch(eval(expr, scope, env), error = function(e) e)
+    if (inherits(value, "error"))
+      stop("the offset ", paste(deparse(expr, width.cutoff = 500L), collapse = ""),
+           " could not be read on the counterfactual rows: ", conditionMessage(value), call. = FALSE)
+    if (!is.numeric(value) && !is.logical(value) || !is.null(dim(value)))
+      stop("the offset ", paste(deparse(expr, width.cutoff = 500L), collapse = ""),
+           " is not a number for each counterfactual row", call. = FALSE)
+    n <- nrow(frame)
+    value <- if (length(value) == 1L) rep_len(value, n)
+             else if (!anyNA(rows) && length(value) >= max(rows, 0L)) value[rows]
+             else if (length(value) == n) value
+             else stop("the offset ", paste(deparse(expr, width.cutoff = 500L), collapse = ""),
+                       " is not a number for each counterfactual row", call. = FALSE)
+    as.double(value)
+  }
+  variables <- as.list(attr(tt, "variables"))[-1L]
+  terms <- if (length(positions) > 0L)
+    Reduce(`+`, lapply(positions, function(i)
+      if (reads_treatment(variables[[i]])) read(variables[[i]]) else as.double(frame[[i]])))
+  argument <- if (!is.null(argument)) {
+    if (reads_treatment(argument)) read(argument) else frame[["(offset)"]]
+  }
+  list(terms = terms, argument = argument)
 }
 
 # The sum of a model frame's offset() terms, NULL where it has none; the

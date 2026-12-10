@@ -114,11 +114,14 @@ stan4bart(formula,
   with its weights and offset: a row the fit drops is omitted under
   \code{na.omit} and missing under \code{na.exclude} and the default. Under
   \code{offset_type} \code{"fixef"} or \code{"parametric"}, both
-  experimental, the counterfactual takes the observed offset. When the offset
-  depends on the treatment, give it through the \code{offset} argument and pass
-  its value at the counterfactual rows as \code{offset_test}, which replaces
-  the argument's. With an \code{offset()} term, \code{offset_test} adds to the
-  term's observed value, so pass the counterfactual offset minus the term. Only
+  experimental, the offset replaces the part in the counterfactual rows as
+  well. The counterfactual rows read the formula's \code{offset()} terms, and an
+  \code{offset} argument that names columns of \code{data}, on the data with the
+  treatment flipped, so that \code{treatment} reads as \code{test} given those
+  data: an offset that names the treatment takes its counterfactual value, one
+  that does not, such as \code{offset(log(time))}, is the fit's, and an
+  \code{offset} given as a vector is the fit's. \code{offset_test} adds to the
+  terms so read and replaces the argument's. Only
   one of \code{test} and \code{treatment} can be supplied.}
   \item{offset_test}{optional vector which will be added to the test
   predictions: one number, or one per row of \code{test}. A missing value on
@@ -133,7 +136,8 @@ stan4bart(formula,
   \code{offset()} terms at the test rows, as \code{predict}'s \code{offset}
   does, and takes the place of what the \code{offset} argument would give
   there. For a \code{treatment} fit it defaults to the fit's own
-  \code{offset}.}
+  \code{offset} read at the counterfactual rows, as \code{treatment}
+  describes.}
   \item{verbose}{a logical or integer. If \code{FALSE} or non-positive, runs
   quietly. Additional levels of information may be displayed for increasingly
   positive numbers. If negative, all diagnostic information is ignored.
@@ -190,11 +194,9 @@ stan4bart(formula,
   parametric components. Sampling is still done for these components and their
   draws are stored, however whenever they were present in the fit the
   supplied value is used instead. In a \code{treatment} fit the part replaced
-  takes the observed offset in the counterfactual rows as well, so it carries
-  no treatment effect. When the offset depends on the treatment, give it through
-  \code{offset} and pass its value at the counterfactual rows as
-  \code{offset_test}, which replaces the argument's and adds to any
-  \code{offset()} term.}
+  takes the offset of the counterfactual rows as well, read as
+  \code{treatment} describes, so it carries a treatment effect only where the
+  offset names the treatment.}
   \item{seed}{optional integer specifying the desired pRNG
   \link[=set.seed]{seed}; \code{NULL} or \code{NA}, the default, sets none.
   Calling \code{\link{set.seed}} beforehand does the

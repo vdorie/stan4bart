@@ -28,3 +28,89 @@ expect_error(stan4bart(form, df, cores = 1, verbose = -1L, chains = 1, warmup = 
 expect_error(stan4bart(form, df, cores = 1, verbose = -1L, chains = 1, warmup = 1, iter = 2,
                        bart_args = list(n.trees = 3), treatment = 3),
              "'treatment' argument must be a character or symbol", fixed = TRUE)
+
+# the counterfactual rows read the offset on the data with the treatment
+# flipped: a formula's offset() term and an offset argument that name the
+# treatment take its counterfactual value, as test = <the flipped data> does;
+# an offset that names no treatment, and a vector, are the fit's
+local({
+  set.seed(4)
+  n <- 60L
+  dd <- data.frame(u = runif(n), x = rnorm(n), tr = rep(0:1, length.out = n), o = rep(10, n),
+                   g = gl(4L, n / 4L), time = runif(n, 1, 2))
+  dd$y <- dd$x + 2 * dd$u + 4 * dd$tr + 10 + rnorm(n)
+  flipped <- dd
+  flipped$tr <- 1 - dd$tr
+  args <- list(chains = 1L, warmup = 5L, iter = 15L, cores = 1L, verbose = -1L, seed = 3L,
+               bart_args = list(n.trees = 5L, keepTrees = TRUE))
+  fit_trt <- function(formula, data = dd, ...)
+    do.call(stan4bart, c(list(formula, data, treatment = quote(tr), ...), args))
+  fit_test <- function(formula, test, ...)
+    do.call(stan4bart, c(list(formula, dd, test = test, ...), args))
+  counterfactual <- function(fit) as.vector(fit$test$offset)
+  form <- y ~ bart(u) + x + tr + offset(o + 5 * tr) + (1 | g)
+
+  # the run of the ruling: the term at the treatment flipped, not its observed value
+  f_term <- fit_trt(form)
+  expect_equal(counterfactual(f_term), dd$o + 5 * (1 - dd$tr))
+  expect_equal(as.vector(f_term$offset), dd$o + 5 * dd$tr)
+  # treatment = reads as test = <the data with the treatment flipped>, and as
+  # predict() on them
+  f_flip <- fit_test(form, flipped)
+  expect_identical(counterfactual(f_term), counterfactual(f_flip))
+  expect_identical(extract(f_term, "ev", sample = "test"), extract(f_flip, "ev", sample = "test"))
+  expect_equal(unname(predict(f_term, flipped, type = "ev")), unname(extract(f_term, "ev", sample = "test")),
+               tolerance = 1e-8)
+  treated <- dd$tr == 1
+  expect_true(abs(mean(extract(f_term, "ev", sample = "test")[treated]) -
+                  mean(predict(f_term, flipped, type = "ev")[treated, ])) < 1e-8)
+
+  # offset_test adds to the term read on the flipped data, as it adds on test rows
+  f_add <- fit_trt(form, offset_test = 1)
+  expect_equal(counterfactual(f_add), dd$o + 5 * (1 - dd$tr) + 1)
+  expect_identical(extract(f_add, "ev", sample = "test"),
+                   extract(fit_test(form, flipped, offset_test = 1), "ev", sample = "test"))
+
+  # an offset argument that names the treatment
+  form_arg <- y ~ bart(u) + x + tr + (1 | g)
+  f_arg <- fit_trt(form_arg, offset = quote(o + 5 * tr))
+  expect_equal(counterfactual(f_arg), dd$o + 5 * (1 - dd$tr))
+  expect_identical(extract(f_arg, "ev", sample = "test"),
+                   extract(fit_test(form_arg, flipped, offset = quote(o + 5 * tr), offset_test = NULL),
+                           "ev", sample = "test"))
+  # offset_test replaces what the argument gives, and keeps the term
+  f_arg_given <- fit_trt(form, offset = quote(2 * o), offset_test = 1)
+  expect_equal(counterfactual(f_arg_given), dd$o + 5 * (1 - dd$tr) + 1)
+  # both the term and the argument
+  f_both <- fit_trt(form, offset = quote(3 * tr))
+  expect_equal(counterfactual(f_both), dd$o + 5 * (1 - dd$tr) + 3 * (1 - dd$tr))
+
+  # a vector offset is the fit's, and so is an offset that names no treatment
+  ov <- seq(0, 1, length.out = n)
+  f_vec <- fit_trt(form_arg, offset = ov)
+  expect_equal(counterfactual(f_vec), ov)
+  f_time <- fit_trt(y ~ bart(u) + x + tr + offset(log(time)) + (1 | g))
+  expect_identical(counterfactual(f_time), log(dd$time))
+  f_obs <- fit_trt(form_arg, offset = quote(log(time)))
+  expect_identical(counterfactual(f_obs), log(dd$time))
+
+  # the subset and a row the fit drops: the counterfactual offset is cut to the
+  # fit's rows, as the frame is
+  dm <- dd
+  dm$x[7L] <- NA
+  f_sub <- fit_trt(form, dm, subset = quote(u > 0.3))
+  rows <- as.integer(rownames(f_sub$frame))
+  expect_true(length(rows) < n && 7L %in% rows)
+  expect_equal(counterfactual(f_sub), dm$o[rows] + 5 * (1 - dm$tr[rows]))
+  f_sub_arg <- fit_trt(form_arg, dm, subset = quote(u > 0.3), offset = quote(o + 5 * tr))
+  expect_equal(counterfactual(f_sub_arg), dm$o[rows] + 5 * (1 - dm$tr[rows]))
+  kept <- !is.na(dm$x[rows])
+  expect_equal(unname(predict(f_sub, flipped[rows[kept], ], type = "ev")),
+               unname(extract(f_sub, "ev", sample = "test")[kept, ]), tolerance = 1e-8)
+
+  # a logical treatment
+  dl <- dd
+  dl$tr <- dd$tr == 1
+  f_lgl <- do.call(stan4bart, c(list(form, dl, treatment = quote(tr)), args))
+  expect_equal(counterfactual(f_lgl), dd$o + 5 * (1 - dd$tr))
+})
