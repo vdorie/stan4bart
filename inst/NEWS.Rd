@@ -98,6 +98,11 @@
       \item A \code{treatment} fit given an \code{offset} left it out of the
             counterfactual rows, so the effect was off by the offset; they now
             take the fit's offset, and \code{offset_test} replaces it when given.
+      \item \code{offset_test} now adds to the formula's \code{offset()} terms on
+            the test rows and replaces only what the \code{offset} argument
+            would give there, as \code{predict()}'s \code{offset} does; a fit
+            giving both an \code{offset()} term and \code{offset_test} had the
+            term dropped on the test rows in 0.0-13 and now has it.
       \item \code{prior_covariance} given a prior of another kind than
             \code{decov()}, such as \code{student_t(0.5)}, now stops, naming
             the prior given; it was accepted without being read as a

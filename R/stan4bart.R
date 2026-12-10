@@ -189,6 +189,11 @@ stan4bart <-
       if (length(missing_offset_rows) > 0L && !drop_missing)
         stop(missing_test_rows_message("offset", missing_offset_rows,
                paste0("'", if (is_treatment) "data" else "test", "' and 'offset_test'")), call. = FALSE)
+      # it adds to the formula's offset() terms on the test rows, and takes the
+      # place of what the offset argument would give there
+      terms_offset <- term_offset(if (is_treatment) result$frame else testDataFrames$frame)
+      if (!is.null(terms_offset))
+        offset_test <- offset_test + terms_offset
     } else if (is_treatment) {
       # the counterfactual rows are the fit's own with the treatment flipped,
       # so their offset is the fit's, offset() terms included
@@ -740,4 +745,13 @@ offset_argument_value <- function(object, data, n) {
   if (!is.numeric(value) && !is.logical(value) || !is.null(dim(value)) || !length(value) %in% c(1L, n))
     return(FALSE)
   rep_len(as.double(value), n)
+}
+
+# The sum of a model frame's offset() terms, NULL where it has none; the
+# frame's own offset column, which the offset argument fills, is left out.
+term_offset <- function(frame) {
+  positions <- attr(attr(frame, "terms"), "offset")
+  if (length(positions) == 0L)
+    return(NULL)
+  Reduce(`+`, lapply(positions, function(i) as.double(frame[[i]])))
 }

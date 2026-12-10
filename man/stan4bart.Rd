@@ -117,8 +117,10 @@ stan4bart(formula,
   \code{\link{lm}} reads them on new rows and \code{\link[dbarts]{bart}}
   reads them on test rows; an \code{offset} that cannot be evaluated there (a
   vector given for the training rows, or a column \code{test} lacks) is
-  refused, asking for \code{offset_test}. Given, it is the whole offset at the
-  test rows. For a \code{treatment} fit it defaults to the fit's own
+  refused, asking for \code{offset_test}. Given, it adds to the formula's
+  \code{offset()} terms at the test rows, as \code{predict}'s \code{offset}
+  does, and takes the place of what the \code{offset} argument would give
+  there. For a \code{treatment} fit it defaults to the fit's own
   \code{offset}.}
   \item{verbose}{a logical or integer. If \code{FALSE} or non-positive, runs
   quietly. Additional levels of information may be displayed for increasingly

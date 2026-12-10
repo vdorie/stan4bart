@@ -380,6 +380,12 @@
   rows, so the effect it reported was off by the offset. The counterfactual
   rows now take the fit's offset, and `offset_test` replaces it when given.
 
+* `offset_test` now adds to the formula's `offset()` terms on the test rows and
+  replaces only what the `offset` argument would give there, as `predict()`'s
+  `offset` does and as dbarts' `offset.test` does; a fit giving both an
+  `offset()` term and `offset_test` had the term dropped on the test rows in
+  0.0-13 and now has it.
+
 * `offset_test` is now checked: it must be one number or one per test row, and
   a missing value on a test row the fit keeps stops the fit, naming the rows,
   as a missing test weight does; under `na.omit` and `na.exclude` the row

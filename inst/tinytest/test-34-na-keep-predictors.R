@@ -295,20 +295,25 @@ dof$o5 <- seq(40, 50, length.out = n)
 dtt5 <- d[1:10, ]
 dtt5$o5 <- seq(60, 80, length.out = 10)
 f_term <- fit_it(dof, y ~ bart(x1 + x2) + z + offset(o5), test = dtt5)
-f_given <- fit_it(dof, y ~ bart(x1 + x2) + z + offset(o5), test = dtt5, offset_test = dtt5$o5)
-expect_identical(extract(f_term, sample = "test"), extract(f_given, sample = "test"))
+f_plain <- fit_it(dof, y ~ bart(x1 + x2) + z + offset(o5), test = dtt5, offset_test = 0)
+expect_identical(extract(f_term, sample = "test"), extract(f_plain, sample = "test"))
 f_arg <- fit_it(dof, y ~ bart(x1 + x2) + z, offset = quote(o5), test = dtt5)
-expect_identical(extract(f_arg, sample = "test"), extract(f_given, sample = "test"))
+f_arg_given <- fit_it(dof, y ~ bart(x1 + x2) + z, offset = quote(o5), test = dtt5, offset_test = dtt5$o5)
+expect_identical(extract(f_arg, sample = "test"), extract(f_arg_given, sample = "test"))
+# offset_test adds to the formula's offset() terms on the test rows
+f_add <- fit_it(dof, y ~ bart(x1 + x2) + z + offset(o5), test = dtt5, offset_test = 2)
+expect_equal(rowMeans(extract(f_add, sample = "test") - extract(f_term, sample = "test")),
+             rep(2, 10L), tolerance = 1e-8)
+# and replaces only what the offset argument would give there
+f_arg_other <- fit_it(dof, y ~ bart(x1 + x2) + z, offset = quote(o5), test = dtt5, offset_test = 2)
+expect_equal(rowMeans(extract(f_arg_other, sample = "test") - extract(f_arg, sample = "test")),
+             2 - dtt5$o5, tolerance = 1e-8)
 dtt5$e <- seq(1, 2, length.out = 10)
 dof$e <- seq(1, 3, length.out = n)
 f_expr <- fit_it(dof, y ~ bart(x1 + x2) + z + offset(o5), offset = quote(log(e)), test = dtt5)
 f_expr_given <- fit_it(dof, y ~ bart(x1 + x2) + z + offset(o5), offset = quote(log(e)), test = dtt5,
-                       offset_test = dtt5$o5 + log(dtt5$e))
+                       offset_test = log(dtt5$e))
 expect_identical(extract(f_expr, sample = "test"), extract(f_expr_given, sample = "test"))
-# an offset_test replaces the whole offset at the test rows
-f_other <- fit_it(dof, y ~ bart(x1 + x2) + z + offset(o5), test = dtt5, offset_test = 2)
-expect_equal(rowMeans(extract(f_other, sample = "test") - extract(f_term, sample = "test")),
-             2 - dtt5$o5, tolerance = 1e-8)
 # an argument that cannot be read on the test rows is refused, naming offset_test
 ov <- rnorm(n)
 expect_error(fit_it(dof, y ~ bart(x1 + x2) + z, offset = quote(ov), test = dtt5),
@@ -325,11 +330,23 @@ expect_equal(predict(f_expr, dtt5, type = "ev"), extract(f_expr, sample = "test"
 expect_equal(predict(f_term, dtt5, type = "ev", offset = 1:10) - predict(f_term, dtt5, type = "ev"),
              matrix(1:10, 10, 10 * 3, byrow = FALSE)[, seq_len(ncol(predict(f_term, dtt5, type = "ev")))],
              check.attributes = FALSE, tolerance = 1e-8)
+# predict(offset =) agrees with the term plus offset_test, continuous and binary
+expect_equal(predict(f_term, dtt5, type = "ev", offset = 2), extract(f_add, sample = "test"),
+             check.attributes = FALSE, tolerance = 1e-8)
+dbin <- dof
+dbin$yb <- as.integer(dbin$y > median(dbin$y))
+f_bterm <- fit_it(dbin, yb ~ bart(x1 + x2) + z + offset(o5 / 40 - 1.5), test = dtt5)
+f_badd <- fit_it(dbin, yb ~ bart(x1 + x2) + z + offset(o5 / 40 - 1.5), test = dtt5, offset_test = 0.5)
+f_b0 <- fit_it(dbin, yb ~ bart(x1 + x2) + z + offset(o5 / 40 - 1.5), test = dtt5, offset_test = 0)
+expect_identical(extract(f_bterm, sample = "test"), extract(f_b0, sample = "test"))
+expect_true(all(extract(f_badd, sample = "test") != extract(f_bterm, sample = "test")))
+expect_equal(predict(f_bterm, dtt5, type = "ev", offset = 0.5), extract(f_badd, sample = "test"),
+             check.attributes = FALSE, tolerance = 1e-8)
 f_vec <- fit_it(dof, y ~ bart(x1 + x2) + z, offset = quote(ov))
 expect_error(predict(f_vec, dtt5), "cannot be evaluated on the rows of 'newdata'; give 'offset' for them", fixed = TRUE)
 expect_inherits(predict(f_vec, dtt5, offset = 3), "array")
 f_trt <- fit_it(dof, y ~ bart(x1 + x2) + tr + (1 | g) + offset(o5), treatment = quote(tr))
-f_trt0 <- fit_it(dof, y ~ bart(x1 + x2) + tr + (1 | g) + offset(o5), treatment = quote(tr), offset_test = dof$o5)
+f_trt0 <- fit_it(dof, y ~ bart(x1 + x2) + tr + (1 | g) + offset(o5), treatment = quote(tr), offset_test = 0)
 expect_identical(extract(f_trt, sample = "test"), extract(f_trt0, sample = "test"))
 # a transformed term in a treatment fit reads the fit's column
 dlog <- d
