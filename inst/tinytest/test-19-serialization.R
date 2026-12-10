@@ -94,6 +94,7 @@ local({
   expect_null(fit0$sampler.bart)
   expect_null(fit0$state.bart)
   expect_null(fit0$bart_env)
+  expect_error(predict(fit0, df, type = "indiv.bart"), "bart_args = list(keepTrees = TRUE)", fixed = TRUE)
 })
 
 # A serialized external pointer reads back dead in the same session, so the
@@ -104,22 +105,28 @@ reload <- function(fit) {
   saveRDS(fit, file)
   readRDS(file)
 }
-fit_kept <- function(df, chains = 3L, bart_args = list()) {
+fit_kept <- function(df, chains = 3L, bart_args = list(), ...) {
   stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2), df,
             cores = 1L, verbose = -1L, chains = chains, warmup = 7L, iter = 13L, seed = 5L,
-            bart_args = c(list(n.trees = 10L, keepTrees = TRUE), bart_args))
+            bart_args = c(list(n.trees = 10L, keepTrees = TRUE), bart_args), ...)
 }
 
 # predictions take their threads from the session when they run, at most 2 here
 options(mc.cores = 2L)
 
 # one sampler holds every chain, so a fit carries one copy of the BART data
-# whatever its chain count
+# whatever its chain count; it is built for the fit rather than being the
+# sampler that ran, whose engine goes when the run's handle is collected
 local({
   sampler_size <- function(fit) length(serialize(stan4bart:::getBartSampler(fit), NULL))
   fit <- fit_kept(df)
   expect_inherits(fit$sampler.bart, "dbartsSampler")
   expect_identical(fit$sampler.bart$control@n.chains, 3L)
+  expect_identical(fit$sampler.bart$control@n.samples, 6L)
+  live <- function() .Call(dbarts:::C_dbarts_bartcore_isValidPointer, fit$sampler.bart$pointer)
+  expect_true(live())
+  invisible(gc())
+  expect_true(live())
   expect_true(sampler_size(fit) < 1.2 * sampler_size(fit_kept(df, 1L)))
 })
 
@@ -144,9 +151,14 @@ local({
 })
 
 # the threads a prediction runs on are read from the session when it runs,
-# never from the fit, and the draws are the same at every count, the cutoff
-# below which a prediction stays on one thread set so that it never does
+# never from the fit, they reach dbarts, and the draws are the same at every
+# count; the cutoff below which a prediction stays on one thread is set so
+# that it never does, and at the default one these fits stay there
 local({
+  partition <- function() {
+    split <- .Call(dbarts:::C_dbarts_bartcore_lastPredictPartition)
+    c(resolved = split$resolved, n.workers = split$n.workers)
+  }
   fit <- reload(fit_kept(df, bart_args = list(predictParallelCutoff = 1L)))
   op <- options(mc.cores = NULL)
   on.exit(options(op))
@@ -172,12 +184,19 @@ local({
                                                         envir = .(asked))))))
   draws <- tryCatch(lapply(1:2, function(cores) {
     options(mc.cores = cores)
-    list(predict = predict(fit, df, type = "indiv.bart", combine_chains = FALSE),
-         recomputed = stan4bart:::recompute_bart_block(fit, "train"))
+    predicted <- predict(fit, df, type = "indiv.bart", combine_chains = FALSE)
+    expect_identical(unname(partition()), rep(min(cores, 3L), 2L), info = cores)
+    recomputed <- stan4bart:::recompute_bart_block(fit, "train")
+    expect_identical(unname(partition()), rep(min(cores, 3L), 2L), info = cores)
+    list(predict = predicted, recomputed = recomputed)
   }), finally = invisible(suppressMessages(
     untrace("prediction_threads", where = asNamespace("stan4bart")))))
   expect_identical(asked$threads, c(1L, 1L, 2L, 2L))
   expect_identical(draws[[1L]], draws[[2L]])
+
+  options(mc.cores = 2L)
+  invisible(predict(fit_kept(df), df, type = "indiv.bart"))
+  expect_identical(partition(), c(resolved = 2L, n.workers = 1L))
 })
 
 # a continuous fit's kept trees replay to its stored fits after a reload,
@@ -261,6 +280,31 @@ local({
   slim3 <- reload(slim)
   expect_equal(predict(slim3, df, type = "indiv.bart", combine_chains = FALSE), stored,
                tolerance = 1e-10, check.attributes = FALSE)
+})
+
+# a fit saved by stan4bart 0.0-13 or earlier holds its sampler as a bare
+# pointer and no stored state, its trees having died with its session
+local({
+  old <- fit_kept(df, 2L)
+  old$sampler.bart <- old$sampler.bart$pointer
+  old$state.bart <- NULL
+  old$bart_env <- NULL
+  old <- reload(old)
+  refit <- "stan4bart 0.0-13 and earlier kept only in the session that made the fit; refit the model"
+  expect_error(predict(old, df, type = "indiv.bart"), refit, fixed = TRUE)
+  expect_error(predict(old, df), refit, fixed = TRUE)
+  expect_error(extract(old, "trees"), refit, fixed = TRUE)
+})
+
+# keep_fits = FALSE stores no draws, but the kept trees predict all the same,
+# their replay carrying the draw and chain counts
+local({
+  bare <- fit_kept(df, 2L, keep_fits = FALSE)
+  expect_null(bare$stan)
+  expect_identical(predict(bare, df, type = "indiv.bart", combine_chains = FALSE),
+                   predict(fit_kept(df, 2L), df, type = "indiv.bart", combine_chains = FALSE))
+  for (type in c("ev", "ppd", "indiv.fixef", "indiv.ranef"))
+    expect_error(predict(bare, df, type = type), "keep_fits = FALSE does not store", fixed = TRUE)
 })
 
 # rows of weight zero: a fit with zero weights on every second row, saved and

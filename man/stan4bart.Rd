@@ -753,21 +753,22 @@ stan4bart(formula,
   variance parameters \code{theta} and \code{sigma} with the optimizer's
   \code{message}. All of it describes the initial fit, and is reported even
   where the range then falls back to the response's own}
-  \item{\code{sampler.bart}}{present when \code{keepTrees} is \code{TRUE}: a
-  list of one BART sampler per chain, each holding its chain's kept trees. Read
-  by \code{\link[=stan4bart-generics]{predict}}, by \code{extract} and
-  \code{fitted} under \code{store = "trees"}, and by
-  \code{extract(type = "trees")}. The samplers do not survive a reload; they
-  are rebuilt from \code{state.bart} the first time one is needed and kept in
+  \item{\code{sampler.bart}}{present when \code{keepTrees} is \code{TRUE}: one
+  BART sampler, a \code{\link[dbarts]{dbartsSampler}}, holding the kept trees of
+  every chain. Read by \code{\link[=stan4bart-generics]{predict}}, by
+  \code{extract} and \code{fitted} under \code{store = "trees"}, and by
+  \code{extract(type = "trees")}. The sampler does not survive a reload; it is
+  rebuilt from \code{state.bart} the first time it is needed and kept in
   \code{bart_env}, and the same happens when this element is removed. A saved
-  fit holds copies of the training data in each sampler, so removing both,
+  fit holds a copy of the training data in the sampler, so removing both,
   \code{fit$sampler.bart <- NULL} and \code{fit$bart_env$ptr <- NULL}, just
   before \code{saveRDS} makes the file smaller. The cost is the rebuild, which
   draws from R's random number generator, as after a reload}
-  \item{\code{state.bart}}{present when \code{keepTrees} is \code{TRUE}: each
-  chain's stored sampler state, from which the samplers are rebuilt}
+  \item{\code{state.bart}}{present when \code{keepTrees} is \code{TRUE}: the
+  sampler's stored state, holding every chain, from which the sampler is
+  rebuilt}
   \item{\code{bart_env}}{present when \code{keepTrees} is \code{TRUE}: an
-  environment whose element \code{ptr} holds the rebuilt samplers. It is
+  environment whose element \code{ptr} holds the rebuilt sampler. It is
   shared by every copy of the fit and saved with it}
 }
 \author{

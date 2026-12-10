@@ -271,6 +271,17 @@ bart_pointer_is_live <- function(sampler) {
                        error = function(e) e), "error")
 }
 
+# Stops unless the fit holds its kept trees in the stored state a session
+# rebuilds them from. A fit saved by stan4bart 0.0-13 or earlier carries a
+# sampler but no state: it kept the trees only in the session that made it.
+require_kept_trees <- function(object, what) {
+  if (!is.null(object$state.bart)) return(invisible(NULL))
+  if (!is.null(object$sampler.bart))
+    stop(what, " requires the fit's kept trees, which stan4bart 0.0-13 and earlier kept only in ",
+         "the session that made the fit; refit the model to read them", call. = FALSE)
+  stop(what, " requires stan4bart to be called with `bart_args = list(keepTrees = TRUE)`", call. = FALSE)
+}
+
 # Return the live dbarts sampler for `object`, rebuilding it from the retained
 # serializable state (object$state.bart) when the live pointer has died in a
 # fresh session after reload. The training design matrix, dropped from the
@@ -284,8 +295,7 @@ getBartSampler <- function(object) {
   env <- object$bart_env
   if (!is.null(env) && bart_pointer_is_live(env$ptr))
     return(env$ptr)
-  if (is.null(object$state.bart))
-    stop("bart component requires stan4bart to be called with `bart_args = list('keepTrees' = TRUE)`")
+  require_kept_trees(object, "the bart component")
   restore <- object$state.bart
   data.bart <- restore$data
   data.bart@x <- object$bartData@x
@@ -346,8 +356,8 @@ bart_needs_recompute <- function(object, sample) {
 # Reproduce the n x draws x chains bart_train / bart_test block a store = "trees"
 # fit did not retain, by replaying the kept trees over the training / test
 # design matrix through dbarts's predict path (predict_bart_chains above).
-# Predictions arrive on the original response scale (each chain's restored sampler
-# sits at its fit transform), shaped and named like the stored block. `rows`
+# Predictions arrive on the original response scale (the one restored sampler
+# holds every chain's fit transform), shaped and named like the stored block. `rows`
 # restricts to a row subset (row-block streaming for fitted()); NULL is the full
 # matrix - the cost extract() documents.
 recompute_bart_block <- function(object, sample, rows = NULL) {
@@ -427,8 +437,7 @@ extract.stan4bartFit <-
   type <- match_type(type, eval(formals(extract.stan4bartFit)$type))
   
   if (type == "trees") {
-    if (is.null(object$state.bart))
-      stop("extracting trees requires stan4bart to be called with `bart_args = list(keepTrees = TRUE)`")
+    require_kept_trees(object, "extracting trees")
     dotsList <- list(...)
     treeNums <- if ("treeNums" %in% names(dotsList)) as.integer(dotsList[["treeNums"]]) else NULL
     chainNums <- if ("chainNums" %in% names(dotsList)) as.integer(dotsList[["chainNums"]]) else NULL
@@ -1220,8 +1229,11 @@ predict.stan4bartFit <-
         "newdata")
   }
   
-  # refuses a fit that stored no per-draw BART component
-  bart_sample_chain_dims(object)
+  # keep_fits = FALSE stores no draws: only the kept trees, whose replay
+  # carries its own draw and chain counts, can be read
+  if (type != "indiv.bart" && is.null(object$stan))
+    stop("predict with type '", type, "' reads the fit's draws, which keep_fits = FALSE does not store",
+         call. = FALSE)
   n_fixef <- sum(grepl("^(beta|gamma)\\.", dimnames(object$stan)[[1L]]))
   is_bernoulli <- object$family$family == "binomial"
   
@@ -1242,10 +1254,9 @@ predict.stan4bartFit <-
     }
   }
   if (type %in% c("ev", "ppd", "indiv.bart")) {
-    if (is.null(object$state.bart))
-      stop("predict for bart components requires 'bart_args' to contain 'keepTrees' as 'TRUE'")
-    # predictions arrive on the original response scale: each chain's
-    # restored sampler sits at its fit transform
+    require_kept_trees(object, "predicting the bart component")
+    # predictions arrive on the original response scale: the restored sampler
+    # holds every chain's fit transform
     indiv.bart <- predict_bart_chains(object, testData$X.bart)
     dimnames(indiv.bart) <-  list(observation = NULL, sample = NULL, chain = NULL)
   }
