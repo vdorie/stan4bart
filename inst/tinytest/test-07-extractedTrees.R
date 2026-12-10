@@ -21,7 +21,9 @@ fit <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1
 allTrees <- extract(fit, "trees")
 
 expect_true(all(c("sample", "tree") %in% colnames(allTrees)))
-expect_true(!("chain" %in% colnames(allTrees)))
+# the chain column is carried at one chain as at several
+expect_identical(colnames(allTrees)[1L], "chain")
+expect_identical(unique(allTrees$chain), 1L)
 
 combinations <- data.frame(
   sample = rep(seq_len(n.samples), each = n.trees),

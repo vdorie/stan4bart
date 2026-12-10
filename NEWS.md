@@ -414,6 +414,10 @@
   unchanged, and `prior_aux = student_t(df)`, which uses the t density
   itself, still takes any positive `df`.
 
+* `extract(type = "trees")` now carries the `chain` column at one chain as it
+  does at several, and as `mvbart()`'s trees do; it was left out of a
+  one-chain fit's trees in 0.0-13.1.
+
 ## Bug fixes
 
 * Random effects of test rows and of `predict()`'s new rows are matched to

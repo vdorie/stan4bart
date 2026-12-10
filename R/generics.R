@@ -457,10 +457,9 @@ extract.stan4bartFit <-
       chainNums <- 1L
     }
     trees <- lapply(chainNums, function(chainNum) do.call(samplers[[chainNum]]$getTrees, treeArgs))
-    if (length(samplers) == 1L && length(trees) == 1L) return(trees[[1L]])
     chain <- rep.int(chainNums, vapply(trees, nrow, 0L))
     trees <- do.call(rbind, trees)
-    if (length(samplers) > 1L) trees <- cbind(chain = chain, trees)
+    trees <- cbind(chain = chain, trees)
     row.names(trees) <- as.character(seq_len(nrow(trees)))
     return(trees)
   } else {

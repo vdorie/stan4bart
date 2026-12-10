@@ -135,8 +135,8 @@
       \item \code{"trees"} - a data frame of flatted trees; see the subsection
       on extracted trees in \code{\link[dbarts]{bart}} and note that stan4bart variable
       names can be found in the \code{bartData@x} element of a fitted stan4bart
-      model. The \code{chain} column is present only for a fit with more than
-      one chain. For a continuous response a leaf's \code{value} is in the
+      model. The \code{chain} column names each tree's chain, at one chain as at
+      several. For a continuous response a leaf's \code{value} is in the
       one internal unit every chain shares, set by the fit's
       \code{range.bart}: at an observation, the values of the leaves it falls
       in, summed over a draw's trees, times the width of that range, plus its
