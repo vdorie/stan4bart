@@ -173,6 +173,11 @@ local({
                    fitPrior(quote(inv_wishart(df = 4)))$train)
   inv_wishart <- stan4bart:::half_t(df = 3)
   expect_identical(wrapper(prior = inv_wishart)$prior$dist, "half_t")
+  # a call that names no frame of the stack, do.call() given an environment,
+  # leaves the reference to the dots unresolved: the argument is read as the
+  # promise holds it
+  expect_identical(do.call(wrapper, list(prior = quote(inv_wishart(df = 4))), envir = new.env())$train,
+                   fitPrior(quote(inv_wishart(df = 4)))$train)
 })
 for (bad in list(1, c(1, -1), c(1, NA), "a"))
   expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L,
