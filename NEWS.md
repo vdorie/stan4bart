@@ -408,6 +408,10 @@
   asking for `offset_test`. `predict()` reads them on `newdata` the same way,
   and an `offset` given adds to them.
 
+* `predict()` with `newdata` now stops, naming `offset`, when the fit's
+  `offset` argument was a plain vector it cannot evaluate on `newdata`, unless
+  `offset` is given; 0.0-13 left the fit's offset out of such predictions.
+
 * `predict()` with a missing value in `offset` now stops, naming the rows,
   where its draws were missing silently; `predict()` without `newdata` given
   `offset` now stops, where it ignored the offset silently.

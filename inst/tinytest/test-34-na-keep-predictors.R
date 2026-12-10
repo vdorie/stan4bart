@@ -251,14 +251,38 @@ for (cause in c("z", "y", "g", "x1")) for (act in list(dbarts::na.keepPredictors
     expect_identical(nrow(extract(f_tst, "ev", sample = "test")), 11L, info = info)
   }
 }
+# a factor carrying contrasts keeps them when a row is dropped and every level
+# stays in use: the fit is the one on the complete data's contrasts
+dcon <- d
+dcon$f3 <- factor(rep(c("p", "q", "r"), length.out = n))
+contrasts(dcon$f3) <- contr.sum(3)
+dcon$y[7L] <- NA
+f_con <- fit_it(dcon, y ~ bart(x1 + x2) + z + f3 + (1 | g))
+expect_identical(colnames(f_con$X), c("z", "f31", "f32"))
+expect_equal(unname(attr(f_con$X, "contrasts")$f3), unname(contr.sum(3)))
+expect_equal(unname(f_con$X[1:3, "f31"]), c(1, 0, -1))
+# a level only the dropped row holds is dropped, with the contrasts, and said
+dcon$f3[7L] <- NA
+dcon$f3 <- factor(as.character(dcon$f3), levels = c("p", "q", "r", "s"))
+dcon$f3[7L] <- "s"
+contrasts(dcon$f3) <- contr.sum(4)
+warned <- character()
+withCallingHandlers(fit_it(dcon, y ~ bart(x1 + x2) + z + f3 + (1 | g)),
+                    warning = function(w) { warned <<- c(warned, conditionMessage(w)); invokeRestart("muffleWarning") })
+expect_true("contrasts dropped from factor f3 due to missing levels" %in% warned)
+
 # a column the rank check drops sits at the same place in the test design
 dcol <- dlev
 dcol$z2 <- 2 * dcol$z
 dcol$z[5L] <- NA
-f_col <- fit_it(dcol, y ~ bart(x1 + x2) + z + z2 + f + tr + (1 | g), treatment = quote(tr))
+rank_note <- function(expr)
+  withCallingHandlers(expr, message = function(m)
+    if (grepl("fixed-effect model matrix is rank deficient so dropping 1 column", conditionMessage(m), fixed = TRUE))
+      invokeRestart("muffleMessage"))
+f_col <- rank_note(fit_it(dcol, y ~ bart(x1 + x2) + z + z2 + f + tr + (1 | g), treatment = quote(tr)))
 dcol_left <- dcol[-5L, ]
 dcol_left$f <- droplevels(dcol_left$f)
-f_col_left <- fit_it(dcol_left, y ~ bart(x1 + x2) + z + z2 + f + tr + (1 | g), treatment = quote(tr), na.action = na.omit)
+f_col_left <- rank_note(fit_it(dcol_left, y ~ bart(x1 + x2) + z + z2 + f + tr + (1 | g), treatment = quote(tr), na.action = na.omit))
 expect_identical(colnames(f_col$X), colnames(f_col_left$X))
 expect_identical(extract(f_col, "ev", sample = "test")[-5L, ], extract(f_col_left, "ev", sample = "test"))
 

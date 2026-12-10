@@ -115,6 +115,10 @@
             stops the fit, asking for \code{offset_test}. \code{predict()}
             reads them on \code{newdata} the same way, and an \code{offset}
             given adds to them.
+      \item \code{predict()} with \code{newdata} now stops, naming
+            \code{offset}, when the fit's \code{offset} argument was a plain
+            vector it cannot evaluate on \code{newdata}, unless \code{offset}
+            is given; 0.0-13 left the fit's offset out of such predictions.
       \item \code{predict()} with a missing value in \code{offset} now stops,
             naming the rows, where its draws were missing silently, and
             \code{predict()} without \code{newdata} given \code{offset} now
