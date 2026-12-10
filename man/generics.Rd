@@ -70,7 +70,8 @@
   fit's offset.}
   \item{weights}{optional weights for the \code{"ppd"} draws: one number, or one
   per row of \code{newdata} or, with no \code{newdata}, of the training sample,
-  in place of the fit's. They mean what the fit's weights mean: a precision, a
+  in place of the fit's; a logical is read as 1 and 0, as in
+  \code{\link[stats]{predict.lm}}. They mean what the fit's weights mean: a precision, a
   row of weight \eqn{w} drawing its noise at \eqn{\sigma / \sqrt{w}}{sigma /
   sqrt(w)}, and for a binary response a 0 or 1. With none given and the fit's
   \code{weights} naming columns of its data, the weights are read from

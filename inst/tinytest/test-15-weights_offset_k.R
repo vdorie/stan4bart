@@ -327,13 +327,14 @@ local({
   # at every type: numbers, one value or one per row
   expect_identical(predict(fit, nd, type = "ev", weights = 2), ev)
   for (type in c("ev", "ppd", "indiv.bart")) {
-    expect_error(predict(fit, nd, type = type, weights = "abc"), "'weights' must be numeric", fixed = TRUE)
-    expect_error(predict(fit, nd, type = type, weights = TRUE), "'weights' must be numeric", fixed = TRUE)
+    expect_error(predict(fit, nd, type = type, weights = "abc"), "'weights' must be numeric or logical", fixed = TRUE)
+    expect_error(predict(fit, nd, type = type, weights = factor("a")), "'weights' must be numeric or logical",
+                 fixed = TRUE)
     expect_error(predict(fit, nd, type = type, weights = 1:3),
                  "'weights' must be one number or one per newdata row (8)", fixed = TRUE)
     expect_error(predict(fit, nd, type = type, weights = matrix(1, 8L, 2L)),
                  "'weights' must be one number or one per row", fixed = TRUE)
-    expect_error(predict(fit, type = type, weights = "abc"), "'weights' must be numeric", fixed = TRUE)
+    expect_error(predict(fit, type = type, weights = "abc"), "'weights' must be numeric or logical", fixed = TRUE)
     expect_error(predict(fit, type = type, weights = 1:3),
                  "'weights' must be one number or one per training row (60)", fixed = TRUE)
   }
@@ -347,6 +348,19 @@ local({
   expect_error(predict(fit, nd, type = "ppd", weights = replace(nd$w, 4L, NA)),
                "the weight of newdata row 4 is missing; fill it or drop that row from 'newdata' and 'weights'",
                fixed = TRUE)
+  # a logical weight is 1 or 0, as predict.lm reads its weights, at every type
+  # and with or without newdata
+  lw <- rep(c(TRUE, FALSE), length.out = nrow(nd))
+  for (type in c("ev", "indiv.bart"))
+    expect_identical(predict(fit, nd, type = type, weights = lw), predict(fit, nd, type = type))
+  expect_identical(draw(nd, weights = lw), draw(nd, weights = as.numeric(lw)))
+  expect_true(all(is.na(draw(nd, weights = lw)[!lw, ])))
+  expect_identical(draw(nd, weights = TRUE), draw(nd, weights = 1))
+  expect_identical(draw(weights = rep(c(TRUE, FALSE), 30L)), draw(weights = rep(c(1, 0), 30L)))
+  expect_identical(predict(fit, type = "ev", weights = rep(TRUE, 60L)), predict(fit, type = "ev"))
+  expect_error(predict(fit, nd, type = "ppd", weights = c(TRUE, NA, rep(TRUE, 6L))),
+               "the weight of newdata row 2 is missing", fixed = TRUE)
+
   expect_error(predict(fit, nd, type = "ppd", weights = c(1, 2)),
                "'weights' must be one number or one per newdata row (8)", fixed = TRUE)
   expect_error(predict(fit, nd, type = "ppd", weights = -1),
@@ -354,7 +368,7 @@ local({
   expect_error(predict(fit, nd, type = "ppd", weights = Inf),
                "'weights' must be non-negative and finite", fixed = TRUE)
   expect_error(predict(fit, nd, type = "ppd", weights = "1"),
-               "'weights' must be numeric", fixed = TRUE)
+               "'weights' must be numeric or logical", fixed = TRUE)
   nd_character <- nd
   nd_character$w <- as.character(nd$w)
   expect_error(predict(fit, nd_character, type = "ppd"),

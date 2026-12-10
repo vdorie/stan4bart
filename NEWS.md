@@ -169,7 +169,8 @@
   `weights` replace the fit's at the training rows. A missing weight is
   refused, naming its rows. Test weights that are negative, infinite or, for a
   binary response, other than 0 or 1 now stop the fit. The form of `weights`
-  (numbers, one value or one per row) is checked at every `type`. Names in the
+  (numbers or logicals, read as 1 and 0 as `predict.lm()` reads them; one
+  value or one per row) is checked at every `type`. Names in the
   fit's weights expression that are not columns are read at the fit, not at
   `predict()`.
 

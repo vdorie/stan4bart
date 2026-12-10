@@ -1092,12 +1092,14 @@ residuals.stan4bartFit <- function(object, ...)
 }
 
 # The form of weights given to predict, whatever the type: numbers, one value
-# or one per row. Numeric is asked first, so a character, factor or logical
-# value is told it must be numeric. 'n' is NULL where the rows are not yet
-# known: the length is then left to a later call.
-refuse_weights_form <- function(weights, n, what, row) {
-  if (!is.numeric(weights))
-    stop(what, " must be numeric", call. = FALSE)
+# or one per row. Numeric is asked first, so a character or factor value is
+# told it must be numeric; 'logical_ok' also lets a logical one pass, read as 1
+# and 0 as predict.lm reads its weights, which the weights of a fit or of test
+# rows, numbers by the fit's own rule, do not. 'n' is NULL where the rows are
+# not yet known: the length is then left to a later call.
+refuse_weights_form <- function(weights, n, what, row, logical_ok = FALSE) {
+  if (!is.numeric(weights) && !(logical_ok && is.logical(weights)))
+    stop(what, if (logical_ok) " must be numeric or logical" else " must be numeric", call. = FALSE)
   if (!is.null(dim(weights)) || (!is.null(n) && !length(weights) %in% c(1L, n)))
     stop(what, " must be one number or one per ", row, if (!is.null(n)) paste0(" (", n, ")"),
          call. = FALSE)
@@ -1109,9 +1111,11 @@ refuse_weights_form <- function(weights, n, what, row) {
 # rows, since a draw has nothing to read there; 'what' names the weights in a
 # refusal, 'row' what its rows are of and 'from' what to drop them from. Rows
 # in 'exempt' are ones the fit dropped, which draw nothing: a weight missing
-# there is let pass, and read as 1.
-predictive_weights <- function(object, weights, n, what, row, from, exempt = integer(0L)) {
-  refuse_weights_form(weights, n, what, row)
+# there is let pass, and read as 1. 'logical_ok' is for weights the caller
+# gave, which may be logical.
+predictive_weights <- function(object, weights, n, what, row, from, exempt = integer(0L),
+                               logical_ok = FALSE) {
+  refuse_weights_form(weights, n, what, row, logical_ok)
   weights <- rep_len(as.double(weights), n)
   missing_rows <- setdiff(which(is.na(weights)), exempt)
   if (length(missing_rows) > 0L)
@@ -1162,7 +1166,7 @@ predict.stan4bartFit <-
   # the form of the weights is asked at every type, as dbarts asks it; their
   # values only where a draw reads them
   if (!is.null(weights))
-    refuse_weights_form(weights, NULL, "'weights'", "row")
+    refuse_weights_form(weights, NULL, "'weights'", "row", TRUE)
 
   if (is.null(mc[["newdata"]]) || is.null(newdata)) {
     # the training rows are drawn at the offset the fit read; predict() does
@@ -1174,7 +1178,7 @@ predict.stan4bartFit <-
       return(extract(object, type = type, combine_chains = combine_chains))
     if (type != "ppd") {
       refuse_weights_form(weights, length(pad_kept_rows(object, object$y, NA_real_)),
-                          "'weights'", "training row")
+                          "'weights'", "training row", TRUE)
       return(extract(object, type = type, combine_chains = combine_chains))
     }
     # the training rows drawn at the weights given, in place of the fit's; the
@@ -1184,7 +1188,8 @@ predict.stan4bartFit <-
     dropped <- attr(object$frame, "na.action.all")
     weights <- predictive_weights(object, weights, dim(result)[1L], "'weights'",
                                   "training row", NULL,
-                                  if (inherits(dropped, "exclude")) as.vector(dropped) else integer(0L))
+                                  if (inherits(dropped, "exclude")) as.vector(dropped) else integer(0L),
+                                  logical_ok = TRUE)
     result <- draw_ppd(object, result, weights)
     return(if (combine_chains) combine_chains_f(result) else result)
   }
@@ -1199,10 +1204,11 @@ predict.stan4bartFit <-
   # the new data's columns; new data without them draw at weight 1.
   n_rows <- nrow(testData$frame)
   if (!is.null(weights) && type != "ppd")
-    refuse_weights_form(weights, n_rows, "'weights'", "newdata row")
+    refuse_weights_form(weights, n_rows, "'weights'", "newdata row", TRUE)
   if (type == "ppd") {
     weights <- if (!is.null(weights))
-      predictive_weights(object, weights, n_rows, "'weights'", "newdata row", "'newdata' and 'weights'")
+      predictive_weights(object, weights, n_rows, "'weights'", "newdata row", "'newdata' and 'weights'",
+                         logical_ok = TRUE)
     else
       newdata_weights(object, newdata, n_rows)
   }
