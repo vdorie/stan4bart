@@ -213,12 +213,12 @@ out in the coefficients and in the scale coordinates alike. The options:
   window ends. After the window the estimate sees the true gradient: on data
   precise enough that the posterior's score exceeds the clip at every draw, a
   clip held through warmup froze the inverse mass at tens of times the
-  posterior variance. No test pins the clip now: it was built for the far
-  residual-scale start the cap removed, and without it far coefficient starts
-  (init_r 8 to 224, warmup 1000, and 100 and 224 at warmup 300) failed 0 of 20
-  fits in every cell and precise data (n 2000, ten coefficients, init_r 2 to
-  100) 0 of 6. It still changes the draws of precise fits at the default, so
-  whether it stays is open.
+  posterior variance. Far scale starts are what it is for: on the correlated
+  random intercept and slope probe (n 300, 12 groups, seeds 1 to 20) at
+  `init_r` 10, 11 of 20 fits leave a chain more than four posterior sds off
+  without it and none with it, and at 2 and 5 none either way; on the continuous far-start probe it changes no
+  count at 2, 5 or 10. It also changes the draws of precise fits at the
+  default.
 - `mass_matrix_switch_freq`: the mass and step size estimators restart at
   iterations 50, 100, 200, ... below half of warmup, so the frozen mass comes
   from the final window, as Stan's doubling windows do. Adam restarts from the

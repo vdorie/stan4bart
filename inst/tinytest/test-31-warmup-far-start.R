@@ -6,11 +6,6 @@
 # the mass estimate sees gradients clipped at 1e6; the mass and step size
 # estimates restart at 50, 100, 200, ... below half of warmup, and the first
 # transition runs under the unit inverse mass at Stan's initial step.
-#
-# No test pins the early gradient clip. It was built for a residual sd started
-# far below its posterior, which init_r no longer reaches, and no far start in
-# the coefficients or precise data found since needs it: removing it fails
-# nothing here, though it still changes the draws of precise fits.
 
 if (at_home()) local({
   # the data of test-28: the posterior sd of each coefficient is about its
@@ -68,6 +63,35 @@ if (at_home()) local({
   z <- abs(draws[, , "x1"] - b[["x1"]]) / se[["x1"]]
   expect_true(all(z > 1000) && all(apply(draws, c(2L, 3L), function(v) all(v == v[1L]))),
               info = sprintf("no warmup, init_r 30, seed 4: x1 %.3g to %.3g standard errors out", min(z), max(z)))
+})
+
+if (at_home()) local({
+  # The early gradient clip. A correlated random intercept and slope at init_r
+  # 10 starts the log residual sd and group scales up to 10 from their origins,
+  # where the squared gradient along a scale, unclipped, collapses the inverse
+  # mass there and the chain does not move again. Without the clip, 11 of 20
+  # such fits (seeds 1 to 20) leave a chain more than four posterior sds off;
+  # seeds 2 and 5 freeze one, a coefficient over 700 standard errors out and
+  # sigma under a tenth of lmer's. With it, every chain's mean of x1 and x2 is
+  # within four standard errors of lmer's estimate (at most 0.33 here) and of
+  # sigma within half to twice lmer's.
+  set.seed(31)
+  n <- 300L
+  df <- data.frame(x1 = rnorm(n), x2 = rnorm(n), xb = runif(n), g = factor(sample.int(12L, n, TRUE)))
+  df$y <- 1 + 2 * df$x1 - 1.5 * df$x2 + rnorm(12L)[df$g] + 0.5 * rnorm(12L)[df$g] * df$x1 + rnorm(n, 0, 0.5)
+  ref <- lme4::lmer(y ~ x1 + x2 + (1 + x1 | g), df)
+  b <- lme4::fixef(ref)[c("x1", "x2")]
+  se <- sqrt(diag(as.matrix(vcov(ref))))[c("x1", "x2")]
+  for (seed in c(2L, 5L)) {
+    fit <- stan4bart(y ~ x1 + x2 + (1 + x1 | g) + bart(xb), df, init_r = 10, seed = seed, cores = 1L,
+                     verbose = -1L, bart_args = list(n.trees = 20L, n.threads = 1L))
+    fixef <- extract(fit, "fixef", combine_chains = FALSE)[names(b), , , drop = FALSE]
+    z <- abs(apply(fixef, c(1L, 3L), mean) - b) / se
+    sigma_ratio <- colMeans(extract(fit, "sigma", combine_chains = FALSE)) / sigma(ref)
+    expect_true(all(z < 4) && all(sigma_ratio > 0.5 & sigma_ratio < 2),
+                info = sprintf("init_r 10, seed %d: max |chain mean - lmer| / se %.3g, sigma / lmer's %.3g to %.3g",
+                               seed, max(z), min(sigma_ratio), max(sigma_ratio)))
+  }
 })
 
 if (at_home()) local({

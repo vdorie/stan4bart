@@ -334,11 +334,12 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
   // energy bound, and its squared gradient swamps the mass estimate. The
   // first 30% of warmup, nutpie's early phase, takes the one-sided bound, and
   // there the mass estimate sees gradients clipped at 1e6, as nutpie's early
-  // phase clips them. The clip was built for a residual scale started far
-  // below its posterior, which the start no longer reaches. The mass and
-  // step size estimates restart at 50, 100, 200, ...
-  // below half of warmup, so they are frozen from the final window alone, as
-  // Stan's windows are.
+  // phase clips them: at a residual sd or group scale started far out, as a
+  // large init_radius starts one, the squared gradient would collapse the
+  // inverse mass along that scale and the chain would not move again. The
+  // mass and step size estimates restart at 50, 100, 200, ... below half of
+  // warmup, so they are frozen from the final window alone, as Stan's windows
+  // are.
   //
   // The first warmup transition runs as Stan's first does: under the unit
   // inverse mass, at the largest power-of-two step no greater than 1 that one
