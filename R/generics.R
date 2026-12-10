@@ -1249,12 +1249,30 @@ predict.stan4bartFit <-
   }
   
   
-  if (type %in% c("ev", "ppd") && is.null(mc$offset)) {
-    offset <- 0
-  } else if (type %in% c("ev", "ppd") && is.null(dim(offset)) && anyNA(offset)) {
-    # a missing offset would leave its row's draws missing, silently
-    stop(missing_test_rows_message("offset", which(is.na(rep_len(offset, n_rows))),
-                                  "'newdata' and 'offset'", "newdata row"), call. = FALSE)
+  if (type %in% c("ev", "ppd")) {
+    # the fit's offset at the new rows, as predict.lm forms it: its offset()
+    # terms and its offset argument evaluated there, plus the offset given
+    fit_offset <- model.offset(testData$frame)
+    argument <- offset_argument_value(object, newdata, n_rows)
+    if (identical(argument, FALSE) && is.null(mc$offset))
+      stop("the fit's 'offset' was given as ", object$offset_label,
+           ", which cannot be evaluated on the rows of 'newdata'; give 'offset' for them", call. = FALSE)
+    if (is.numeric(argument))
+      fit_offset <- if (is.null(fit_offset)) argument else fit_offset + argument
+    given <- if (is.null(mc$offset)) NULL else offset
+    if (!is.null(given)) {
+      if (!is.numeric(given) && !(is.logical(given) && all(is.na(given))))
+        stop("'offset' must be numeric", call. = FALSE)
+      offset <- if (is.null(fit_offset)) given else fit_offset + given
+    } else {
+      offset <- if (is.null(fit_offset)) 0 else fit_offset
+    }
+    if (anyNA(offset)) {
+      # a missing offset would leave its row's draws missing, silently
+      rows <- if (is.null(dim(offset))) which(is.na(rep_len(offset, n_rows)))
+              else which(apply(is.na(offset), 1L, any))
+      stop(missing_test_rows_message("offset", rows, "'newdata' and 'offset'", "newdata row"), call. = FALSE)
+    }
   }
   
   result <- switch(type,

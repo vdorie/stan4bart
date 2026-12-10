@@ -130,6 +130,15 @@ stan4bart <-
     if (is.null(weights_env)) weights_env <- parent.frame()
     result$weights_expr <- freeze_weights_expression(mc$weights, names(data), weights_env)
   }
+  # The offset argument as written, each name that is not a column of the data
+  # read now: test and new rows are read for it by the expression, as for the
+  # weights.
+  if (!is.null(mc$offset)) {
+    offset_env <- environment(formula)
+    if (is.null(offset_env)) offset_env <- parent.frame()
+    result$offset_expr <- freeze_weights_expression(mc$offset, names(data), offset_env)
+    result$offset_label <- paste(deparse(mc$offset, width.cutoff = 500L), collapse = "")
+  }
   if (!is.null(glmod$X)) {
     result$X <- glmod$X
     result$X_means <- apply(glmod$X, 2L, mean)
@@ -166,7 +175,9 @@ stan4bart <-
     # is the fit's own, so a missing offset_test there is refused in any case:
     # dropping only the counterfactual row would misalign it with its observed
     # row.
-    drop_missing <- !keeps_predictors(na.action) && !is_treatment
+    drops_kind <- if (identical(na.action, stats::na.omit) || identical(na.action, "na.omit")) "omit"
+                  else if (identical(na.action, stats::na.exclude) || identical(na.action, "na.exclude")) "exclude"
+    drop_missing <- !is.null(drops_kind) && !is_treatment
     missing_offset_rows <- integer(0L)
     if (!is.null(offset_test)) {
       if (!is.numeric(offset_test) || !length(offset_test) %in% c(1L, n_test))
@@ -183,9 +194,15 @@ stan4bart <-
       # so their offset is the fit's, offset() terms included
       offset_test <- model.offset(result$frame)
     } else {
-      # offset() terms are evaluated on the test rows, as lm and bart() read
-      # them on new rows
+      # offset() terms and the offset argument are evaluated on the test rows,
+      # as lm and bart() read them on new rows
       offset_test <- model.offset(testDataFrames$frame)
+      argument <- offset_argument_value(result, test, n_test)
+      if (identical(argument, FALSE))
+        stop("the fit's 'offset' was given as ", result$offset_label,
+             ", which cannot be evaluated on the rows of 'test'; give 'offset_test' for them", call. = FALSE)
+      if (!is.null(argument))
+        offset_test <- if (is.null(offset_test)) argument else offset_test + argument
       if (!is.null(offset_test)) {
         # the parametric frames drop a row whose offset term is missing, so a
         # row counts as missing its offset only where its other parametric
@@ -247,7 +264,7 @@ stan4bart <-
     dropped_more <- sort(unique(c(missing_offset_rows, missing_weight_rows)))
     if (length(dropped_more) > 0L) {
       # the rows join the ones the test frames dropped, under the same action
-      class(dropped_more) <- class(attr(match.fun(na.action)(data.frame(a = c(1, NA))), "na.action"))
+      class(dropped_more) <- drops_kind
       testDataFrames <- getTestDataFrames(result, test, na.action, weights, fit_dropped = dropped_more,
                                           from_frame = is_treatment)
     }
@@ -704,4 +721,23 @@ refuse_weight_values <- function(weights, is_bernoulli, what) {
   if (is_bernoulli && !all(observed == 0 | observed == 1))
     stop(what, " of a binary fit must be 0 or 1, which keep a row or hold it out", call. = FALSE)
   invisible(NULL)
+}
+
+# The fit's offset argument evaluated on new rows: its expression, with each
+# name that is not a column of the fit's data read as it stood at the fit,
+# evaluated on the rows given. NULL where the fit had no offset argument,
+# FALSE where it cannot be evaluated there (a column is missing, or the value
+# is not one number or one per row), else one number per row.
+offset_argument_value <- function(object, data, n) {
+  if (is.null(object$offset_expr))
+    return(NULL)
+  if (is.matrix(data))
+    data <- as.data.frame(data)
+  env <- environment(object$formula)
+  if (is.null(env))
+    env <- baseenv()
+  value <- tryCatch(eval(object$offset_expr, data, env), error = function(e) NULL)
+  if (!is.numeric(value) && !is.logical(value) || !is.null(dim(value)) || !length(value) %in% c(1L, n))
+    return(FALSE)
+  rep_len(as.double(value), n)
 }

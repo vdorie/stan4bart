@@ -395,19 +395,18 @@
 
 * A predictor named `b` in `bart()` is now accepted, as any other name is;
   0.0-13 stopped with "stan4bart does not allow the name 'b' for predictor
-  variables". No other name clashed in a probe of 40 (among them `beta`,
-  `gamma`, `sigma`, `aux`, `k`, `offset`, `weights`, `stan`, `fit`, `lp__`);
-  only a predictor named `(weights)`, the model frame's own name, still fails.
+  variables".
 
 * A `treatment` fit whose formula has an `offset()` term, or a transformed
   term such as `log(z)`, stopped with "object 'o5' not found" (0.0-13 did the
   same); it now fits, the counterfactual rows reading the fit's own columns. A
-  `test` fit with an `offset()` term used the offset on the training rows only
-  and left the test rows' at zero when `offset_test` was `NULL`; the term is
-  now evaluated on the test rows, as `lm()` and `bart()` evaluate it on new
-  rows, and a row missing it is handled as a row missing `offset_test` (see
-  above). The `offset` argument (not a term) is still not applied to test
-  rows.
+  `test` fit used the offset of the training rows only and left the test rows'
+  at zero when `offset_test` was `NULL`; the formula's `offset()` terms and the
+  `offset` argument are now evaluated on the test rows, as `lm()` and `bart()`
+  evaluate them on new rows, and an `offset` that cannot be evaluated there (a
+  vector given for the training rows, or a column `test` lacks) stops the fit,
+  asking for `offset_test`. `predict()` reads them on `newdata` the same way,
+  and an `offset` given adds to them.
 
 * `predict()` with a missing value in `offset` now stops, naming the rows,
   where its draws were missing silently; `predict()` without `newdata` given

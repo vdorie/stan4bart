@@ -113,9 +113,12 @@ stan4bart(formula,
   a test row the fit keeps is refused under the default, and in a
   \code{treatment} fit; under \code{na.omit} and \code{na.exclude} the row is
   dropped from the test sample. Without it, the formula's \code{offset()}
-  terms are evaluated on the test rows, as \code{\link{lm}} reads them on new
-  rows; the \code{offset} argument has no test rows to be read on and is not
-  applied. For a \code{treatment} fit it defaults to the fit's own
+  terms and the \code{offset} argument are evaluated on the test rows, as
+  \code{\link{lm}} reads them on new rows and \code{\link[dbarts]{bart}}
+  reads them on test rows; an \code{offset} that cannot be evaluated there (a
+  vector given for the training rows, or a column \code{test} lacks) is
+  refused, asking for \code{offset_test}. Given, it is the whole offset at the
+  test rows. For a \code{treatment} fit it defaults to the fit's own
   \code{offset}.}
   \item{verbose}{a logical or integer. If \code{FALSE} or non-positive, runs
   quietly. Additional levels of information may be displayed for increasingly

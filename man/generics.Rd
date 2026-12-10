@@ -61,9 +61,11 @@
   \item{newdata}{data frame for making out of sample predictions.}
   \item{offset}{optional vector added to the predictions at \code{newdata}:
   one number, or one per row of \code{newdata}, none missing. The fit's
-  \code{offset()} terms are read from \code{newdata} as well. It is refused
-  without \code{newdata}, where the draws are at the training rows and the fit's
-  offset.}
+  \code{offset()} terms and \code{offset} argument are evaluated on
+  \code{newdata} as well, and this adds to them; an \code{offset} argument
+  that cannot be evaluated there is refused unless this is given. It is refused
+  without \code{newdata}, where the draws are at the training rows and the
+  fit's offset.}
   \item{weights}{optional weights for the \code{"ppd"} draws: one number, or one
   per row of \code{newdata} or, with no \code{newdata}, of the training sample,
   in place of the fit's. They mean what the fit's weights mean: a precision, a

@@ -107,10 +107,14 @@
             predictor variables".
       \item A \code{treatment} fit whose formula has an \code{offset()} term or a
             transformed term such as \code{log(z)} stopped with "object not
-            found", as in 0.0-13; it now fits. A \code{test} fit with an
-            \code{offset()} term left the test rows' offset at zero when
-            \code{offset_test} was \code{NULL}; the term is now evaluated on
-            the test rows, as \code{lm()} and \code{bart()} do on new rows.
+            found", as in 0.0-13; it now fits. A \code{test} fit left the test
+            rows' offset at zero when \code{offset_test} was \code{NULL}; the
+            \code{offset()} terms and the \code{offset} argument are now
+            evaluated on the test rows, as \code{lm()} and \code{bart()} do on
+            new rows, and an \code{offset} that cannot be evaluated there
+            stops the fit, asking for \code{offset_test}. \code{predict()}
+            reads them on \code{newdata} the same way, and an \code{offset}
+            given adds to them.
       \item \code{predict()} with a missing value in \code{offset} now stops,
             naming the rows, where its draws were missing silently, and
             \code{predict()} without \code{newdata} given \code{offset} now
