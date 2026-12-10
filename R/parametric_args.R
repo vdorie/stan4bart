@@ -2,17 +2,18 @@
 # and the sampler's adapt_delta and init_r. Each is read off the call, so a
 # prior constructor written in one resolves with nothing attached.
 
-# The constructors a prior argument may call. Only the names a call holds in
-# call position are bound, in an environment whose parent is the caller's
-# frame, so a caller's own value called 'normal' is untouched.
+# The constructors a prior argument may call.
 parametric_constructors <- function()
   list(normal = normal, student_t = student_t, cauchy = cauchy, hs = hs,
        hs_plus = hs_plus, laplace = laplace, lasso = lasso,
        product_normal = product_normal, exponential = exponential,
        decov = decov)
 
-eval_parametric_arg <- function(expr, env) {
-  constructors <- parametric_constructors()
+# Evaluates a prior argument as written in 'env' with the named list of
+# 'constructors' bound. Only the names the expression holds in call position
+# are bound, in an environment whose parent is the caller's frame, so a
+# caller's own value called 'normal' is untouched.
+eval_with_constructors <- function(expr, env, constructors) {
   bound <- new.env(parent = env)
   for (name in intersect(names(constructors), called_names(expr)))
     assign(name, constructors[[name]], envir = bound)
@@ -42,7 +43,7 @@ resolve_parametric_args <- function(exprs, values) {
   given <- function(name) name %in% c(names(exprs), names(values))
   read <- function(name)
     if (name %in% names(values)) values[[name]]
-    else eval_parametric_arg(exprs[[name]]$expr, exprs[[name]]$env)
+    else eval_with_constructors(exprs[[name]]$expr, exprs[[name]]$env, parametric_constructors())
 
   # a NULL prior or prior_aux stays an entry: it is the flat prior, not a
   # missing name

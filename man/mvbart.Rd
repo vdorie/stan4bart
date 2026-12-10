@@ -65,17 +65,17 @@ mvbart(formula,
   after another.}
   \item{n.trees}{positive integer; the number of trees in each outcome's
   model.}
-  \item{prior}{an optional named list setting the prior on \eqn{\Sigma}, with
-  elements \code{type}, one of \code{"half.t"} (the default) and
-  \code{"inverse.wishart"}; \code{df}, a positive number; and \code{quant}, a
-  probability (default 0.9); any may be left out. Under \code{"half.t"} each
-  error standard deviation has a half-\eqn{t} prior with \code{df} degrees of
-  freedom (default 2); under \code{"inverse.wishart"} each error variance has
-  \code{\link[dbarts]{bart}}'s prior, a scaled inverse chi-square with
-  \code{df} degrees of freedom (default 3), \code{df} and \code{quant} taking
-  the meaning of \code{bart}'s \code{sigdf} and \code{sigquant}. Either way
-  each standard deviation lies below the outcome's \code{sigest} with
-  probability \code{quant}. See Details.}
+  \item{prior}{the prior on \eqn{\Sigma}: \code{\link{half_t}(df = 2, quant =
+  0.9)}, the default, which \code{NULL} also gives, or
+  \code{\link{inv_wishart}(df = 3, quant = 0.9)}. Each is read inside the
+  argument, with nothing attached; a list of settings is refused. Under
+  \code{half_t} each error standard deviation has a half-\eqn{t} prior with
+  \code{df} degrees of freedom; under \code{inv_wishart} each error variance
+  has \code{\link[dbarts]{bart}}'s prior, a scaled inverse chi-square with
+  \code{df} degrees of freedom, \code{df} and \code{quant} taking the meaning
+  of \code{bart}'s \code{sigdf} and \code{sigquant}. Either way each standard
+  deviation lies below the outcome's \code{sigest} with probability
+  \code{quant}. See Details.}
   \item{sigest}{\code{NULL}, or \eqn{q} positive numbers, a rough estimate of
   each outcome's error standard deviation, at which the prior is
   calibrated. \code{NULL} takes the estimate \code{\link[dbarts]{bart}} would
@@ -118,7 +118,7 @@ mvbart(formula,
 }
 \details{
   \subsection{The prior on the error covariance}{
-    By default \eqn{\Sigma} takes the prior of Huang and Wand (2013), as Esser
+    By default, \code{half_t()}, \eqn{\Sigma} takes the prior of Huang and Wand (2013), as Esser
     et al. (2025) use it, following their argument for it: with \eqn{\nu} =
     \code{df},
     \deqn{\Sigma \mid a \sim \mathrm{IW}(\nu + q - 1,\ 2\nu\,
@@ -139,7 +139,7 @@ mvbart(formula,
     standard deviation at \code{sigest} keeps the prior on the scale of the
     errors.
 
-    \code{prior = list(type = "inverse.wishart")} takes, with \eqn{\nu} =
+    \code{prior = inv_wishart()} takes, with \eqn{\nu} =
     \code{df},
     \deqn{\Sigma \sim \mathrm{IW}(\nu + q - 1,\ c\, \mathrm{diag}(s_1^2,
       \ldots, s_q^2)), \quad c = F^{-1}_{\chi^2_\nu}(1 - \mathit{quant}),}{
@@ -151,8 +151,7 @@ mvbart(formula,
     2) / 2)} (Barnard et al., 2000). Against the half-\eqn{t}, it puts far less
     mass on standard deviations well below \code{sigest}.
 
-    The package authors recommend \code{prior = list(type =
-    "inverse.wishart")}. The recommendation rests on their own simulations, not
+    The package authors recommend \code{prior = inv_wishart()}. The recommendation rests on their own simulations, not
     on published work. On simulated data, in the designs of Esser et al. (2025)
     and in a grid of our own, it estimated the outcomes' means clearly more
     accurately than the default in 11 of 39 comparisons, clearly less
@@ -221,7 +220,8 @@ mvbart(formula,
   \item{\code{xlevels}}{the levels of each factor predictor, which new rows
   are framed with.}
   \item{\code{n.samples}, \code{n.burn}, \code{n.chains}}{sampler settings.}
-  \item{\code{prior}}{the prior in force: \code{type}, \code{df},
+  \item{\code{prior}}{the prior in force: \code{dist} (\code{"half_t"} or
+  \code{"inv_wishart"}), \code{df},
   \code{quant}, and per outcome \code{sigest}, \code{sigest.fallback}
   (whether the outcome's standard deviation stood in for the regression's) and
   either the half-\eqn{t} scales \code{A} or the inverse-Wishart scale's
@@ -265,6 +265,7 @@ mvbart(formula,
   Vincent Dorie: \email{vdorie@gmail.com}.
 }
 \seealso{
+  \code{\link{half_t}}, \code{\link{inv_wishart}},
   \code{\link[=mvbart-generics]{extract}}, \code{\link{stan4bart}},
   \code{\link[dbarts]{bart}}, \code{\link[dbarts]{dbarts}}
 }

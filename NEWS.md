@@ -258,10 +258,11 @@
   takes Huang and Wand's (2013) prior as Esser et al. use it: each error sd
   half-t with 2 degrees of freedom, scaled so that it lies below the
   outcome's `sigest` with probability 0.9, as `bart()` calibrates its sigma
-  prior, and each correlation uniform. `prior = list(type =
-  "inverse.wishart")` gives each error variance `bart()`'s prior instead; the
-  help recommends it, from the package authors' own simulations, except where
-  the predictors explain nearly all of each outcome. As in `bart()`, a row missing a
+  prior, and each correlation uniform: `prior = half_t()`. `prior =
+  inv_wishart()` gives each error variance `bart()`'s prior instead; the help
+  recommends it, from the package authors' own simulations, except where the
+  predictors explain nearly all of each outcome. Both are read inside the
+  argument, as `stan4bart()`'s priors are, each with its own help page. As in `bart()`, a row missing a
   predictor is kept, `seed = NULL` runs from R's generator, and
   `bart_args = list(keepTrees = TRUE)` keeps the trees for `predict()`, and
   `bart_args` takes the forest settings `stan4bart()` takes (`power`, `base`,

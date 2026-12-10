@@ -144,7 +144,7 @@ prior, the inverse-Wishart it was first built with, an inverse-Wishart giving
 each variance bart()'s prior, and separate bart() fits. The two older priors
 run through a copy of mvbart's loop; `check` shows the copy reproduces
 mvbart() bit for bit under the shipped prior on three seeds and two cells, and
-the calibrated arm reproduces mvbart(prior = list(type = "inverse.wishart"))
+the calibrated arm reproduces mvbart(prior = inv_wishart())
 on two seeds at 2 and 3 outcomes; the first-built prior is in the harness
 alone. 22 cells: Esser et al.'s Friedman #1, their
 cost-effectiveness design on the IHDP covariates, and the project's own probe

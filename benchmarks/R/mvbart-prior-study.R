@@ -5,16 +5,16 @@
 #   asbuilt     the inverse-Wishart as first built: IW(q + 2, diag(var(Y)))
 #   calibrated  an inverse-Wishart giving each variance bart()'s prior, chisq(3, 0.9) at sigest:
 #               IW(q + 2, diag(sigest^2 qchisq(1 - 0.9, 3))), mvbart's
-#               prior = list(type = "inverse.wishart"); the study's runs, made before that option,
+#               prior = inv_wishart(); the study's runs, made before that option,
 #               took qchisq(0.1, 3), which differs from bart()'s 1 - 0.9 in the last bit
 #   bart        separate dbarts::bart() fits per outcome
 # and, on request, half-t arms at other degrees of freedom:
-#   halft-df<d> mvbart's prior at df d (mvbart(prior = list(df = d))), each sd still calibrated
+#   halft-df<d> mvbart's prior at df d (mvbart(prior = half_t(df = d))), each sd still calibrated
 #               at sigest, q 0.9; halft-df3 is subart's default (Esser et al.'s package)
 # The mvbart arms run through run_mvbart_loop, a copy of mvbart's sampling loop whose
 # covariance step is the arm's; "check" shows the copy reproduces mvbart() bit for bit under
 # the shipped arm, under halft-df3 and, for the calibrated arm, under
-# prior = list(type = "inverse.wishart"). Every arm, bart()'s
+# prior = inv_wishart(). Every arm, bart()'s
 # too, runs mvbart's defaults (4 chains, 1000 burn-in, 1000 kept, 75 trees) times a common
 # chain-length multiplier, 1 unless asked, so the arms differ only in the model.
 #
@@ -173,7 +173,7 @@ run_mvbart_loop <- function(Y, X, Xtest, arm, seed, n.samples = 1000L, n.burn = 
 {
   n <- nrow(Y); q <- ncol(Y); nTest <- nrow(Xtest)
   df <- halft_df(arm)
-  prior <- stan4bart:::mvbart_covariance_prior(if (!is.null(df) && !is.na(df)) list(df = df),
+  prior <- stan4bart:::mvbart_covariance_prior(if (!is.null(df) && !is.na(df)) stan4bart:::half_t(df = df),
                                                NULL, Y, X, colnames(Y))
   step <- covariance_arm(arm, Y, prior)
   control <- dbarts::dbartsControl(n.chains = 1L, n.threads = 1L, n.burn = 0L, n.samples = 1L,
@@ -408,7 +408,7 @@ check_loop <- function(n.samples = 200L, n.burn = 200L, n.chains = 2L) {
   cat(sprintf("power = 3, leaf.prior = normal(k = 3): %s\n",
               paste(names(same), ifelse(same, "identical", "DIFFER"), collapse = ", ")))
   ok <- ok && all(same)
-  ## the half-t arms: halft-df3 against mvbart(prior = list(df = 3)), and halft-df2 against the
+  ## the half-t arms: halft-df3 against mvbart(prior = half_t(df = 3)), and halft-df2 against the
   ## shipped arm, on the cell with factor predictors
   for (seed in 1:3) {
     set.seed(seed)
@@ -417,7 +417,7 @@ check_loop <- function(n.samples = 200L, n.burn = 200L, n.chains = 2L) {
     formula <- as.formula(paste0("cbind(", paste(colnames(data$Y), collapse = ", "), ") ~ ",
                                  paste(names(data$X), collapse = " + ")))
     fit <- mvbart(formula, data = train, test = data$Xtest, n.samples = n.samples, n.burn = n.burn,
-                  n.chains = n.chains, seed = seed, prior = list(df = 3))
+                  n.chains = n.chains, seed = seed, prior = half_t(df = 3))
     loop <- lapply(c(df3 = "halft-df3", df2 = "halft-df2", shipped = "shipped"), function(arm)
       run_mvbart_loop(data$Y, data$X, data$Xtest, arm, seed, n.samples, n.burn, n.chains,
                       keep.train = TRUE))
@@ -430,7 +430,7 @@ check_loop <- function(n.samples = 200L, n.burn = 200L, n.chains = 2L) {
                 paste(names(same), ifelse(same, "as required", "NOT as required"), collapse = ", ")))
     ok <- ok && all(same)
   }
-  ## the calibrated arm against mvbart(prior = list(type = "inverse.wishart")), at 2 and 3 outcomes
+  ## the calibrated arm against mvbart(prior = inv_wishart()), at 2 and 3 outcomes
   for (cellName in c("friedman-q2-n250", "friedman-q3-n250")) for (seed in 1:2) {
     set.seed(seed)
     data <- simulate_cell(CELLS[[cellName]])
@@ -438,7 +438,7 @@ check_loop <- function(n.samples = 200L, n.burn = 200L, n.chains = 2L) {
     formula <- as.formula(paste0("cbind(", paste(colnames(data$Y), collapse = ", "), ") ~ ",
                                  paste(names(data$X), collapse = " + ")))
     fit <- mvbart(formula, data = train, test = data$Xtest, n.samples = n.samples, n.burn = n.burn,
-                  n.chains = n.chains, seed = seed, prior = list(type = "inverse.wishart"))
+                  n.chains = n.chains, seed = seed, prior = inv_wishart())
     loop <- run_mvbart_loop(data$Y, data$X, data$Xtest, "calibrated", seed, n.samples, n.burn,
                             n.chains, keep.train = TRUE)
     same <- c(Sigma = identical(unname(fit$Sigma), loop$Sigma),

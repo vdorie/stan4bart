@@ -92,10 +92,11 @@
             \code{base}, \code{split.probs}, \code{leaf.prior} or \code{k},
             \code{monotone}, \code{interactions}, \code{blocks}), applied to
             every outcome's forest. The errors' covariance takes Esser et
-            al.'s half-\eqn{t} prior by default; \code{prior = list(type =
-            "inverse.wishart")} gives each error variance \code{bart}'s
-            prior instead, which the help recommends from the package
-            authors' own simulations.
+            al.'s half-\eqn{t} prior by default, \code{prior = half_t()};
+            \code{prior = inv_wishart()} gives each error variance
+            \code{bart}'s prior instead, which the help recommends from the
+            package authors' own simulations. Both are read inside the
+            argument, as \code{stan4bart}'s priors are.
       \item \code{store = "trees"} keeps the trees rather than the full matrix
             of BART fits, which shrinks large fit objects considerably;
             \code{extract}, \code{fitted} and \code{predict} work either way.

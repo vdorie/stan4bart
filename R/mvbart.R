@@ -62,6 +62,14 @@ mvbart <-
            bart_args = list())
 {
   call <- match.call()
+  ## the prior as written, where it was written, its constructors resolving
+  ## with nothing attached, as stan4bart()'s priors do
+  if (!missing(prior)) {
+    written <- recover_forwarded_argument(match.call(expand.dots = FALSE)[["prior"]], parent.frame())
+    if (is_dots_reference(written$expr)) written$expr <- substitute(prior)
+    prior <- eval_with_constructors(written$expr, written$env,
+                                    list(half_t = half_t, inv_wishart = inv_wishart))
+  }
   ## bart_args as written, where it was written, so a prior or forest
   ## constructor in it resolves as it does in stan4bart()
   bart_env <- parent.frame()
@@ -372,8 +380,26 @@ mvbart <-
   result
 }
 
+## The priors mvbart's 'prior' argument takes, read inside the argument as
+## stan4bart()'s prior constructors are: each returns its name as 'dist' and its
+## df and quant, checked.
+half_t <- function(df = 2, quant = 0.9)
+  mvbart_prior_constructor("half_t", df, quant)
+
+inv_wishart <- function(df = 3, quant = 0.9)
+  mvbart_prior_constructor("inv_wishart", df, quant)
+
+mvbart_prior_constructor <- function(dist, df, quant)
+{
+  if (!is.numeric(df) || length(df) != 1L || !is.finite(df) || df <= 0)
+    stop(dist, "() needs 'df' a positive number", call. = FALSE)
+  if (!is.numeric(quant) || length(quant) != 1L || !is.finite(quant) || quant <= 0 || quant >= 1)
+    stop(dist, "() needs 'quant' a number between 0 and 1", call. = FALSE)
+  list(dist = dist, df = df, quant = quant)
+}
+
 ## The prior on the residual covariance, each error sd calibrated at sigest as
-## bart() calibrates its sigma prior, of one of two types. "half.t", the
+## bart() calibrates its sigma prior, of one of two kinds. half_t(), the
 ## default, is Huang and Wand's (2013), as Esser et al. (2025) use it for suBART:
 ##
 ##     Sigma | a ~ IW(df + q - 1, 2 df diag(1 / a)),   a_k ~ IG(1/2, 1 / A_k^2),
@@ -381,7 +407,7 @@ mvbart <-
 ## where IW(kappa, B) has density proportional to
 ## |Sigma|^-(kappa + q + 1) / 2 exp(-tr(B Sigma^-1) / 2). Marginally each sd_k is
 ## half-t(df, A_k) and, at df = 2, each correlation is uniform on (-1, 1). A_k
-## puts P(sd_k < sigest_k) at 'quant'. "inverse.wishart" is
+## puts P(sd_k < sigest_k) at 'quant'. inv_wishart() is
 ##
 ##     Sigma ~ IW(df + q - 1, diag(sigest^2 qchisq(1 - quant, df))),
 ##
@@ -396,26 +422,14 @@ mvbart <-
 mvbart_covariance_prior <- function(prior, sigest, Y, Xdf, outcome.names)
 {
   q <- ncol(Y)
-  if (!is.null(prior)) {
-    if (!is.list(prior))
-      stop("'prior' must be a list with elements 'type', 'df' and 'quant'", call. = FALSE)
-    check_bart_args_named(prior, "prior")
-    unknown <- setdiff(names(prior), c("type", "df", "quant"))
-    if (length(unknown) > 0L)
-      stop("prior has unrecognized name", if (length(unknown) > 1L) "s" else "", ": ",
-           paste0("'", unknown, "'", collapse = ", "), "; it takes 'type', 'df' and 'quant'",
-           call. = FALSE)
-  }
-  type <- prior[["type"]]
-  if (is.null(type)) type <- "half.t"
-  if (!is.character(type) || length(type) != 1L || !type %in% c("half.t", "inverse.wishart"))
-    stop("prior 'type' must be \"half.t\" or \"inverse.wishart\"", call. = FALSE)
-  df <- if (is.null(prior[["df"]])) c(half.t = 2, inverse.wishart = 3)[[type]] else prior[["df"]]
-  quant <- if (is.null(prior[["quant"]])) 0.9 else prior[["quant"]]
-  if (!is.numeric(df) || length(df) != 1L || !is.finite(df) || df <= 0)
-    stop("prior 'df' must be a positive number", call. = FALSE)
-  if (!is.numeric(quant) || length(quant) != 1L || !is.finite(quant) || quant <= 0 || quant >= 1)
-    stop("prior 'quant' must be a number between 0 and 1", call. = FALSE)
+  if (is.null(prior)) prior <- half_t()
+  dist <- if (is.list(prior)) prior[["dist"]]
+  if (!is.character(dist) || length(dist) != 1L || !dist %in% c("half_t", "inv_wishart"))
+    stop("'prior' must be half_t() or inv_wishart(), as in prior = inv_wishart(df = 3)",
+         call. = FALSE)
+  prior <- mvbart_prior_constructor(dist, prior[["df"]], prior[["quant"]])
+  df <- prior$df
+  quant <- prior$quant
 
   fallback <- logical(q)
   if (is.null(sigest)) {
@@ -430,9 +444,8 @@ mvbart_covariance_prior <- function(prior, sigest, Y, Xdf, outcome.names)
     stop("'sigest' must be NULL or ", q, " positive numbers, one for each outcome", call. = FALSE)
   }
   sigest <- setNames(as.numeric(sigest), outcome.names)
-  result <- list(type = type, df = df, quant = quant, sigest = sigest,
-                 sigest.fallback = setNames(fallback, outcome.names))
-  if (type == "half.t") {
+  result <- c(prior, list(sigest = sigest, sigest.fallback = setNames(fallback, outcome.names)))
+  if (dist == "half_t") {
     result$A <- sigest / stats::qt((1 + quant) / 2, df)
   } else {
     ## 1 - quant, as bart() computes its sigma prior's scale
@@ -448,7 +461,7 @@ mvbart_covariance_prior <- function(prior, sigest, Y, Xdf, outcome.names)
 ## its scale matrix, and draws nothing.
 mvbart_covariance_start <- function(E, prior)
 {
-  if (prior$type == "half.t")
+  if (prior$dist == "half_t")
     return(mvbart_draw_covariance(E, list(a = 2 / prior$A^2), prior))
   q <- ncol(E)
   list(Sigma = (crossprod(E) + base::diag(prior$scale, q)) / (nrow(E) + prior$df + q - 1))
@@ -464,7 +477,7 @@ mvbart_covariance_start <- function(E, prior)
 mvbart_draw_covariance <- function(E, state, prior)
 {
   q <- ncol(E)
-  halfT <- prior$type == "half.t"
+  halfT <- prior$dist == "half_t"
   scale <- crossprod(E) +
     base::diag(if (halfT) 2 * prior$df / state$a else prior$scale, q)
   precision <- stats::rWishart(1L, prior$df + q - 1 + nrow(E), solve(scale))[, , 1L]

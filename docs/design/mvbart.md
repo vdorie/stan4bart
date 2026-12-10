@@ -85,8 +85,9 @@ published marginals, not against a re-derivation of the conditionals, and holdin
 The study (200 data sets per setting, 22 settings; two referees) found the inverse-Wishart that gives each
 variance bart()'s prior better than the half-t on the means and the correlation's coverage, and worse where the
 predictors explain about 99 percent of each outcome. With no published work behind it the default stays the
-half-t, which Esser et al. argue for, and the inverse-Wishart is selectable as `prior = list(type =
-"inverse.wishart")`, the help recommending it from our simulations:
+half-t, which Esser et al. argue for, and the inverse-Wishart is selectable as `prior = inv_wishart()` (the default
+spelled `half_t()`, constructors read inside the argument as stan4bart's priors are; dec-B899), the help recommending
+it from our simulations:
 
     Sigma ~ IW(nu + q - 1, diag(sigest_1^2, ..., sigest_q^2) qchisq(1 - quant, nu)),   nu = 3 by default,
 

@@ -89,7 +89,7 @@ expect_true(max(fit$mMax) < 1.0)
 # the prior's record: the half-t, df 2 and quant 0.9 by default; sigest is
 # dbarts's own, bart()'s on the same outcome; each A puts P(sd_k < sigest_k) at
 # quant under the half-t, in closed form
-expect_identical(fit$prior$type, "half.t")
+expect_identical(fit$prior$dist, "half_t")
 expect_equal(fit$prior$df, 2)
 expect_equal(fit$prior$quant, 0.9)
 for (k in 1:2) {
@@ -107,7 +107,7 @@ expect_equal(2 * pt(fit$prior$sigest / fit$prior$A, 2) - 1, c(y1 = 0.9, y2 = 0.9
 local({
   f <- mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L, n.burn = 1L,
               n.chains = 1L, n.trees = 3L, seed = 5L,
-              prior = list(quant = 0.75, df = 3), sigest = c(0.5, 2))
+              prior = half_t(quant = 0.75, df = 3), sigest = c(0.5, 2))
   expect_equal(f$prior$A, c(y1 = 0.5, y2 = 2) / qt(0.875, 3))
   wide <- data.frame(y1 = rnorm(6), y2 = rnorm(6), matrix(runif(6 * 8), 6, 8))
   f <- mvbart(cbind(y1, y2) ~ ., data = wide, n.samples = 2L, n.burn = 1L,
@@ -118,27 +118,55 @@ local({
 # the inverse-Wishart takes bart()'s sigdf of 3 by default, and each variance's
 # scale puts P(sd_k < sigest_k) at quant under its scaled inverse chi-square
 local({
-  fitIW <- function(prior)
+  fitIW <- function(...)
     mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L, n.burn = 1L,
-           n.chains = 1L, n.trees = 3L, seed = 5L, sigest = c(0.5, 2), prior = prior)
-  f <- fitIW(list(type = "inverse.wishart"))
-  expect_identical(f$prior$type, "inverse.wishart")
+           n.chains = 1L, n.trees = 3L, seed = 5L, sigest = c(0.5, 2), prior = inv_wishart(...))
+  f <- fitIW()
+  expect_identical(f$prior$dist, "inv_wishart")
   expect_equal(f$prior$df, 3)
   expect_equal(f$prior$quant, 0.9)
   expect_null(f$prior$A)
   expect_equal(f$prior$scale, c(y1 = 0.25, y2 = 4) * qchisq(0.1, 3))
   expect_equal(pchisq(f$prior$scale / f$prior$sigest^2, 3, lower.tail = FALSE), c(y1 = 0.9, y2 = 0.9))
-  f <- fitIW(list(type = "inverse.wishart", df = 5, quant = 0.75))
+  f <- fitIW(df = 5, quant = 0.75)
   expect_equal(pchisq(f$prior$scale / f$prior$sigest^2, 5, lower.tail = FALSE), c(y1 = 0.75, y2 = 0.75))
 })
-for (bad in list(list(type = "wishart"), list(type = 1), list(type = c("half.t", "inverse.wishart"))))
-  expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L,
-                      n.burn = 1L, n.chains = 1L, n.trees = 3L, seed = 5L, prior = bad),
-               "prior 'type' must be \"half.t\" or \"inverse.wishart\"", fixed = TRUE)
-for (bad in list(list(scale = diag(2)), list(2), list(df = 0), list(df = c(2, 3)), list(quant = 1)))
-  expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L,
-                      n.burn = 1L, n.chains = 1L, n.trees = 3L, seed = 5L, prior = bad),
-               "prior")
+# the prior is a constructor, read inside the argument with nothing attached;
+# a plain list, the settings' spelling before the constructors, and a name are
+# refused naming them
+fitPrior <- function(prior)
+  eval(bquote(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L,
+                     n.burn = 1L, n.chains = 1L, n.trees = 3L, seed = 5L, prior = .(prior))))
+for (bad in list(list(type = "inverse.wishart"), list(df = 3, quant = 0.9), list(),
+                 "inverse.wishart", c(type = "inverse.wishart"), list(dist = "wishart"), 1))
+  expect_error(fitPrior(bad), "'prior' must be half_t() or inv_wishart(), as in prior = inv_wishart(df = 3)",
+               fixed = TRUE, info = deparse(bad))
+for (bad in list(quote(half_t(df = 0)), quote(inv_wishart(df = c(2, 3))), quote(half_t(df = NA)),
+                 quote(inv_wishart(df = "3"))))
+  expect_error(fitPrior(bad), paste0(as.character(bad[[1L]]), "() needs 'df' a positive number"),
+               fixed = TRUE, info = deparse(bad))
+for (bad in list(quote(half_t(quant = 1)), quote(inv_wishart(quant = 0)), quote(half_t(quant = c(0.5, 0.9)))))
+  expect_error(fitPrior(bad), paste0(as.character(bad[[1L]]), "() needs 'quant' a number between 0 and 1"),
+               fixed = TRUE, info = deparse(bad))
+# NULL is half_t(), and each constructor's defaults are its own
+expect_identical(fitPrior(NULL)$train, fitPrior(quote(half_t()))$train)
+expect_identical(fitPrior(NULL)$train, fitPrior(quote(half_t(df = 2, quant = 0.9)))$train)
+expect_identical(fitPrior(quote(inv_wishart()))$train,
+                 fitPrior(quote(inv_wishart(df = 3, quant = 0.9)))$train)
+expect_false(identical(fitPrior(quote(inv_wishart()))$train, fitPrior(NULL)$train))
+# a constructor passed on through a wrapper's dots resolves where it was written,
+# and a caller's own value named for one is not taken for it
+wrapper <- function(...) mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L,
+                                n.burn = 1L, n.chains = 1L, n.trees = 3L, seed = 5L, ...)
+expect_identical(wrapper(prior = inv_wishart(df = 4))$train,
+                 fitPrior(quote(inv_wishart(df = 4)))$train)
+local({
+  dd <- 4
+  expect_identical(wrapper(prior = inv_wishart(df = dd))$train,
+                   fitPrior(quote(inv_wishart(df = 4)))$train)
+  inv_wishart <- stan4bart:::half_t(df = 3)
+  expect_identical(wrapper(prior = inv_wishart)$prior$dist, "half_t")
+})
 for (bad in list(1, c(1, -1), c(1, NA), "a"))
   expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L,
                       n.burn = 1L, n.chains = 1L, n.trees = 3L, seed = 5L, sigest = bad),
@@ -167,7 +195,7 @@ local({
   draw_covariance <- stan4bart:::mvbart_draw_covariance
   for (q in 2:3) {
     sigest <- c(0.3, 5, 1.2)[seq_len(q)]
-    prior <- list(type = "half.t", df = 2, quant = 0.9, A = sigest / qt(0.95, 2))
+    prior <- list(dist = "half_t", df = 2, quant = 0.9, A = sigest / qt(0.95, 2))
     E <- matrix(0.0, 0L, q)
     cov <- list(a = 2 / prior$A^2)
     n.draws <- 20000L
@@ -218,7 +246,7 @@ local({
     q <- setting$q; df <- setting$df; quant <- setting$quant
     sigest <- c(0.3, 5, 1.2)[seq_len(q)]
     Y <- matrix(rnorm(20L * q), 20L, q, dimnames = list(NULL, paste0("y", seq_len(q))))
-    prior <- stan4bart:::mvbart_covariance_prior(list(type = "inverse.wishart", df = df, quant = quant),
+    prior <- stan4bart:::mvbart_covariance_prior(stan4bart:::inv_wishart(df, quant),
                                                  sigest, Y, data.frame(x = runif(20L)), colnames(Y))
     E <- matrix(0.0, 0L, q)
     n.draws <- 20000L
@@ -814,10 +842,11 @@ iwStep <- function(df, quant)
          S <- diag(prior$sigest^2 * qchisq(1 - quant, df), q)
          list(Sigma = solve(rWishart(1L, df + q - 1 + n, solve(S + crossprod(E)))[, , 1L]))
        })
-for (iw in list(list(prior = list(type = "inverse.wishart"), df = 3, quant = 0.9),
-                list(prior = list(type = "inverse.wishart", df = 5, quant = 0.75), df = 5, quant = 0.75))) {
-  fitted <- mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 12L, n.burn = 6L,
-                   n.chains = 1L, n.trees = 8L, seed = 31L, prior = iw$prior)
+for (iw in list(list(prior = quote(inv_wishart()), df = 3, quant = 0.9),
+                list(prior = quote(inv_wishart(df = 5, quant = 0.75)), df = 5, quant = 0.75))) {
+  fitted <- eval(bquote(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 12L,
+                               n.burn = 6L, n.chains = 1L, n.trees = 8L, seed = 31L,
+                               prior = .(iw$prior))))
   ref <- refLoop(list(), 31L, 12L, 6L, 8L, step = iwStep(iw$df, iw$quant))
   expect_identical(unname(fitted$Sigma[, , , 1L]), ref$Sigma, info = paste("df", iw$df))
   expect_identical(unname(fitted$train[, , , 1L]), ref$train, info = paste("df", iw$df))

@@ -3,7 +3,8 @@
 Status: plan, revised 2026-12-03 after a blind critique (dbarts scratch/s4b-mvbart/critique.md). Ruled: dbarts
 dec-B863 (ship once the shape is settled), dec-B865 (Huang-Wand prior, nu 2, scales at sigest with quantile
 0.9, with a study), dec-B897 (after the study: that default kept, the calibrated inverse-Wishart an option the
-help recommends; built as `prior = list(type = "inverse.wishart")`, the update then taking the covariance's
+help recommends; built as `prior = inv_wishart()` beside the default `half_t()` (dec-B899: constructors read inside
+the argument, a plain list refused), the update then taking the covariance's
 state, `mvbart_draw_covariance(E, state, prior)`, with `mvbart_covariance_start`), dec-B866 (the name stays mvbart; the help names suBART; a later shared-tree model would be an
 argument), dec-B867 (rows with a missing predictor kept), dec-B869 (the study at 200 replicates per cell). Design note:
 docs/design/mvbart.md.
@@ -72,9 +73,9 @@ mvbart(formula, data = NULL, subset, na.action = dbarts::na.keepPredictors, test
 - Rows (dec-B867): `mfCall$na.action <- na.action` is set explicitly, so the default reaches `model.frame`. A row
   missing a predictor is kept; a row missing any outcome is dropped, recorded as "exclude"; `na.omit` and
   `na.exclude` are taken. `test` is framed with the fit's terms, factor levels and `na.action`.
-- prior (dec-B865): `prior = list(df = 2, quant = 0.9)`, either element omitted for its default, any other name
-  refused as `bart_args` refuses one; `df` must be positive. `sigest = NULL` takes dbarts's rule per outcome
-  (above), computed once before the chains; or a positive vector of length q. `fit$prior` records `df`, `quant`,
+- prior (dec-B865, dec-B899): `prior = half_t(df = 2, quant = 0.9)` or `inv_wishart(df = 3, quant = 0.9)`, read inside
+  the argument; NULL is `half_t()` and a plain list is refused; `df` must be positive. `sigest = NULL` takes dbarts's rule per outcome
+  (above), computed once before the chains; or a positive vector of length q. `fit$prior` records `dist`, `df`, `quant`,
   `sigest`, `sigest.fallback` (per outcome) and the scales `A = sigest / qt((1 + quant) / 2, df)`.
 - Trees: `bart_args = list(keepTrees = TRUE)` keeps every sampling draw's forest. Every sweep stays `run(0, 1)`;
   the shared control carries `keepTrees = FALSE` through burn-in and `setControl` turns it on, sized to
