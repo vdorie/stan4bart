@@ -153,7 +153,7 @@ mvbart(formula,
 
     The package authors recommend \code{prior = inv_wishart()}. The recommendation rests on their own simulations, not
     on published work. On simulated data, in the designs of Esser et al. (2025)
-    and in a grid of our own, it estimated the outcomes' means clearly more
+    and in a grid of their own, it estimated the outcomes' means clearly more
     accurately than the default in 11 of 39 comparisons, clearly less
     accurately in 1 and alike in the rest, and with 250 and 500 rows its
     intervals for the error correlation covered the true value more often. Its
