@@ -310,10 +310,7 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
   // the seeded rng, mirroring Stan's init_r random start (also keeps z_T off
   // the onion's dot_self == 0 singularity), with the standardized group
   // effects then centered over their factor's levels, so every column of b
-  // starts with mean zero at any drawn scale, and the scale coordinates (rho,
-  // zeta, tau, aux) reaching at most the default radius, 2, so a large
-  // init_radius does not start a residual sd or group scale where every
-  // gradient is huge (ParametricModel::initialPosition).
+  // starts with mean zero at any drawn scale (ParametricModel::initialPosition).
   //
   // The mean of a factor's effects trades with the forest's overall level at
   // no change in the likelihood, and moves along that direction only slowly.

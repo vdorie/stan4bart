@@ -277,34 +277,19 @@ struct ParametricModel {
 
   int dim() const { return dim_; }
 
-  /// The widest start of the scale coordinates (rho, zeta, tau, aux), the
-  /// default init_r. Each is the log or logit of a positive or bounded
-  /// quantity; out at +-init_r for a large radius, a residual sd or group
-  /// scale starts so small or so large that every gradient is huge or the
-  /// density is not finite, adaptation drives the inverse mass toward zero,
-  /// and the chain never moves.
-  static constexpr double max_scale_init_radius = 2.0;
-
   /// \brief The sampler's initial position: each coordinate uniform on
   ///        (-init_radius, init_radius), as Stan's init_r random start, with
   ///        the standardized group effects z_b then centered over their
-  ///        factor's levels and the scale coordinates' radius capped at
-  ///        max_scale_init_radius.
+  ///        factor's levels.
   ///
   /// b = T z_b level by level, so every column of b starts with mean zero
   /// over the levels at any drawn covariance factor T, while the effects keep
-  /// their spread about it. The scale coordinates, which trail the vector,
-  /// keep their draw scaled by max_scale_init_radius / init_radius when
-  /// init_radius is larger, so a large radius disperses only the
-  /// coefficients, the standardized group effects and the onion directions
-  /// z_T, and the start at a radius up to the cap is the plain draw. Every
-  /// coordinate is drawn from \p rng in order, so the start is a function of
-  /// the rng's state alone.
+  /// their spread about it. Every coordinate is drawn from \p rng in order,
+  /// so the start is a function of the rng's state alone.
   ///
   /// \param rng the chain's rng, seeded by seedChainRng; advanced by dim()
   ///        draws.
-  /// \param init_radius the half-width of the uniform draw, at least zero;
-  ///        the scale coordinates reach at most max_scale_init_radius.
+  /// \param init_radius the half-width of the uniform draw, at least zero.
   /// \return the position, of length dim().
   Eigen::VectorXd initialPosition(std::mt19937_64& rng, double init_radius) const {
     Eigen::VectorXd position(dim_);
@@ -322,9 +307,6 @@ struct ParametricModel {
       }
       mark += nc * levels;
     }
-
-    if (init_radius > max_scale_init_radius)
-      for (int i = off_rho; i < dim_; ++i) position[i] *= max_scale_init_radius / init_radius;
     return position;
   }
 
