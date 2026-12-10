@@ -107,6 +107,17 @@ local({
     }
   }
 
+  # a name in the expression that is not a column of the data is read at the
+  # fit, so a test column of that name is not read: the test rows take the
+  # weights predict takes at them
+  k <- 2
+  with.k <- cbind(df, wt = 3 - wt.fit, k = 100)
+  res <- fit_with_test(quote(wt * k), with.k)
+  expect_equal(res$caught, character())
+  expect_equal(res$fit$test$frame[["(weights)"]], with.k$wt * 2)
+  expect_equal(res$fit$test$frame[["(weights)"]], stan4bart:::newdata_weights(res$fit, with.k, nrow(with.k)))
+  rm(k)
+
   # a missing test weight stops the fit, naming the rows, where it left NaN
   # predictive draws; a row dropped for a missing fixed predictor does not count
   df.test <- cbind(df, wt = 3 - wt.fit)

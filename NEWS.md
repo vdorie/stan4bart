@@ -652,7 +652,10 @@
   no column of the data, a vector or a variable outside the data, are the
   training rows' alone: the test rows draw at weight 1 without a warning,
   where 0.0-13 read them on the test rows when they had the test rows' count
-  and otherwise warned "weights specified but not found in test data".
+  and otherwise warned "weights specified but not found in test data". Names
+  in the weights expression that are not columns of the data are read at the
+  fit for the test rows too, as for `predict()`, where 0.0-13 read a column of
+  `test` by that name.
 
 * `extract(type = "ppd", sample = "test")` on a weighted fit with
   `na.action = "na.omit"`, the default, gave every row after a row dropped for

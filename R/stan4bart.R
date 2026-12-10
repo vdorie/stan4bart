@@ -237,8 +237,9 @@ stan4bart <-
       # a vector or a variable outside the data are the training rows' alone,
       # and the test rows draw at weight 1, as predict's new rows do
       } else if (length(result$weights_columns) > 0L) {
-        # read as the model frame read them for the fit, from the data by the
-        # same expression, in the formula's environment
+        # read by the fit's expression, in the formula's environment, its names
+        # that are not columns of the data read at the fit: the test rows read
+        # the weights predict reads at the same rows
         weights_env <- environment(formula)
         if (is.null(weights_env)) weights_env <- parent.frame()
         # a column of the fit's data that the expression names has to be in the
@@ -249,7 +250,7 @@ stan4bart <-
         try_result <- if (length(absent) > 0L) {
           simpleError("absent")
         } else {
-          tryCatch(test_weights <- eval(mc$weights, test, weights_env),
+          tryCatch(test_weights <- eval(result$weights_expr, test, weights_env),
                    error = function(e) e)
         }
         if (inherits(try_result, "error")) {
