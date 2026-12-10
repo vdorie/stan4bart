@@ -154,13 +154,15 @@ mvbart(formula,
     The package authors recommend \code{prior = list(type =
     "inverse.wishart")}. The recommendation rests on their own simulations, not
     on published work. On simulated data, in the designs of Esser et al. (2025)
-    and others, it estimated the outcomes' means clearly more accurately than
-    the default in 11 of 39 comparisons, clearly less accurately in 1 and
-    alike in the rest, and its intervals for the error correlation covered the
-    true value more often. Its limit is outcomes the predictors explain almost
-    entirely, about 99 percent, where it overstated the error standard
-    deviations and pulled a strong error correlation toward 0, and the
-    default did better.
+    and in a grid of our own, it estimated the outcomes' means clearly more
+    accurately than the default in 11 of 39 comparisons, clearly less
+    accurately in 1 and alike in the rest, and with 250 and 500 rows its
+    intervals for the error correlation covered the true value more often. Its
+    limit is outcomes the predictors explain almost entirely, about 99
+    percent, where it overstated the error standard deviations and pulled a
+    strong error correlation toward 0; there the default estimated the error
+    standard deviations and correlation better with 1000 rows, though not the
+    outcomes' means.
   }
   \subsection{The sampler}{
     Given the other outcomes' current errors, one outcome's step is an
