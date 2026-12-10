@@ -6,19 +6,26 @@
 #   calibrated  an inverse-Wishart giving each variance bart()'s prior, chisq(3, 0.9) at sigest:
 #               IW(q + 2, diag(sigest^2 qchisq(0.1, 3)))
 #   bart        separate dbarts::bart() fits per outcome
-# The three mvbart arms run through run_mvbart_loop, a copy of mvbart's sampling loop whose
+# and, on request, half-t arms at other degrees of freedom:
+#   halft-df<d> mvbart's prior at df d (mvbart(prior = list(df = d))), each sd still calibrated
+#               at sigest, q 0.9; halft-df3 is subart's default (Esser et al.'s package)
+# The mvbart arms run through run_mvbart_loop, a copy of mvbart's sampling loop whose
 # covariance step is the arm's; "check" shows the copy reproduces mvbart() bit for bit under
-# the shipped arm, so neither other prior enters the package. Every arm, bart()'s too, runs
-# mvbart's defaults (4 chains, 1000 burn-in, 1000 kept, 75 trees), so the arms differ only in
-# the model.
+# the shipped arm and under halft-df3, so no other prior enters the package. Every arm, bart()'s
+# too, runs mvbart's defaults (4 chains, 1000 burn-in, 1000 kept, 75 trees) times a common
+# chain-length multiplier, 1 unless asked, so the arms differ only in the model.
 #
 # Usage, against the installed stan4bart:
 #   Rscript benchmarks/R/mvbart-prior-study.R check
 #   Rscript benchmarks/R/mvbart-prior-study.R cells
-#   Rscript benchmarks/R/mvbart-prior-study.R run <cell|all> <first rep> <last rep> <outdir> [cores]
+#   Rscript benchmarks/R/mvbart-prior-study.R run <cells|all> <first rep> <last rep> <outdir>
+#     [cores] [arms] [length]
 #   Rscript benchmarks/R/mvbart-prior-study.R summarize <outdir>
 # "run" writes <outdir>/<cell>/rep-<r>.rds and skips a replicate already written; a pilot is
-# "run all 1 10 <outdir>" followed by "summarize", which reports seconds per replicate.
+# "run all 1 10 <outdir>" followed by "summarize", which reports seconds per replicate. 'cells'
+# and 'arms' are comma-separated lists, arms defaulting to the four above; 'length' multiplies
+# both the burn-in and the kept draws. A replicate's data set and chain seeds depend only on its
+# cell and number, so runs of other arms or lengths pair with the four arms' runs.
 
 suppressMessages(library(stan4bart))
 
@@ -129,7 +136,16 @@ simulate_cell <- function(cell) switch(cell$design,
   cea = simulate_cea(cell$n, cell$rho))
 
 ## ---- the arms' covariance steps --------------------------------------------------------------
-## Each returns init(E) and draw(E, state), a state holding Sigma.
+## The half-t degrees of freedom an arm names: NULL for the shipped arm, which takes mvbart's
+## default, d for "halft-df<d>", NA for an arm of another prior.
+halft_df <- function(arm) {
+  if (arm == "shipped") return(NULL)
+  if (!grepl("^halft-df[0-9.]+$", arm)) return(NA_real_)
+  as.numeric(sub("^halft-df", "", arm))
+}
+
+## Each returns init(E) and draw(E, state), a state holding Sigma. 'prior' is mvbart's, at the
+## arm's degrees of freedom for a half-t arm.
 covariance_arm <- function(arm, Y, prior) {
   n <- nrow(Y); q <- ncol(Y)
   riw <- function(df, scale) solve(stats::rWishart(1L, df = df, Sigma = solve(scale))[, , 1L])
@@ -137,11 +153,13 @@ covariance_arm <- function(arm, Y, prior) {
     list(init = function(E) list(Sigma = (crossprod(E) + Psi) / (n + df)),
          draw = function(E, state) list(Sigma = riw(df + n, Psi + crossprod(E))))
   draw_covariance <- stan4bart:::mvbart_draw_covariance
+  if (!identical(halft_df(arm), NA_real_))
+    return(list(init = function(E) draw_covariance(E, 2 / prior$A^2, prior),
+                draw = function(E, state) draw_covariance(E, state$a, prior)))
   switch(arm,
-    shipped = list(init = function(E) draw_covariance(E, 2 / prior$A^2, prior),
-                   draw = function(E, state) draw_covariance(E, state$a, prior)),
     asbuilt = inverse_wishart(q + 2, diag(apply(Y, 2L, var), q)),
-    calibrated = inverse_wishart(3 + q - 1, diag(prior$sigest^2 * qchisq(0.1, 3), q)))
+    calibrated = inverse_wishart(3 + q - 1, diag(prior$sigest^2 * qchisq(0.1, 3), q)),
+    stop("unknown arm '", arm, "'"))
 }
 
 ## ---- mvbart's loop -----------------------------------------------------------------------------
@@ -152,7 +170,9 @@ run_mvbart_loop <- function(Y, X, Xtest, arm, seed, n.samples = 1000L, n.burn = 
                             n.chains = 4L, n.trees = 75L, keep.train = FALSE, forest = list())
 {
   n <- nrow(Y); q <- ncol(Y); nTest <- nrow(Xtest)
-  prior <- stan4bart:::mvbart_covariance_prior(NULL, NULL, Y, X, colnames(Y))
+  df <- halft_df(arm)
+  prior <- stan4bart:::mvbart_covariance_prior(if (!is.null(df) && !is.na(df)) list(df = df),
+                                               NULL, Y, X, colnames(Y))
   step <- covariance_arm(arm, Y, prior)
   control <- dbarts::dbartsControl(n.chains = 1L, n.threads = 1L, n.burn = 0L, n.samples = 1L,
                                    updateState = FALSE, verbose = FALSE)
@@ -292,18 +312,21 @@ readings <- function(fit, data, arm) {
 
 ARMS <- c("shipped", "asbuilt", "calibrated", "bart")
 
-## One replicate: one data set, four fits; the mvbart arms share their seed.
-run_replicate <- function(cellName, r) {
+## One replicate: one data set, a fit per arm; the mvbart arms share their seed. 'multiplier'
+## multiplies the default burn-in and kept draws.
+run_replicate <- function(cellName, r, arms = ARMS, multiplier = 1L) {
   cellIndex <- match(cellName, names(CELLS))
   seed <- 20261203L + 1000L * cellIndex + r
   set.seed(seed)
   data <- simulate_cell(CELLS[[cellName]])
-  result <- lapply(setNames(ARMS, ARMS), function(arm) {
-    time <- system.time(fit <- if (arm == "bart") run_bart(data$Y, data$X, data$Xtest, seed)
-                                else run_mvbart_loop(data$Y, data$X, data$Xtest, arm, seed))
+  n.samples <- 1000L * multiplier; n.burn <- 1000L * multiplier
+  result <- lapply(setNames(arms, arms), function(arm) {
+    time <- system.time(fit <- if (arm == "bart")
+      run_bart(data$Y, data$X, data$Xtest, seed, n.samples = n.samples, n.burn = n.burn)
+    else run_mvbart_loop(data$Y, data$X, data$Xtest, arm, seed, n.samples = n.samples, n.burn = n.burn))
     c(readings(fit, data, arm), seconds = time[["elapsed"]])
   })
-  list(cell = cellName, replicate = r, seed = seed, arms = result)
+  list(cell = cellName, replicate = r, seed = seed, multiplier = multiplier, arms = result)
 }
 
 ## ---- summaries -------------------------------------------------------------------------------
@@ -312,8 +335,9 @@ run_replicate <- function(cellName, r) {
 summarize_dir <- function(outdir) {
   files <- list.files(outdir, "^rep-.*\\.rds$", recursive = TRUE, full.names = TRUE)
   reps <- lapply(files, readRDS)
-  long <- function(part) do.call(rbind, lapply(reps, function(rep) do.call(rbind, lapply(ARMS, function(arm)
-    if (!is.null(rep$arms[[arm]][[part]])) cbind(cell = rep$cell, arm = arm, rep$arms[[arm]][[part]])))))
+  long <- function(part) do.call(rbind, lapply(reps, function(rep) do.call(rbind, lapply(names(rep$arms),
+    function(arm) if (!is.null(rep$arms[[arm]][[part]]))
+      cbind(cell = rep$cell, arm = arm, rep$arms[[arm]][[part]])))))
   scalars <- long("scalars")
   key <- interaction(scalars$cell, scalars$arm, scalars$quantity, drop = TRUE, lex.order = TRUE)
   scalars <- do.call(rbind, lapply(split(scalars, key), function(s) {
@@ -337,7 +361,8 @@ summarize_dir <- function(outdir) {
     }))
   }
   seconds <- do.call(rbind, lapply(reps, function(rep)
-    data.frame(cell = rep$cell, arm = ARMS, seconds = vapply(rep$arms[ARMS], `[[`, 0, "seconds"))))
+    data.frame(cell = rep$cell, arm = names(rep$arms),
+               seconds = vapply(rep$arms, `[[`, 0, "seconds"))))
   seconds <- aggregate(seconds ~ cell + arm, seconds, mean)
   list(scalars = scalars, outcomes = outcomes, seconds = seconds)
 }
@@ -380,6 +405,28 @@ check_loop <- function(n.samples = 200L, n.burn = 200L, n.chains = 2L) {
   cat(sprintf("power = 3, leaf.prior = normal(k = 3): %s\n",
               paste(names(same), ifelse(same, "identical", "DIFFER"), collapse = ", ")))
   ok <- ok && all(same)
+  ## the half-t arms: halft-df3 against mvbart(prior = list(df = 3)), and halft-df2 against the
+  ## shipped arm, on the cell with factor predictors
+  for (seed in 1:3) {
+    set.seed(seed)
+    data <- simulate_cell(CELLS[["cea-n140-r-0.25"]])
+    train <- data.frame(data$Y, data$X, check.names = FALSE)
+    formula <- as.formula(paste0("cbind(", paste(colnames(data$Y), collapse = ", "), ") ~ ",
+                                 paste(names(data$X), collapse = " + ")))
+    fit <- mvbart(formula, data = train, test = data$Xtest, n.samples = n.samples, n.burn = n.burn,
+                  n.chains = n.chains, seed = seed, prior = list(df = 3))
+    loop <- lapply(c(df3 = "halft-df3", df2 = "halft-df2", shipped = "shipped"), function(arm)
+      run_mvbart_loop(data$Y, data$X, data$Xtest, arm, seed, n.samples, n.burn, n.chains,
+                      keep.train = TRUE))
+    same <- c(Sigma = identical(unname(fit$Sigma), loop$df3$Sigma),
+              train = identical(unname(fit$train), loop$df3$train),
+              test = identical(unname(fit$test), loop$df3$test),
+              df2.vs.shipped = identical(loop$df2, loop$shipped),
+              df3.vs.shipped = !identical(loop$df3$Sigma, loop$shipped$Sigma))
+    cat(sprintf("halft arms, seed %d: %s\n", seed,
+                paste(names(same), ifelse(same, "as required", "NOT as required"), collapse = ", ")))
+    ok <- ok && all(same)
+  }
   cat(if (ok) "loop reproduces mvbart bit for bit\n" else "loop DIFFERS from mvbart\n")
   invisible(ok)
 }
@@ -394,16 +441,23 @@ if (sys.nframe() == 0L) {
       as.data.frame(setNames(lapply(fields, function(f) if (is.null(cell[[f]])) NA else cell[[f]]), fields))
     }))),
     run = {
-      cells <- if (args[2L] == "all") names(CELLS) else args[2L]
+      cells <- if (args[2L] == "all") names(CELLS) else strsplit(args[2L], ",", fixed = TRUE)[[1L]]
       stopifnot(all(cells %in% names(CELLS)))
       cores <- if (length(args) >= 6L) as.integer(args[6L]) else 1L
+      arms <- if (length(args) >= 7L) strsplit(args[7L], ",", fixed = TRUE)[[1L]] else ARMS
+      stopifnot(all(arms %in% ARMS | grepl("^halft-df[0-9.]+$", arms)))
+      multiplier <- if (length(args) >= 8L) as.integer(args[8L]) else 1L
+      stopifnot(multiplier >= 1L)
       jobs <- expand.grid(r = as.integer(args[3L]):as.integer(args[4L]), cell = cells,
                           stringsAsFactors = FALSE)
       invisible(parallel::mclapply(seq_len(nrow(jobs)), function(i) {
         file <- file.path(args[5L], jobs$cell[i], sprintf("rep-%04d.rds", jobs$r[i]))
         if (file.exists(file)) return(NULL)
         dir.create(dirname(file), showWarnings = FALSE, recursive = TRUE)
-        saveRDS(run_replicate(jobs$cell[i], jobs$r[i]), file)
+        ## written whole or not at all, so a run stopped mid-write resumes with that replicate
+        part <- paste0(file, ".part")
+        saveRDS(run_replicate(jobs$cell[i], jobs$r[i], arms, multiplier), part)
+        file.rename(part, file)
         cat(jobs$cell[i], jobs$r[i], "\n")
       }, mc.cores = cores, mc.preschedule = FALSE))
     },
