@@ -1460,9 +1460,11 @@ levelfun <- function (x, nl.n, sample_new_levels, Sigma)
     names(dimnames(x)) <- dnn
     old_levels <- dimnames(x)[["group"]]
   }
-  if (!all(r.inn <- old_levels %in% nl.n)) {
-    x <- x[,r.inn,,,drop = FALSE]
-  }
+  # the new design's columns take the levels in the order of 'nl.n', which
+  # can interleave levels the fit never held with those it did: matched by
+  # name, not position
+  if (!identical(old_levels, nl.n))
+    x <- x[, nl.n, , , drop = FALSE]
   x
 }
 

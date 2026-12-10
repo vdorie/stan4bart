@@ -104,6 +104,14 @@
   }
   \subsection{BUG FIXES}{
     \itemize{
+      \item Random effects of test rows, of \code{predict()}'s new rows and of a
+            fit's rows under \code{na.exclude} are matched to their grouping
+            levels by name. When the grouping factor listed a level that no
+            fitted row holds, such as one held only by rows missing the
+            response, before a level the fit holds, the rows of the later
+            levels took another level's effect in 0.0-13. The level no fitted
+            row holds is a new level, drawn or set to 0 by
+            \code{sample_new_levels}.
       \item A \code{treatment} fit's counterfactual rows follow the fit's own: a
             row the fit dropped stayed in the counterfactual sample, and is now
             omitted under \code{na.omit} and missing otherwise.

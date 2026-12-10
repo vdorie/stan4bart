@@ -96,3 +96,44 @@ if (at_home()) {
   r <- empirical.var / target.var
   expect_true(r > 0.75 && r < 1.35)
 }
+
+# A level of the data's grouping factor that no fitted row holds, listed
+# between levels the fit holds: each row takes its own level's effect, matched
+# by name, and the level no fitted row holds is a new level. Here it is held
+# only by a row missing its response, which goes to the test rows, and under
+# na.exclude by a row a fixed effect drops, whose training row is missing.
+set.seed(14)
+n.lv <- 60L
+df.lv <- data.frame(x = rnorm(n.lv), z = rnorm(n.lv),
+                    g = factor(rep_len(c("a", "b", "c"), n.lv), levels = c("a", "unfit", "b", "c")))
+df.lv$y <- df.lv$x + c(-3, 0, 0, 3)[as.integer(df.lv$g)] + rnorm(n.lv, 0, 0.3)
+df.lv$g[1L] <- "unfit"
+# each level's intercept draws, one row a level
+ranef.of <- function(fit, levels) {
+  ranef <- extract(fit, "ranef")$g
+  matrix(ranef["(Intercept)", levels, ], length(levels))
+}
+
+missing.y <- df.lv
+missing.y$y[1L] <- NA
+test.lv <- missing.y[c(4L, 1L, 3L), ]
+fit.lv <- stan4bart(y ~ bart(x) + (1 | g), missing.y, test = test.lv, cores = 1, verbose = -1L,
+                    chains = 1, warmup = 10, iter = 20, seed = 1, bart_args = list(n.trees = 5))
+ranef.test <- extract(fit.lv, "indiv.ranef", sample = "test", sample_new_levels = FALSE)
+expect_equal(unname(ranef.test[c(1L, 3L), ]), unname(ranef.of(fit.lv, levels = c("a", "c"))))
+expect_true(all(ranef.test[2L, ] == 0))
+set.seed(5)
+ranef.test.new <- extract(fit.lv, "indiv.ranef", sample = "test")
+expect_equal(ranef.test.new[c(1L, 3L), ], ranef.test[c(1L, 3L), ])
+expect_true(var(ranef.test.new[2L, ]) > 0)
+set.seed(5)
+expect_equal(unname(predict(fit.lv, test.lv, type = "indiv.ranef")), unname(ranef.test.new))
+
+missing.z <- df.lv
+missing.z$z[1L] <- NA
+fit.lv <- stan4bart(y ~ bart(x) + z + (1 | g), missing.z, na.action = na.exclude, cores = 1, verbose = -1L,
+                    chains = 1, warmup = 10, iter = 20, seed = 1, bart_args = list(n.trees = 5))
+ranef.train <- extract(fit.lv, "indiv.ranef", sample = "train")
+kept.g <- as.character(missing.z$g[-1L])
+expect_equal(unname(ranef.train[-1L, ]), unname(ranef.of(fit.lv, levels = kept.g)))
+expect_true(all(is.na(ranef.train[1L, ])))

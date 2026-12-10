@@ -54,7 +54,9 @@
   discarded and the result returned as a matrix instead of an array.}
   \item{sample_new_levels}{logical; if \code{TRUE}, levels out of the training
   sample will have random effects drawn from their posterior predictive
-  distribution. If \code{FALSE}, their random effects will be fixed to 0.}
+  distribution. If \code{FALSE}, their random effects will be fixed to 0. A
+  level of the data's grouping factor that no fitted row holds, such as one
+  held only by rows missing the response, is out of the training sample.}
   \item{include_warmup}{logical or \code{"only"}; when \code{TRUE}/\code{FALSE},
   warmup samples will or will not be included in the result respectively. When
   \code{"only"}, only the warmup samples will be returned.}
