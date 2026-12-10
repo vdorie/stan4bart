@@ -91,6 +91,22 @@ local({
   expect_true(is.null(res$fit$test$frame[["(weights)"]]))
   rm(wt)
 
+  # weights that name no column of the data, a vector given as a value, as
+  # do.call writes it, or a variable outside the data, are the training rows'
+  # alone: the test rows draw at weight 1 without a warning, whatever their
+  # count
+  w.outside <- wt.fit
+  for (test in list(df.test, rbind(df.test, df.test[1:6, ]))) {
+    for (weights_arg in list(wt.fit, quote(w.outside))) {
+      info <- paste(if (is.name(weights_arg)) "variable" else "value", nrow(test), "test rows")
+      res <- fit_with_test(weights_arg, test)
+      expect_equal(res$caught, character(), info = info)
+      expect_true(is.null(res$fit$test$frame[["(weights)"]]), info = info)
+      expect_equal(res$fit$weights, wt.fit, info = info)
+      expect_false(anyNA(extract(res$fit, "ppd", sample = "test")), info = info)
+    }
+  }
+
   # a missing test weight stops the fit, naming the rows, where it left NaN
   # predictive draws; a row dropped for a missing fixed predictor does not count
   df.test <- cbind(df, wt = 3 - wt.fit)

@@ -233,7 +233,7 @@ stan4bart <-
         # so their weights are the fit's: the weights expression cannot be
         # evaluated again against a frame that holds only the formula's variables
         test_weights <- result$frame[["(weights)"]]
-      } else {
+      } else if (length(result$weights_columns) > 0L) {
         # read as the model frame read them for the fit, from the data by the
         # same expression, in the formula's environment
         weights_env <- environment(formula)
@@ -266,6 +266,9 @@ stan4bart <-
           refuse_weight_values(test_weights, is_bernoulli, "the test weights")
         }
       }
+      # weights that name no column of the data, a vector or a variable
+      # outside it, are the training rows' alone: the test rows draw at weight
+      # 1, as predict's new rows do
     }
     
     dropped_more <- sort(unique(c(missing_offset_rows, missing_weight_rows)))

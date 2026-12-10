@@ -648,7 +648,11 @@
   When the weights name a column of the data that the `test` data lacks, the
   test rows are read at weight 1 with a warning saying to add the column; a
   variable of that name outside `test` with the test rows' count was read
-  silently before, so the test draws of such a fit change.
+  silently before, so the test draws of such a fit change. Weights that name
+  no column of the data, a vector or a variable outside the data, are the
+  training rows' alone: the test rows draw at weight 1 without a warning,
+  where 0.0-13 read them on the test rows when they had the test rows' count
+  and otherwise warned "weights specified but not found in test data".
 
 * `extract(type = "ppd", sample = "test")` on a weighted fit with
   `na.action = "na.omit"`, the default, gave every row after a row dropped for

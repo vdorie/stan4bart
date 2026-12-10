@@ -85,8 +85,12 @@ stan4bart(formula,
   missing values in the training rows, and is otherwise refused. A test row's
   missing weight or \code{offset_test} stops the fit under the default unless a
   missing predictor drops the row; under \code{na.omit} and \code{na.exclude}
-  the row drops from the test sample, as in training. Test weights must be
-  non-negative and finite, and 0 or 1 for a binary response. The initial fit
+  the row drops from the test sample, as in training. Test rows read the
+  weights by the fit's \code{weights} expression where it names columns of
+  \code{data}; weights that name none, a vector or a variable outside
+  \code{data}, are the training rows' alone, and the test rows draw at weight
+  1. Test weights must be non-negative and finite, and 0 or 1 for a binary
+  response. The initial fit
   for \code{bart_range} reads the rows complete in the BART predictors.
   \code{weights} and \code{offset} are used as double precision numbers
   whatever type they are given in. For a binary
