@@ -388,11 +388,11 @@
 
 ## Bug fixes
 
-* Random effects of test rows, of `predict()`'s new rows and of a fit's rows
-  under `na.exclude` are matched to their grouping levels by name. When the
-  grouping factor listed a level that no fitted row holds, such as one held
-  only by rows missing the response, before a level the fit holds, the rows
-  of the later levels took another level's effect in 0.0-13. The level no
+* Random effects of test rows and of `predict()`'s new rows are matched to
+  their grouping levels by name. When the grouping factor listed a level that
+  no fitted row holds, such as one held only by rows missing the response,
+  before a level the fit holds, the rows of the later levels took another
+  level's effect in 0.0-13. The level no
   fitted row holds is a new level, drawn or set to 0 by `sample_new_levels`.
 
 * `predict()` at new data no longer stops ("'length = 2' in coercion to
