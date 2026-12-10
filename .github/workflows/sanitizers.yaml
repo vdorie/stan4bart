@@ -61,6 +61,9 @@ jobs:
       - name: Record the runner's CPU
         run: grep -m1 'model name' /proc/cpuinfo
 
+      # lme4, a Suggests, is not installed: this leg is the suite's one run
+      # without it, so a mixed fit's initial fit warns that lme4 is missing
+      # (the warnings the log ends on)
       - name: Install dependencies
         shell: Rscript {0}
         run: |

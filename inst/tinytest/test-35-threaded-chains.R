@@ -119,11 +119,14 @@ expect_identical(fit_continuous(chains = 2L, cores = 2L, callback = callback, ke
 expect_identical(fit_continuous(chains = 2L, cores = 1L, callback = callback)$callback, kept$callback)
 
 # A chain's failure stops every chain with one error naming it; nothing warns
-# and nothing is rerun.
+# and nothing is rerun. The BART range is the response's own, so that no
+# initial fit runs: without lme4, a Suggests, the mixed model's range warns
+# that lme4 is missing, a warning before the run and not of the failure.
 for (cores in 1:2) {
   warnings <- 0L
   failure <- with_options(list(stan4bart.fail_chain = 2L), withCallingHandlers(
-    tryCatch(fit_continuous(chains = 3L, cores = cores), error = conditionMessage),
+    tryCatch(fit_continuous(chains = 3L, cores = cores, bart_range = "response"),
+             error = conditionMessage),
     warning = function(w) {
       warnings <<- warnings + 1L
       invokeRestart("muffleWarning")
