@@ -167,7 +167,10 @@
   of 1 whatever the weights' units; those draws change. With no `newdata`,
   `weights` replace the fit's at the training rows. A missing weight is
   refused, naming its rows. Test weights that are negative, infinite or, for a
-  binary response, other than 0 or 1 now stop the fit.
+  binary response, other than 0 or 1 now stop the fit. The form of `weights`
+  (numbers, one value or one per row) is checked at every `type`. Names in the
+  fit's weights expression that are not columns are read at the fit, not at
+  `predict()`.
 
 * A row of weight 0 has `NA` predictive draws (`type = "ppd"`) on the
   training, test and counterfactual rows and in `predict()`, with no warning.

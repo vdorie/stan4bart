@@ -69,7 +69,9 @@
   \code{newdata} where it holds those columns, by the fit's expression and never
   from a variable of the same name elsewhere; otherwise new rows draw at weight
   1. A missing weight is refused, naming its rows. Other types read no
-  weights.}
+  weights, but the form of \code{weights} is checked at every type. Names in
+  the fit's weights expression that are not columns of its data are read at the
+  fit.}
   \item{\dots}{not currently in use, but provided to match signatures of
   other generics.}
 }
