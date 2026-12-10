@@ -118,6 +118,11 @@ local({
   expect_equal(res$fit$test$frame[["(weights)"]], stan4bart:::newdata_weights(res$fit, with.k, nrow(with.k)))
   rm(k)
 
+  # an expression naming a column and a vector of the training rows' length
+  # gives the test rows no weight of their own: refused, as predict refuses it
+  expect_error(fit_with_test(quote(wt * w.outside), cbind(df, wt = 3 - wt.fit)[1:10, ]),
+               "the test weights (wt * w.outside) must be one number or one per test row (10)", fixed = TRUE)
+
   # a missing test weight stops the fit, naming the rows, where it left NaN
   # predictive draws; a row dropped for a missing fixed predictor does not count
   df.test <- cbind(df, wt = 3 - wt.fit)

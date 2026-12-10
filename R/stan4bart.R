@@ -261,6 +261,10 @@ stan4bart <-
                   call. = FALSE)
           test_weights <- NULL
         } else {
+          # an expression that also reads a vector of the training rows'
+          # length gives the test rows no weight of their own
+          refuse_weights_form(test_weights, n_test,
+                              paste0("the test weights (", deparse1(mc$weights), ")"), "test row")
           # a missing weight leaves its row's predictive draws NaN, so it is
           # refused, unless the row is dropped for a missing predictor anyway
           missing_weight_rows <- setdiff(which(is.na(test_weights)),
