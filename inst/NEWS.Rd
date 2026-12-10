@@ -143,7 +143,13 @@
             back. 0.0-13 held the trees only in the session that made the fit,
             and a fit read back stopped with "predictBART called on NULL
             external pointer". The saved fit holds every chain's trees and one
-            copy of the BART data.
+            copy of the BART data. A fit saved by 0.0-13 cannot recover its
+            trees, and says to refit.
+      \item A fit made with \code{keep_fits = FALSE} and
+            \code{bart_args = list(keepTrees = TRUE)} predicts with
+            \code{type = "indiv.bart"} from its kept trees; the other types,
+            which read the draws such a fit does not store, say so. 0.0-13
+            stopped with "argument must be coercible to non-negative integer".
       \item Random effects of test rows and of \code{predict()}'s new rows are
             matched to their grouping levels by name. When the grouping factor
             listed a level that no fitted row holds, such as one held only by
