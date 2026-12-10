@@ -389,12 +389,10 @@ pad_kept_rows <- function(object, x, fill) {
 # precision, the row's noise drawn at sigma / sqrt(w), and on a binary fit a 0
 # or 1. A row of weight 0 is drawn as at weight 1 and then set to NA, so the
 # random stream, and with it every other row's draw, is the same whichever rows
-# are held out. A row whose expected value is missing stays missing. On a fit
-# that took no weights, weights that are all 1 draw as none do.
+# are held out. A row whose expected value is missing stays missing. A
+# continuous fit draws its noise in one order, rows fastest, whatever the
+# weights are: they scale the sd only, so weights of 1 draw as none do.
 draw_ppd <- function(object, result, weights) {
-  # weights of 1 on a fit with none are no weights, and draw as none do
-  if (length(object$weights) == 0L && length(weights) > 0L && all(weights == 1))
-    weights <- double(0L)
   held <- if (length(weights) > 0L) which(weights == 0) else integer(0L)
   if (object$family$family == "binomial") {
     # storage.mode<- keeps the shape in place, where array() would copy
@@ -402,23 +400,17 @@ draw_ppd <- function(object, result, weights) {
     storage.mode(draws) <- "integer"
     drawn <- !is.na(result)
     draws[drawn] <- rbinom(sum(drawn), 1L, result[drawn])
-  } else if (length(weights) == 0L) {
+  } else {
     sigma <- extract(object, "sigma", combine_chains = TRUE)
-    noise <- rnorm(length(result), 0, rep(as.vector(sigma), each = dim(result)[1L]))
+    scale <- rep(as.vector(sigma), each = dim(result)[1L])
+    if (length(weights) > 0L) {
+      # a held row's weight is read as 1: rnorm draws nothing at an infinite sd
+      weights[held] <- 1
+      scale <- scale / sqrt(weights)
+    }
+    noise <- rnorm(length(result), 0, scale)
     dim(noise) <- dim(result)
     draws <- result + noise
-  } else {
-    n_obs <- dim(result)[1L]
-    sigma <- extract(object, "sigma", combine_chains = TRUE)
-    n_draws <- length(sigma)
-    weights[held] <- 1
-    scale <- rep_len(sigma, n_obs * n_draws) * rep(sqrt(1 / weights), each = n_draws)
-    # The draws come out in (sample:chain, obs) order to match the scale above;
-    # that order fixes the stream, so the noise is what gets permuted into
-    # observation-major order.
-    noise <- rnorm(n_obs * n_draws, 0, scale)
-    dim(noise) <- c(dim(result)[2L:3L], n_obs)
-    draws <- result + aperm(noise, c(3L, 1L, 2L))
   }
   if (length(held) > 0L) draws[held, , ] <- NA
   draws

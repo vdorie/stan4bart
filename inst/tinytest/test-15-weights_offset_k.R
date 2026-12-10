@@ -269,6 +269,11 @@ local({
   w <- rep(100, nrow(nd_without))
   expect_identical(draw(nd_without), without)
   rm(w)
+  # weights of 1, stated or read from a column, draw as none do, on a weighted fit as well
+  expect_identical(draw(nd_without, weights = 1), without)
+  nd_ones <- nd
+  nd_ones$w <- 1
+  expect_identical(draw(nd_ones), without)
   sigma <- as.vector(extract(fit, "sigma"))
   set.seed(9)
   expect_equal(without - ev, matrix(rnorm(nrow(nd) * length(sigma), 0, rep(sigma, each = nrow(nd))),
@@ -395,6 +400,23 @@ local({
   by_none <- predict(fit, type = "ppd")
   set.seed(9)
   expect_identical(predict(fit, type = "ppd", weights = 1), by_none)
+})
+
+# one stream order for every continuous draw: a fit whose weights are all 1
+# draws the predictive draws of the same fit without weights
+local({
+  set.seed(5)
+  n <- 40L
+  d <- data.frame(g = factor(sample(4L, n, TRUE)), x = rnorm(n), u = runif(n), w = 1)
+  d$y <- d$x + 3 * d$u + rnorm(4L)[d$g] + rnorm(n)
+  args <- list(cores = 1L, verbose = -1L, chains = 1L, warmup = 5L, iter = 10L, seed = 2L,
+               bart_args = list(n.trees = 5L, keepTrees = TRUE))
+  fit_ones <- do.call(stan4bart, c(list(y ~ x + bart(u) + (1 | g), d, weights = quote(w)), args))
+  fit_none <- do.call(stan4bart, c(list(y ~ x + bart(u) + (1 | g), d), args))
+  set.seed(9)
+  by_none <- extract(fit_none, "ppd")
+  set.seed(9)
+  expect_identical(extract(fit_ones, "ppd"), by_none)
 })
 
 # a name in the weights expression that is not a column is read at the fit
@@ -659,9 +681,8 @@ local({
     w_drawn <- d$w[kept]
     w_drawn[w_drawn == 0] <- 1
     set.seed(11)
-    noise <- rnorm(length(kept) * length(sigma), 0,
-                   rep(sigma, length(kept)) * rep(sqrt(1 / w_drawn), each = length(sigma)))
-    expected <- t(matrix(noise, length(sigma)))
+    expected <- matrix(rnorm(length(kept) * length(sigma), 0, rep(sigma, each = length(kept)) / sqrt(w_drawn)),
+                       length(kept))
     expected[d$w[kept] == 0, ] <- NA
     expect_identical(warned, character(), info = info)
     expect_equal(ppd - ev, expected, check.attributes = FALSE, info = info)
