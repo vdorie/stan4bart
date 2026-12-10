@@ -1102,7 +1102,9 @@ residuals.stan4bartFit <- function(object, ...)
 # not yet known: the length is then left to a later call.
 refuse_weights_form <- function(weights, n, what, row, logical_ok = FALSE) {
   if (!is.numeric(weights) && !(logical_ok && is.logical(weights)))
-    stop(what, if (logical_ok) " must be numeric or logical" else " must be numeric", call. = FALSE)
+    stop(what, if (logical_ok) paste0(" must be numeric or logical, not ",
+                                      if (is.factor(weights)) "a factor" else paste0("a ", class(weights)[1L]))
+              else " must be numeric", call. = FALSE)
   if (!is.null(dim(weights)) || (!is.null(n) && !length(weights) %in% c(1L, n)))
     stop(what, " must be one number or one per ", row, if (!is.null(n)) paste0(" (", n, ")"),
          call. = FALSE)

@@ -901,4 +901,9 @@ local({
     expect_equal(with_warnings(fitted(fit, "ppd", sample = "test"))$caught, character())
     expect_equal(with_warnings(predict(fit, nd, type = "ppd"))$caught, character())
   }
+  # the refusal of a weight that is no number names what it was given
+  expect_error(predict(fit, nd, type = "ppd", weights = "a"),
+               "'weights' must be numeric or logical, not a character", fixed = TRUE)
+  expect_error(predict(fit, nd, type = "ev", weights = factor("a")),
+               "'weights' must be numeric or logical, not a factor", fixed = TRUE)
 })
