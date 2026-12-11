@@ -166,7 +166,10 @@
             \code{stan_pars} that a callback keeps keeps its values; 0.0-13
             overwrote them at the next draw. A \code{callback} of the wrong
             number of arguments is refused without the call into
-            \code{stan4bart_fit}, which 0.0-13 named.
+            \code{stan4bart_fit}, which 0.0-13 named. A three-argument
+            \code{callback} with a formal named \code{chain} or
+            \code{iteration}, which 0.0-13 accepted, is now refused, since
+            those names ask for the chain and iteration.
       \item \code{extract(type = "callback")} returns the results of the
             fit's \code{callback}. 0.0-13 said the fit had no callback
             function, or with kept trees stopped with "object of type
