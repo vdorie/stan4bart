@@ -63,6 +63,7 @@ typedef struct stan4bart_draw_t {
   size_t structSize;       ///< stan4bart sets it to sizeof(stan4bart_draw)
   size_t chain;            ///< the draw's chain, from 1
   size_t iteration;        ///< from 1 at the first warmup draw to iter
+  int isWarmup;            ///< nonzero for a warmup draw
   size_t numObservations;  ///< the training rows
   size_t numTestObservations; ///< the test rows, 0 without them
   size_t numParameters;
@@ -70,9 +71,12 @@ typedef struct stan4bart_draw_t {
   const double* yhatTest;      ///< numTestObservations values, NULL without
   const double* parameters;    ///< numParameters values
   const char* const* parameterNames; ///< numParameters names, by position
-  int isWarmup;            ///< nonzero for a warmup draw
   /* Field boundary of callback version 1.0: every later field is appended
-     below this line, never above, and moves STAN4BART_CALLBACK_MINOR. */
+     below this line, never above, and moves STAN4BART_CALLBACK_MINOR once a
+     stan4bart carrying this header has been released; before that, an append
+     extends version 1.0. The struct ends on a pointer, so it has no tail
+     padding an appended field could fall into and STAN4BART_DRAW_HAS then
+     wrongly report. */
 } stan4bart_draw;
 
 /// True when the stan4bart that filled \p draw carries \p field. The sizeof
