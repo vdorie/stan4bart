@@ -28,6 +28,7 @@ using std::snprintf;
 #include <rc/bounds.h>
 
 #include <dbarts/dbarts.h>
+#include <stan4bart/callback.h>
 
 #include "bart_util.hpp"
 #include "parametric_sampler.hpp"
@@ -38,6 +39,9 @@ using std::snprintf;
 extern "C" SEXP stan4bart_logdensity_grad(SEXP dataExpr, SEXP parExpr);
 extern "C" SEXP stan4bart_initial_position(SEXP dataExpr, SEXP seedExpr, SEXP radiusExpr);
 extern "C" SEXP stan4bart_unit_metric_step(SEXP dataExpr, SEXP parExpr);
+// Test surface (src/callback_test.cpp): the compiled callbacks of
+// inst/tinytest/test-36-compiled-callback.R.
+extern "C" SEXP stan4bart_testCallback(SEXP kindExpr);
 
 // Both Makevars pin CXX_STD = CXX20, so the C99 length modifier is always
 // available. This used to branch on SIZEOF_SIZE_T for pre-C++11 compilers,
@@ -116,12 +120,16 @@ namespace {
     /// progress: written by the draw callback, which no ring or run length
     /// reaches, so a fit that keeps no draws has them too.
     std::vector<double> fitRmse;
+    /// Where the compiled callback writes its results for the phase in
+    /// progress, a result per iteration: valid only during the run whose
+    /// list it was aimed at, and NULL where no compiled callback is called.
+    double* compiledResults;
     /// Whether a failure stopped this chain in the run in progress.
     bool failed;
     /// That failure's message, empty when it could not be recorded.
     std::string error;
 
-    ParametricChain() : results(), failed(false) {}
+    ParametricChain() : results(), compiledResults(NULL), failed(false) {}
   };
 
   /// A fit: one dbarts sampler holding every chain, and each chain's
@@ -163,6 +171,15 @@ namespace {
     /// SIZE_MAX before it.
     std::size_t callbackLength;
 
+    /// The user's compiled callback, NULL without one, the context it is
+    /// passed, and the length of each of its results.
+    stan4bart_callback compiledCallback;
+    void* compiledCallbackContext;
+    std::size_t compiledCallbackLength;
+    /// The parametric values' names, in a parameter row's order, as the
+    /// compiled callback reads them: pointers into chain 0's names.
+    std::vector<const char*> parameterNames;
+
     /// The iterations a run takes when no progress line or callback ends it
     /// sooner; 0 for a whole phase. Set only by tests, through the
     /// stan4bart.chunk option, since the length cannot move a draw.
@@ -187,7 +204,8 @@ namespace {
       numObservations(0), numTestObservations(0), numPredictors(0),
       bartThin(1), kIsSampled(false), keepTrees(false), keepFits(true),
       callback(R_NilValue), callbackEnv(R_NilValue), callbackTakesChain(false),
-      callbackTakesIteration(false), callbackLength(SIZE_MAX), chunkLength(0),
+      callbackTakesIteration(false), callbackLength(SIZE_MAX), compiledCallback(NULL),
+      compiledCallbackContext(NULL), compiledCallbackLength(0), chunkLength(0),
       failChain(SIZE_MAX), isWarmup(true), chunkBase(0), storageLength(1)
     {
     }
@@ -249,6 +267,30 @@ namespace {
       // out of memory: the failure stands, its message unrecorded
     }
     return -1;
+  }
+
+  /// The fit's iteration of the phase's iteration \p iter: counted from 1 at
+  /// the first warmup draw, as both callbacks are told it.
+  std::size_t fitIteration(const Sampler& sampler, std::size_t iter)
+  {
+    return iter + 1 + (sampler.isWarmup ? 0 : static_cast<std::size_t>(sampler.defaultWarmup));
+  }
+
+  /// Records the compiled callback's failure at the fit's \p iteration as the
+  /// chain's: "the compiled callback <what> at iteration <iteration>", then
+  /// \p detail where it is not NULL.
+  int recordCallbackFailure(ParametricChain& chain, std::size_t iteration, const char* what,
+                            const char* detail) noexcept
+  {
+    try {
+      std::string message = std::string("the compiled callback ") + what + " at iteration " +
+        std::to_string(iteration);
+      if (detail != NULL) message.append(": ").append(detail);
+      return recordFailure(chain, message.c_str());
+    } catch (...) {
+      // out of memory: the failure stands, its message unrecorded
+      return recordFailure(chain, "");
+    }
   }
 
   /// Hands a BART draw to the chain's parametric part: fit, the draw less the
@@ -379,18 +421,61 @@ namespace {
     return std::sqrt(sum / static_cast<double>(n));
   }
 
+  /// Calls the user's compiled callback on the draw of chain \p chainIndex at
+  /// the phase's iteration \p iter, read from the chain's buffers at \p slot
+  /// as the R callback reads it, its result going to the iteration's place in
+  /// the chain's compiled results. Returns 0, or the sign rule's failure with
+  /// the chain's failure recorded where the callback returns nonzero or
+  /// throws.
+  int callCompiledCallback(const Sampler& sampler, ParametricChain& chain, std::size_t chainIndex,
+                           std::size_t iter, std::size_t slot) noexcept
+  {
+    const stan4bart::ParametricSampler& parametric(*chain.sampler);
+    stan4bart_draw draw;
+    draw.structSize = sizeof(stan4bart_draw);
+    draw.chain = chainIndex + 1;
+    draw.iteration = fitIteration(sampler, iter);
+    draw.numObservations = sampler.numObservations;
+    draw.numTestObservations = sampler.numTestObservations;
+    draw.numParameters = sampler.parameterNames.size();
+    draw.yhatTrain = chain.results.train + slot * sampler.numObservations;
+    draw.yhatTest = chain.results.test == NULL ? NULL :
+      chain.results.test + slot * sampler.numTestObservations;
+    draw.parameters = parametric.parameterRow(slot);
+    draw.parameterNames = sampler.parameterNames.data();
+    draw.isWarmup = sampler.isWarmup;
+
+    const std::size_t length = sampler.compiledCallbackLength;
+    int status;
+    try {
+      status = sampler.compiledCallback(sampler.compiledCallbackContext, &draw,
+                                        chain.compiledResults + iter * length, length);
+    } catch (const std::exception& e) {
+      return recordCallbackFailure(chain, draw.iteration, "threw", e.what());
+    } catch (...) {
+      return recordCallbackFailure(chain, draw.iteration, "threw",
+                                   "a C++ exception of unknown type");
+    }
+    if (status == 0) return 0;
+    char returned[32];
+    snprintf(returned, sizeof returned, "returned %d", status);
+    return recordCallbackFailure(chain, draw.iteration, returned, NULL);
+  }
+
   /// The draw callback, at the draw that ends each iteration: records it, the
-  /// fit less the offset it was drawn under, and hands it to the chain's
-  /// parametric part. This runs on dbarts' worker threads, where nothing may
-  /// call R but Rf_pnorm5 (in inSampleRmse), which allocates nothing and
-  /// signals nothing at standard deviation 1.
+  /// fit less the offset it was drawn under, hands it to the chain's
+  /// parametric part and then calls the user's compiled callback, if any, on
+  /// it. This runs on dbarts' worker threads, where nothing may call R but
+  /// Rf_pnorm5 (in inSampleRmse), which allocates nothing and signals nothing
+  /// at standard deviation 1.
   int recordDraw(void* context, const dbarts_draw* draw) noexcept
   {
     Sampler& sampler(*static_cast<Sampler*>(context));
     ParametricChain& chain(sampler.chains[draw->chainIndex]);
+    const std::size_t iter = sampler.chunkBase + draw->drawIndex;
+    const std::size_t slot = iter % sampler.storageLength;
     try {
       const std::size_t n = sampler.numObservations;
-      const std::size_t slot = (sampler.chunkBase + draw->drawIndex) % sampler.storageLength;
       const stan4bart::BartResultBuffers& results(chain.results);
 
       double* fit = results.train + slot * n;
@@ -403,7 +488,7 @@ namespace {
       std::memcpy(results.varcount + slot * sampler.numPredictors, draw->varcount,
                   sampler.numPredictors * sizeof(std::uint32_t));
 
-      chain.fitRmse[sampler.chunkBase + draw->drawIndex] = inSampleRmse(sampler, chain, draw->train);
+      chain.fitRmse[iter] = inSampleRmse(sampler, chain, draw->train);
 
       handOff(sampler, chain, fit, draw->latents);
     } catch (const std::exception& e) {
@@ -411,7 +496,8 @@ namespace {
     } catch (...) {
       return recordFailure(chain, "a C++ exception of unknown type");
     }
-    return 0;
+    if (chain.compiledResults == NULL) return 0;
+    return callCompiledCallback(sampler, chain, draw->chainIndex, iter, slot);
   }
 
   /// One allocateBartResultsExpr list per chain, for numSamples draws, with
@@ -473,6 +559,18 @@ namespace {
   /// the length of the fit's first, or the fit stops.
   void evaluateCallback(Sampler& sampler, const CallbackCall& call, std::size_t chainIndex,
                         int iter, int numIter, SEXP callbackResults);
+
+  /// A compiled callback and the context it is passed.
+  struct CompiledCallback {
+    stan4bart_callback function;
+    void* context;
+  };
+
+  /// The compiled callback held by \p pointerExpr, an external pointer made
+  /// by stan4bart_makeCallbackPointer. Raises an R error, naming the value
+  /// \p name, where it is not such a pointer, was built against another major
+  /// version of callback.h, or points nowhere.
+  CompiledCallback compiledCallbackFromPointer(SEXP pointerExpr, const char* name);
 }
 
 extern "C" {
@@ -553,6 +651,8 @@ extern "C" {
       chain.bartOffset.resize(n);
       chain.stanOffset.resize(n);
     }
+    for (const std::string& name : sampler.chains[0].sampler->sample_writer.names)
+      sampler.parameterNames.push_back(name.c_str());
     // only now that nothing above can refuse does the fit take the engine
     sampler.bartSampler = bartSampler;
     
@@ -721,16 +821,28 @@ extern "C" {
     int numIter    = rc_getInt(numIterExpr, "num_iter", RC_VALUE | RC_GEQ, 1, RC_END);
     bool isWarmup  = rc_getBool(isWarmupExpr, "warmup", RC_NA | RC_NO, RC_END);
     std::size_t numChains = sampler.chains.size();
-    bool hasCallback = sampler.callback != R_NilValue;
+    bool hasRCallback = sampler.callback != R_NilValue;
 
     CallbackCall callbackCall;
     SEXP callbackResults = R_NilValue;
     unsigned int protectCount = 0;
-    if (hasCallback) {
+    if (hasRCallback) {
       PROTECT(buildCallbackCall(sampler, callbackCall));
       // one per chain, allocated at its first result
       callbackResults = PROTECT(rc_newList(numChains));
       protectCount += 2;
+    } else if (sampler.compiledCallback != NULL) {
+      // one per chain, which its draw callback writes
+      callbackResults = PROTECT(rc_newList(numChains));
+      ++protectCount;
+      const std::size_t length = sampler.compiledCallbackLength;
+      for (std::size_t c = 0; c < numChains; ++c) {
+        SEXP results = rc_newReal(length * static_cast<std::size_t>(numIter));
+        SET_VECTOR_ELT(callbackResults, c, results);
+        std::fill_n(REAL(results), length * static_cast<std::size_t>(numIter), NA_REAL);
+        rc_setDims(results, static_cast<int>(length), numIter, -1);
+        sampler.chains[c].compiledResults = REAL(results);
+      }
     }
     
     // Each chain's buffers hold the phase's draws when the fit keeps them,
@@ -738,9 +850,9 @@ extern "C" {
     // else the latest draw alone. The draws land in R vectors PROTECTed here,
     // so a dbarts entry that raises mid-phase - an interrupt, or a warning a
     // handler turns into an error - leaves nothing for this frame to free.
-    const std::size_t runLength = hasCallback ? callbackRunLength(sampler) : 0;
+    const std::size_t runLength = hasRCallback ? callbackRunLength(sampler) : 0;
     std::size_t numStorageSamples = sampler.keepFits ? static_cast<std::size_t>(numIter) :
-      hasCallback ? std::min(static_cast<std::size_t>(numIter), runLength) : 1;
+      hasRCallback ? std::min(static_cast<std::size_t>(numIter), runLength) : 1;
     SEXP bartResultsExpr = PROTECT(allocateChainResults(sampler, numStorageSamples));
     ++protectCount;
     for (std::size_t c = 0; c < numChains; ++c) {
@@ -761,7 +873,8 @@ extern "C" {
     // One dbarts run takes the whole phase, unless a progress line or the
     // callback is due sooner: a run's length cannot move a draw. Each line
     // prints before the iteration it counts runs, so a run ends there. After
-    // each run the callback sees every chain's draws of it, chain by chain.
+    // each run the R callback sees every chain's draws of it, chain by chain;
+    // a compiled one has seen them already, in the draw callback.
     sampler.isWarmup = isWarmup;
     bool printsProgress = sampler.refresh > 0 && sampler.verbose > 1;
     int iter = 0;
@@ -774,14 +887,14 @@ extern "C" {
         end = std::min(end, iter + static_cast<int>(sampler.chunkLength));
       if (printsProgress)
         end = std::min(end, ((iter + 1) / sampler.refresh + 1) * sampler.refresh - 1);
-      if (hasCallback)
+      if (hasRCallback)
         end = std::min(end, iter + static_cast<int>(runLength));
 
       sampler.chunkBase = static_cast<std::size_t>(iter);
       dbarts_sampler_run(sampler.bartSampler, 0, static_cast<std::size_t>(end - iter), NULL);
       raiseChainFailure(sampler);
 
-      if (hasCallback)
+      if (hasRCallback)
         for (std::size_t c = 0; c < numChains; ++c)
           for (int i = iter; i < end; ++i)
             evaluateCallback(sampler, callbackCall, c, i, numIter, callbackResults);
@@ -792,6 +905,7 @@ extern "C" {
     ++protectCount;
     // per chain, list(stan, bart, callback, fit_rmse) with the callback's
     // only where there is one, and the first two only where the fits are kept
+    const bool hasCallback = callbackResults != R_NilValue;
     for (std::size_t c = 0; c < numChains; ++c) {
       const std::size_t length = (sampler.keepFits ? 2 : 0) + (hasCallback ? 1 : 0) + 1;
       SEXP chainExpr = PROTECT(rc_newList(length));
@@ -901,6 +1015,14 @@ extern "C" {
     return result;
   }
 
+  /// Raises compiled_callback()'s refusal of \p pointerExpr where it is not a
+  /// compiled callback this stan4bart takes; returns NULL otherwise.
+  static SEXP checkCallback(SEXP pointerExpr)
+  {
+    compiledCallbackFromPointer(pointerExpr, "pointer");
+    return R_NilValue;
+  }
+
 } // extern "C"
 
 namespace {
@@ -949,6 +1071,15 @@ void initializeSamplerFromExpression(Sampler& sampler, SEXP commonControlExpr)
     "callback_chain", RC_NA | RC_NO, RC_END);
   sampler.callbackTakesIteration = rc_getBool(rc_getListElement(commonControlExpr,
     "callback_iteration"), "callback_iteration", RC_NA | RC_NO, RC_END);
+  SEXP compiledExpr = rc_getListElement(commonControlExpr, "compiled_callback");
+  if (compiledExpr != R_NilValue) {
+    const CompiledCallback compiled = compiledCallbackFromPointer(compiledExpr, "callback");
+    sampler.compiledCallback = compiled.function;
+    sampler.compiledCallbackContext = compiled.context;
+    sampler.compiledCallbackLength = static_cast<std::size_t>(
+      rc_getInt(rc_getListElement(commonControlExpr, "callback_length"), "callback_length",
+        RC_VALUE | RC_GEQ, 1, RC_END));
+  }
 
   sampler.chunkLength = static_cast<std::size_t>(
     rc_getInt(rc_getListElement(commonControlExpr, "chunk"), "chunk",
@@ -956,6 +1087,30 @@ void initializeSamplerFromExpression(Sampler& sampler, SEXP commonControlExpr)
   int failChain = rc_getInt(rc_getListElement(commonControlExpr, "fail_chain"), "fail_chain",
     RC_VALUE | RC_GEQ, 0, RC_VALUE | RC_DEFAULT, 0, RC_END);
   sampler.failChain = failChain > 0 ? static_cast<std::size_t>(failChain - 1) : SIZE_MAX;
+}
+
+CompiledCallback compiledCallbackFromPointer(SEXP pointerExpr, const char* name)
+{
+  SEXP tagExpr = TYPEOF(pointerExpr) == EXTPTRSXP ? R_ExternalPtrTag(pointerExpr) : R_NilValue;
+  const char* tag = TYPEOF(tagExpr) == SYMSXP ? CHAR(PRINTNAME(tagExpr)) : "";
+  const std::size_t prefixLength = std::strlen(STAN4BART_CALLBACK_TAG_PREFIX);
+  if (std::strncmp(tag, STAN4BART_CALLBACK_TAG_PREFIX, prefixLength) != 0)
+    Rf_error("'%s' must be an external pointer made by stan4bart_makeCallbackPointer()", name);
+  if (std::strcmp(tag, STAN4BART_CALLBACK_TAG) != 0)
+    Rf_error("'%s' was built against version %s of stan4bart's callback.h, and this stan4bart "
+             "takes version %d; rebuild it against the installed stan4bart", name,
+             tag + prefixLength, STAN4BART_CALLBACK_MAJOR);
+  DL_FUNC address = R_ExternalPtrAddrFn(pointerExpr);
+  if (address == NULL)
+    Rf_error("'%s' points to no function, as a pointer restored from a saved session does; "
+             "create it again in this session", name);
+
+  CompiledCallback result;
+  // back through void (*)(), as stan4bart_makeCallbackPointer cast it
+  result.function = reinterpret_cast<stan4bart_callback>(reinterpret_cast<void (*)()>(address));
+  SEXP contextExpr = R_ExternalPtrProtected(pointerExpr);
+  result.context = TYPEOF(contextExpr) == EXTPTRSXP ? R_ExternalPtrAddr(contextExpr) : NULL;
+  return result;
 }
 
 SEXP allocateCallbackResults(SEXP firstResult, int numIter)
@@ -1005,15 +1160,11 @@ SEXP allocateCallbackResults(SEXP firstResult, int numIter)
 
 SEXP buildCallbackCall(const Sampler& sampler, CallbackCall& result)
 {
-  const stan4bart::ParametricSampler& parametric(*sampler.chains[0].sampler);
   SEXP holder = PROTECT(rc_newList(2));
-  result.parameterNames = rc_newCharacter(parametric.num_pars);
+  result.parameterNames = rc_newCharacter(sampler.parameterNames.size());
   SET_VECTOR_ELT(holder, 1, result.parameterNames);
-  std::size_t pos = 0;
-  for (const std::vector<std::string>* names :
-       { &parametric.sample_names, &parametric.sampler_names, &parametric.constrained_param_names })
-    for (const std::string& name : *names)
-      SET_STRING_ELT(result.parameterNames, pos++, Rf_mkChar(name.c_str()));
+  for (std::size_t i = 0; i < sampler.parameterNames.size(); ++i)
+    SET_STRING_ELT(result.parameterNames, i, Rf_mkChar(sampler.parameterNames[i]));
 
   result.call = Rf_lang4(sampler.callback, R_NilValue, R_NilValue, R_NilValue);
   SET_VECTOR_ELT(holder, 0, result.call);
@@ -1052,8 +1203,7 @@ void evaluateCallback(Sampler& sampler, const CallbackCall& call, std::size_t ch
   chain.sampler->copyOutParameters(REAL(CAR(call.parametersCell)), slot);
   rc_setNames(CAR(call.parametersCell), call.parameterNames);
 
-  // counted over the fit, warmup first, as the iter argument counts
-  const int iteration = iter + 1 + (sampler.isWarmup ? 0 : sampler.defaultWarmup);
+  const int iteration = static_cast<int>(fitIteration(sampler, static_cast<std::size_t>(iter)));
   if (call.chainCell != R_NilValue)
     SETCAR(call.chainCell, Rf_ScalarInteger(static_cast<int>(chainIndex + 1)));
   if (call.iterationCell != R_NilValue) SETCAR(call.iterationCell, Rf_ScalarInteger(iteration));
@@ -1248,6 +1398,8 @@ static R_CallMethodDef R_callMethods[] = {
   DEF_FUNC("stan4bart_finalize", finalize, 0),
   DEF_FUNC("stan4bart_predictBART", predictBART, 3),
   DEF_FUNC("stan4bart_printTrees", printTrees, 4),
+  DEF_FUNC("stan4bart_checkCallback", checkCallback, 1),
+  DEF_FUNC("stan4bart_testCallback", stan4bart_testCallback, 1),
   DEF_FUNC("stan4bart_logdensity_grad", stan4bart_logdensity_grad, 2),
   DEF_FUNC("stan4bart_initial_position", stan4bart_initial_position, 3),
   DEF_FUNC("stan4bart_unit_metric_step", stan4bart_unit_metric_step, 2),

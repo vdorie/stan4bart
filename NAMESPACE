@@ -1,6 +1,7 @@
 useDynLib(stan4bart, .registration = TRUE, .fixes = "C_")
 
 export(stan4bart)
+export(compiled_callback)
 S3method(extract, stan4bartFit)
 S3method(fitted, stan4bartFit)
 S3method(residuals, stan4bartFit)

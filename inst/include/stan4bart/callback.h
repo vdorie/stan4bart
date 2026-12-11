@@ -1,0 +1,119 @@
+#ifndef STAN4BART_CALLBACK_H
+#define STAN4BART_CALLBACK_H
+
+/// \file callback.h
+/// A compiled callback for stan4bart: a C function that a fit calls at every
+/// draw of every chain, in place of a callback written in R, on the thread
+/// that runs the chain. Pass it to stan4bart() as
+/// `callback = compiled_callback(pointer, length)`, where pointer is the
+/// external pointer stan4bart_makeCallbackPointer builds.
+///
+/// VERSIONS. STAN4BART_CALLBACK_MAJOR moves on an incompatible change: a new
+/// callback signature, or a field of stan4bart_draw removed, reordered or
+/// retyped. The pointer carries the major it was built against, and
+/// stan4bart refuses one whose major is not its own. STAN4BART_CALLBACK_MINOR
+/// moves when a field is appended to stan4bart_draw, below its marked
+/// boundary; a callback built against an older header reads the prefix it
+/// knows, and one built against a newer header tests a field it needs with
+/// STAN4BART_DRAW_HAS.
+///
+/// THE CONTRACT. The callback runs on one of stan4bart's threads whenever a
+/// fit runs more than one chain at once, so it makes no R call of any kind:
+/// no allocation, no printing, no error, no random numbers, no interrupt
+/// check, and in C++ no Rcpp type that wraps an R object (Rcpp::NumericVector
+/// and its siblings touch R on construction and destruction). The rule holds
+/// at every thread count, so a callback that works at one works at all.
+/// Calls for different chains may run at the same time and stan4bart takes
+/// no lock around them: a callback that writes shared state through its
+/// context synchronizes itself. Calls within one chain come in iteration
+/// order.
+///
+/// RETURN. 0 continues. Any other value stops every chain and the fit raises
+/// one R error naming the chain, the iteration and the value. No C++
+/// exception should escape the callback: catch it and return nonzero.
+/// stan4bart catches one that does escape and raises its message the same
+/// way, but an exception need not unwind across separately built libraries
+/// on every platform.
+///
+/// LIFETIME. The pointer holds the address of a function in the library that
+/// defined it, so it is valid only while that library stays loaded: create it
+/// in the session that fits, right before the fit. A pointer restored from a
+/// saved session points nowhere and is refused.
+
+#include <stddef.h>
+
+#define STAN4BART_CALLBACK_MAJOR 1
+#define STAN4BART_CALLBACK_MINOR 0
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/// One draw of one chain, as the callback sees it, valid only during the
+/// call. stan4bart sets structSize to its own sizeof, so a field appended
+/// after the header the callback was built against is read only where
+/// STAN4BART_DRAW_HAS says the fit's stan4bart fills it.
+///
+/// The values are those an R callback is passed: the BART fits less the
+/// draw's offset, so the BART part of the expected value, on the linear
+/// predictor's scale; the row of parametric values, diagnostics first, which
+/// stan4bart stores as fit$stan; and the chain and iteration, both counted
+/// from 1, the iteration over the fit with the warmup draws first.
+typedef struct stan4bart_draw_t {
+  size_t structSize;       ///< stan4bart sets it to sizeof(stan4bart_draw)
+  size_t chain;            ///< the draw's chain, from 1
+  size_t iteration;        ///< from 1 at the first warmup draw to iter
+  size_t numObservations;  ///< the training rows
+  size_t numTestObservations; ///< the test rows, 0 without them
+  size_t numParameters;
+  const double* yhatTrain;     ///< numObservations values
+  const double* yhatTest;      ///< numTestObservations values, NULL without
+  const double* parameters;    ///< numParameters values
+  const char* const* parameterNames; ///< numParameters names, by position
+  int isWarmup;            ///< nonzero for a warmup draw
+  /* Field boundary of callback version 1.0: every later field is appended
+     below this line, never above, and moves STAN4BART_CALLBACK_MINOR. */
+} stan4bart_draw;
+
+/// True when the stan4bart that filled \p draw carries \p field. The sizeof
+/// operand is not evaluated, so this reads nothing past the struct.
+#define STAN4BART_DRAW_HAS(draw, field) \
+  ((draw)->structSize >= offsetof(stan4bart_draw, field) + sizeof((draw)->field))
+
+/// The compiled callback. \p result holds \p resultLength values for this
+/// draw, the length given to compiled_callback(), which the fit keeps as
+/// fit$callback; a value the callback does not write is kept as NA. \p
+/// context is the address of the external pointer given to
+/// stan4bart_makeCallbackPointer, or NULL.
+typedef int (*stan4bart_callback)(void* context, const stan4bart_draw* draw,
+                                  double* result, size_t resultLength);
+
+#ifdef __cplusplus
+}
+#endif
+
+/// The text of the tag that marks a callback pointer with the major it was
+/// built against.
+#define STAN4BART_CALLBACK_TAG_PREFIX "stan4bart_callback "
+#define STAN4BART_CALLBACK_STRINGIZE_(x) #x
+#define STAN4BART_CALLBACK_STRINGIZE(x) STAN4BART_CALLBACK_STRINGIZE_(x)
+#define STAN4BART_CALLBACK_TAG \
+  STAN4BART_CALLBACK_TAG_PREFIX STAN4BART_CALLBACK_STRINGIZE(STAN4BART_CALLBACK_MAJOR)
+
+#ifdef R_INTERNALS_H_
+/// The external pointer to give compiled_callback(): \p callback, tagged with
+/// this header's major. \p context is an external pointer whose address the
+/// callback receives as its context, and which the result keeps alive, or
+/// R_NilValue for a NULL context. Include R's headers (Rcpp.h, say) before
+/// this one to have it.
+static inline SEXP stan4bart_makeCallbackPointer(stan4bart_callback callback,
+                                                 SEXP context)
+{
+  // through void (*)(void), which a cast between function types may take
+  // without a warning
+  return R_MakeExternalPtrFn((DL_FUNC) (void (*)(void)) callback,
+                             Rf_install(STAN4BART_CALLBACK_TAG), context);
+}
+#endif
+
+#endif /* STAN4BART_CALLBACK_H */

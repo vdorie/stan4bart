@@ -360,7 +360,7 @@ stan4bart <-
   }
 
   callbackEnv <- NULL
-  if (!is.null(callback))
+  if (is.function(callback))
     callbackEnv <- list2env(result, parent = baseenv())
   
   
