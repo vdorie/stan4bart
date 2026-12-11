@@ -176,6 +176,16 @@ expect_identical(dim(kept_warmup$warmup$fit_rmse), c(150L, 2L))
 expect_identical(dim(kept_warmup$fit_rmse), c(150L, 2L))
 expect_false(isTRUE(all.equal(kept_warmup$warmup$fit_rmse, kept_warmup$fit_rmse)))
 
+# a run shorter than the phase, which a callback or a progress line sets and the
+# stan4bart.chunk option sets for a test, leaves each draw's value in its place
+old_options <- options(stan4bart.chunk = 7L)
+chunked <- do.call(fit_stan4bart, c(list(form), args[names(args) != "cores"], list(chains = 2L, cores = 1L)))
+options(old_options)
+expect_identical(chunked$fit_rmse, dropped_warmup$fit_rmse)
+called <- do.call(fit_stan4bart, c(list(form), args[names(args) != "cores"],
+                                   list(chains = 2L, cores = 1L, callback = function(a, b, c) 0)))
+expect_identical(called$fit_rmse, dropped_warmup$fit_rmse)
+
 # the cases the block replay could not take, which took the full block, and a
 # fit that keeps no draws: each is the unblocked computation, and a fit with
 # keep_fits = FALSE has its twin's values, checked on the fit alone
