@@ -269,10 +269,11 @@ for (callback in list(function(yhat.train, yhat.test) 1,
 grows <- function(yhat.train, yhat.test, stan_pars, chain, iteration)
   if (chain == 2L && iteration == 50L) c(1, 2) else 1
 failure <- tryCatch(fit_long(grows), error = identity)
-expect_identical(conditionMessage(failure),
+expect_inherits(failure, "error")
+expect_identical(failure$message,
                  paste("callback returned 2 values at chain 2, iteration 50, where its first result",
                        "had 1; every result must have the same length"))
-expect_null(conditionCall(failure))
+expect_null(failure$call)
 stops <- function(yhat.train, yhat.test, stan_pars, iteration) if (iteration < 5L) 1
 expect_error(fit_long(stops), "callback returned 0 values at chain 1, iteration 5, where its first result had 1",
              fixed = TRUE)
