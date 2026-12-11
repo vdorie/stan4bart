@@ -471,6 +471,12 @@
   counterfactual rows, and could not fit `offset(o + 5 * tr)` with
   `treatment = tr`.
 
+* `test` data, and `predict()` on new data, now read the formula in the
+  formula's own environment, as the fit does: an `offset()` term or a
+  transformation naming a variable that is local to the function making the
+  call, as `offset(o + 5 * get(nm))` does, stopped with "object 'nm' not found"
+  unless the variable was global.
+
 * `treatment` given an expression, as `treatment = tr == 1` or
   `factor(tr)`, is refused by saying that it takes a column of `data` as a
   symbol or a string; it stopped with "object 'tr' not found".

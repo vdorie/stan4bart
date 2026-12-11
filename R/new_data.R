@@ -15,10 +15,14 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
   na.action.parametric <- if (keeps_predictors(na.action)) stats::na.exclude else na.action
   
   # Create a single frame that has data for the whole formula
+  # in the formula's own environment, where an offset or a transformation finds
+  # the variables the user's formula named, as the fit read them
+  formula_env <- environment(formula(object))
+  if (is.null(formula_env)) formula_env <- baseenv()
   formula <- subbart(subbars(formula(object)))
   formula[[2L]] <- NULL
   formula <- read_columns(formula)
-  environment(formula) <- environment()
+  environment(formula) <- formula_env
   
   delete_weights <- FALSE
   weights_name <- NULL
@@ -30,7 +34,7 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
       delete_weights <- TRUE
 
       formula <- strip_extra_terms_from_language(formula, weights_name)
-      environment(formula) <- environment()
+      environment(formula) <- formula_env
     }
   }
   
