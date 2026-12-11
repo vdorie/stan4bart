@@ -646,7 +646,7 @@ stan4bart_fit <-
     callback_names <- names(formals(callback))
     if (length(setdiff(callback_names, c("chain", "iteration"))) != 3L)
       stop("callback must take three arguments, the draw's training fits, test fits and ",
-           "parametric values, and may also take 'chain' and 'iteration'")
+           "parametric values, and may also take 'chain' and 'iteration'", call. = FALSE)
   }
   callback_chain <- "chain" %in% callback_names
   callback_iteration <- "iteration" %in% callback_names

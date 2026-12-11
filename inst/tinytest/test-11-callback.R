@@ -315,6 +315,35 @@ expect_error(fit_long(function(yhat.train, yhat.test, stan_pars) "a"),
              "callback returned a character at chain 1, iteration 1; it must return a numeric vector or NULL",
              fixed = TRUE)
 
+# one length holds for the whole fit, warmup and sampling alike, and a first
+# NULL fixes it at none
+per_phase <- function(yhat.train, yhat.test, stan_pars, iteration) if (iteration <= 3L) 1 else c(1, 2)
+expect_error(fit_long(per_phase), "callback returned 2 values at chain 1, iteration 4, where its first result had 1",
+             fixed = TRUE)
+null_first <- function(yhat.train, yhat.test, stan_pars, iteration) if (iteration > 1L) 1
+expect_error(fit_long(null_first), "callback returned 1 value at chain 1, iteration 2, where its first result had 0",
+             fixed = TRUE)
+expect_error(fit_long(function(yhat.train, yhat.test, stan_pars) factor("a")),
+             "callback returned a factor at chain 1, iteration 1; it must return a numeric vector or NULL",
+             fixed = TRUE)
+
+# a chain's failure is raised before the callback sees any draw of the failed run
+called <- FALSE
+failure <- tryCatch(
+  {
+    options(stan4bart.fail_chain = 2L)
+    fit_long(function(yhat.train, yhat.test, stan_pars) called <<- TRUE)
+  }, error = identity, finally = options(stan4bart.fail_chain = NULL))
+expect_false(called)
+expect_true(startsWith(conditionMessage(failure), "chain 2: "))
+
+# a callback with three formals, one of them 'chain' or 'iteration', is refused
+# without an internal call
+failure <- tryCatch(fit_long(function(a, b, chain) 1), error = identity)
+expect_identical(conditionMessage(failure), paste0("callback must take three arguments, the draw's ",
+                 "training fits, test fits and parametric values, and may also take 'chain' and 'iteration'"))
+expect_null(conditionCall(failure))
+
 # what a callback keeps is not overwritten by a later draw
 first <- new.env()
 keeper <- function(yhat.train, yhat.test, stan_pars) {

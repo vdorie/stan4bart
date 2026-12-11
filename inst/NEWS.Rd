@@ -164,7 +164,9 @@
             where 0.0-13 stopped with "REAL() can only be applied to a
             'numeric'". A \code{yhat.train}, \code{yhat.test} or
             \code{stan_pars} that a callback keeps keeps its values; 0.0-13
-            overwrote them at the next draw.
+            overwrote them at the next draw. A \code{callback} of the wrong
+            number of arguments is refused without the call into
+            \code{stan4bart_fit}, which 0.0-13 named.
       \item \code{extract(type = "callback")} returns the results of the
             fit's \code{callback}. 0.0-13 said the fit had no callback
             function, or with kept trees stopped with "object of type

@@ -447,7 +447,9 @@
   of that space unwritten. An integer or logical result is kept as numbers,
   where 0.0-13 stopped with "REAL() can only be applied to a 'numeric'". A
   `yhat.train`, `yhat.test` or `stan_pars` that a callback keeps keeps its
-  values; 0.0-13 overwrote them at the next draw.
+  values; 0.0-13 overwrote them at the next draw. A `callback` of the wrong
+  number of arguments is refused without the call into `stan4bart_fit`, which
+  0.0-13 named.
 
 * `extract(type = "callback")` returns the results of the fit's `callback`.
   0.0-13 said the fit had no callback function, or with kept trees stopped

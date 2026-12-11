@@ -375,7 +375,8 @@ namespace {
   }
 
   /// One allocateBartResultsExpr list per chain, for numSamples draws, with
-  /// each chain's draw callback aimed at its own; unprotected on return.
+  /// each chain's draw callback aimed at its own; unprotected on return. Sets
+  /// \c sampler.storageLength to numSamples, the ring the draws are written to.
   SEXP allocateChainResults(Sampler& sampler, std::size_t numSamples)
   {
     sampler.storageLength = numSamples;
@@ -1004,35 +1005,36 @@ void evaluateCallback(Sampler& sampler, const CallbackCall& call, std::size_t ch
     SETCAR(call.chainCell, Rf_ScalarInteger(static_cast<int>(chainIndex + 1)));
   if (call.iterationCell != R_NilValue) SETCAR(call.iterationCell, Rf_ScalarInteger(iteration));
 
-  SEXP iterResult = PROTECT(Rf_eval(call.call, sampler.callbackEnv));
+  PROTECT_INDEX resultIndex;
+  SEXP iterResult = Rf_eval(call.call, sampler.callbackEnv);
+  PROTECT_WITH_INDEX(iterResult, &resultIndex);
+  if (Rf_isFactor(iterResult))
+    Rf_errorcall(R_NilValue, "callback returned a factor at chain " SIZE_T_SPECIFIER
+                 ", iteration %d; it must return a numeric vector or NULL",
+                 chainIndex + 1, iteration);
   switch (TYPEOF(iterResult)) {
     case NILSXP:
     case REALSXP:
     break;
     case INTSXP:
     case LGLSXP:
-    if (!Rf_isFactor(iterResult)) {
-      iterResult = Rf_coerceVector(iterResult, REALSXP);
-      UNPROTECT(1);
-      PROTECT(iterResult);
-      break;
-    }
-    [[fallthrough]];
+    REPROTECT(iterResult = Rf_coerceVector(iterResult, REALSXP), resultIndex);
+    break;
     default:
     Rf_errorcall(R_NilValue, "callback returned a %s at chain " SIZE_T_SPECIFIER
                  ", iteration %d; it must return a numeric vector or NULL",
-                 Rf_isFactor(iterResult) ? "factor" : Rf_type2char(TYPEOF(iterResult)),
-                 chainIndex + 1, iteration);
+                 Rf_type2char(TYPEOF(iterResult)), chainIndex + 1, iteration);
   }
 
   // the results are sized by the first, so every later one must match it
   const std::size_t length = static_cast<std::size_t>(Rf_xlength(iterResult));
   if (sampler.callbackLength == SIZE_MAX) sampler.callbackLength = length;
   if (length != sampler.callbackLength)
-    Rf_errorcall(R_NilValue, "callback returned " SIZE_T_SPECIFIER " values at chain "
+    Rf_errorcall(R_NilValue, "callback returned " SIZE_T_SPECIFIER " %s at chain "
                  SIZE_T_SPECIFIER ", iteration %d, where its first result had "
                  SIZE_T_SPECIFIER "; every result must have the same length",
-                 length, chainIndex + 1, iteration, sampler.callbackLength);
+                 length, length == 1 ? "value" : "values", chainIndex + 1, iteration,
+                 sampler.callbackLength);
 
   if (length > 0) {
     SEXP results = VECTOR_ELT(callbackResults, chainIndex);

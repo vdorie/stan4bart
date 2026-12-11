@@ -652,7 +652,8 @@ stan4bart(formula,
     million numbers (8 MB), and never less than one draw; the draws are the
     same whatever the number.
 
-    The callback returns a numeric vector, or \code{NULL}, of the same length
+    The callback returns a numeric vector (integer or logical results are
+    converted) or \code{NULL}, of the same length
     at every draw; a result of another length stops the fit. Its results are
     kept in \code{fit$callback}, an array of the result's own dimensions,
     then the sampling iterations, then the chains, named after the first
