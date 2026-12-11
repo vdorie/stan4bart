@@ -17,7 +17,8 @@
 #     confounded with the forest's overall level, so it is the two-block
 #     alternation that has to cross it, not the parametric transition. Freezing
 #     the forest takes it from acf1 ~ 0.98 to ~ 0.09 while leaving the scale at
-#     ~ 0.95, which is what separates the two,
+#     ~ 0.95, which is what separates the two. The shared level move
+#     (option stan4bart.level_move) draws that level directly,
 #   - the group-contrast ESS, the forest RMSE, and wall time, so a skip that
 #     buys scale mixing at another quantity's expense is visible.
 #
@@ -31,10 +32,14 @@
 # Usage:
 #   Rscript benchmarks/R/bench-re-scale.R record [outfile.csv] [ds1,ds2,...]
 #   Rscript benchmarks/R/bench-re-scale.R ridge  [outfile.csv] [ds1,ds2,...]
+#   Rscript benchmarks/R/bench-re-scale.R level  [outfile.csv] [ds1,ds2,...]
 #   Rscript benchmarks/R/bench-re-scale.R quick  [outfile.csv]
 #
-# `ridge` is the scale ridge move's own acceptance bar: the default skip, the
-# move off and on, so the two columns are read against each other.
+# `record` writes baselines/re-scale-<commit>.csv by default. `ridge` is the
+# scale ridge move's own acceptance bar: the default skip, the move off and on,
+# so the two columns are read against each other. `level` does the same for the
+# shared level move, with the ridge move on; it reports the level columns, which
+# that move is for.
 
 suppressMessages({
   library(stan4bart)
@@ -92,9 +97,9 @@ ess  <- function(x) tryCatch(posterior::ess_basic(as.numeric(x)),
 ## The bart() term has to be written out literally - a formula built by
 ## reformulate() is not recognized as the bart component.
 fit_one <- function(d, skip_stan, seed, iter, warmup, n.trees,
-                    ridge_move = TRUE) {
-  # the ridge move is switched by an unexported option
-  op <- options(stan4bart.ridge_move = ridge_move)
+                    ridge_move = TRUE, level_move = TRUE) {
+  # the ridge and level moves are switched by unexported options
+  op <- options(stan4bart.ridge_move = ridge_move, stan4bart.level_move = level_move)
   on.exit(options(op), add = TRUE)
   set.seed(seed)
   tm <- system.time(fit <- stan4bart(
@@ -125,20 +130,20 @@ fit_one <- function(d, skip_stan, seed, iter, warmup, n.trees,
 
 record_re_scale <- function(outfile, design_names, skips, seeds,
                             iter = 2000L, warmup = 1000L, n.trees = 200L,
-                            ridge_moves = TRUE) {
+                            ridge_moves = TRUE, level_moves = TRUE) {
   rows <- list()
   for (nm in design_names) {
     spec <- DESIGNS[[nm]]
     if (is.null(spec)) stop("unknown design: ", nm)
     d <- do.call(simulate_design, spec)
-    for (rm in ridge_moves) for (k in skips) for (s in seeds) {
-      r <- fit_one(d, k, s, iter, warmup, n.trees, ridge_move = rm)
+    for (lm in level_moves) for (rm in ridge_moves) for (k in skips) for (s in seeds) {
+      r <- fit_one(d, k, s, iter, warmup, n.trees, ridge_move = rm, level_move = lm)
       rows[[length(rows) + 1L]] <- cbind(
         data.frame(commit = COMMIT, design = nm, K = spec$K, true_tau = spec$tau,
-                   skip_stan = k, ridge_move = rm, seed = s, iter = iter,
+                   skip_stan = k, ridge_move = rm, level_move = lm, seed = s, iter = iter,
                    warmup = warmup, n.trees = n.trees, stringsAsFactors = FALSE), r)
-      cat(sprintf("%-13s skip %2d move %-5s seed %8d: acf1 %.3f ess %6.1f mean %.3f | level acf1 %.3f ess %5.1f (%.1f s)\n",
-                  nm, k, rm, s, r$tau_acf1, r$tau_ess, r$tau_mean,
+      cat(sprintf("%-13s skip %2d move %-5s level %-5s seed %8d: acf1 %.3f ess %6.1f mean %.3f | level acf1 %.3f ess %5.1f (%.1f s)\n",
+                  nm, k, rm, lm, s, r$tau_acf1, r$tau_ess, r$tau_mean,
                   r$level_acf1, r$level_ess, r$seconds))
       utils::write.csv(do.call(rbind, rows), outfile, row.names = FALSE)
     }
@@ -153,12 +158,14 @@ record_re_scale <- function(outfile, design_names, skips, seeds,
 ## not the median, because a single chain is what a user runs.
 report <- function(res) {
   if (is.null(res$ridge_move)) res$ridge_move <- NA
-  for (nm in unique(res$design)) for (rm in unique(res$ridge_move)) for (k in sort(unique(res$skip_stan))) {
-    z <- res[res$design == nm & res$skip_stan == k & res$ridge_move %in% rm, ]
+  if (is.null(res$level_move)) res$level_move <- NA
+  for (nm in unique(res$design)) for (lm in unique(res$level_move)) for (rm in unique(res$ridge_move))
+    for (k in sort(unique(res$skip_stan))) {
+    z <- res[res$design == nm & res$skip_stan == k & res$ridge_move %in% rm & res$level_move %in% lm, ]
     if (nrow(z) == 0L) next
     pass <- max(z$tau_acf1) < BAR_ACF1 && min(z$tau_ess) >= BAR_ESS
-    cat(sprintf("%-13s skip %2d move %-5s  acf1 med %.3f worst %.3f | ess med %6.1f worst %6.1f | tau_mean %.3f | level acf1 %.3f ess %5.1f | contrast ess %6.1f | %5.2f s | %s\n",
-                nm, k, rm, median(z$tau_acf1), max(z$tau_acf1),
+    cat(sprintf("%-13s skip %2d move %-5s level %-5s  acf1 med %.3f worst %.3f | ess med %6.1f worst %6.1f | tau_mean %.3f | level acf1 %.3f ess %5.1f | contrast ess %6.1f | %5.2f s | %s\n",
+                nm, k, rm, lm, median(z$tau_acf1), max(z$tau_acf1),
                 median(z$tau_ess), min(z$tau_ess), mean(z$tau_mean),
                 median(z$level_acf1), median(z$level_ess),
                 median(z$contrast_ess), mean(z$seconds),
@@ -167,8 +174,8 @@ report <- function(res) {
   cat(sprintf("\nbar: worst-seed acf1 < %.1f and worst-seed ESS >= %d per 1000 kept draws\n",
               BAR_ACF1, BAR_ESS))
   cat("the bar is stated on the scale only; the level columns are reported\n",
-      "because no skip reaches them and a reader should not mistake a passing\n",
-      "scale for a well-mixed random-effect block.\n", sep = "")
+      "because no skip reaches them (only the level move does) and a reader\n",
+      "should not mistake a passing scale for a well-mixed random-effect block.\n", sep = "")
 }
 
 .args <- commandArgs(trailingOnly = TRUE)
@@ -176,7 +183,7 @@ if (length(.args) >= 1L) {
   mode <- .args[[1L]]
   if (mode == "record") {
     outfile <- if (length(.args) >= 2L) .args[[2L]] else
-      file.path(SELF_DIR, "..", "baselines", "re-scale-BASELINE.csv")
+      file.path(SELF_DIR, "..", "baselines", sprintf("re-scale-%s.csv", COMMIT))
     design_names <- if (length(.args) >= 3L) strsplit(.args[[3L]], ",")[[1L]] else names(DESIGNS)
     record_re_scale(outfile, design_names, SKIP_GRID, SEEDS)
   } else if (mode == "ridge") {
@@ -186,10 +193,17 @@ if (length(.args) >= 1L) {
       tempfile("re-scale-ridge-", fileext = ".csv")
     design_names <- if (length(.args) >= 3L) strsplit(.args[[3L]], ",")[[1L]] else names(DESIGNS)
     record_re_scale(outfile, design_names, 1L, SEEDS, ridge_moves = c(FALSE, TRUE))
+  } else if (mode == "level") {
+    # The level move against the default skip with the ridge move on: the
+    # level move off and on, every design, the five seeds.
+    outfile <- if (length(.args) >= 2L) .args[[2L]] else
+      tempfile("re-scale-level-", fileext = ".csv")
+    design_names <- if (length(.args) >= 3L) strsplit(.args[[3L]], ",")[[1L]] else names(DESIGNS)
+    record_re_scale(outfile, design_names, 1L, SEEDS, level_moves = c(FALSE, TRUE))
   } else if (mode == "quick") {
     outfile <- if (length(.args) >= 2L) .args[[2L]] else
       tempfile("re-scale-quick-", fileext = ".csv")
     record_re_scale(outfile, "gaussian_k20", c(1L, 8L), SEEDS[1:2],
                     iter = 800L, warmup = 400L, n.trees = 50L)
-  } else stop("unknown mode: ", mode, " (expected 'record', 'ridge' or 'quick')")
+  } else stop("unknown mode: ", mode, " (expected 'record', 'ridge', 'level' or 'quick')")
 }
