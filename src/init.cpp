@@ -116,12 +116,6 @@ namespace {
     ParametricChain() : results(), failed(false) {}
   };
 
-  /// The most iterations a run takes when the user's R callback is given. R
-  /// runs only on the main thread, so the callback reads a run's draws from
-  /// each chain's buffers after it returns; at keep_fits = FALSE those hold
-  /// this many draws.
-  const std::size_t callbackRunLength = 100;
-
   /// A fit: one dbarts sampler holding every chain, and each chain's
   /// parametric part. dbarts runs the chains on its own threads and calls the
   /// sweep hook and the draw callback below on the thread that owns each
@@ -193,6 +187,24 @@ namespace {
   };
   
   void initializeSamplerFromExpression(Sampler& sampler, SEXP commonControlExpr);
+
+  /// The most iterations a run takes when the user's R callback is given. R
+  /// runs only on the main thread, so the callback reads a run's draws from
+  /// each chain's buffers after it returns. At keep_fits = TRUE those hold the
+  /// phase and a run takes up to 100 iterations. At keep_fits = FALSE they
+  /// hold the run, sized to keep every chain's training and test fits near a
+  /// million doubles and never below one draw: a run's length cannot move a
+  /// draw, and where it shrinks the rows are many, so each iteration's work
+  /// dwarfs the extra joins.
+  std::size_t callbackRunLength(const Sampler& sampler)
+  {
+    const std::size_t maxLength = 100;
+    if (sampler.keepFits) return maxLength;
+    const std::size_t bufferLength = 1000000;
+    const std::size_t drawLength =
+      (sampler.numObservations + sampler.numTestObservations) * sampler.chains.size();
+    return std::min(maxLength, std::max(static_cast<std::size_t>(1), bufferLength / drawLength));
+  }
 
   /// Chain c's parametric seed: the drawn seed with its bits flipped by a mix
   /// of c. The mix of 0 is 0, so chain 0 takes the seed itself and a
@@ -681,8 +693,9 @@ extern "C" {
     // else the latest draw alone. The draws land in R vectors PROTECTed here,
     // so a dbarts entry that raises mid-phase - an interrupt, or a warning a
     // handler turns into an error - leaves nothing for this frame to free.
+    const std::size_t runLength = hasCallback ? callbackRunLength(sampler) : 0;
     std::size_t numStorageSamples = sampler.keepFits ? static_cast<std::size_t>(numIter) :
-      hasCallback ? std::min(static_cast<std::size_t>(numIter), callbackRunLength) : 1;
+      hasCallback ? std::min(static_cast<std::size_t>(numIter), runLength) : 1;
     SEXP bartResultsExpr = PROTECT(allocateChainResults(sampler, numStorageSamples));
     ++protectCount;
     for (std::size_t c = 0; c < numChains; ++c) {
@@ -716,7 +729,7 @@ extern "C" {
       if (printsProgress)
         end = std::min(end, ((iter + 1) / sampler.refresh + 1) * sampler.refresh - 1);
       if (hasCallback)
-        end = std::min(end, iter + static_cast<int>(callbackRunLength));
+        end = std::min(end, iter + static_cast<int>(runLength));
 
       sampler.chunkBase = static_cast<std::size_t>(iter);
       dbarts_sampler_run(sampler.bartSampler, 0, static_cast<std::size_t>(end - iter), NULL);

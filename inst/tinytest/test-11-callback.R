@@ -252,6 +252,33 @@ expect_identical(long_warmup$warmup$callback[, , 2L],
                  fit_long(indexed, warmup = 104L, save_warmup = TRUE)$warmup$callback[, , 2L])
 invisible(calls())
 
+# At keep_fits = FALSE a run holds every chain's training and test fits near a
+# million numbers: 6000 rows at two chains run 83 iterations at a time, where
+# keep_fits = TRUE runs 100, and the results are the same.
+local({
+  set.seed(2L)
+  big <- data.frame(x1 = runif(6000L), x2 = runif(6000L), z = rnorm(6000L))
+  big$y <- sin(pi * big$x1) + big$x2 + 0.5 * big$z + rnorm(6000L, sd = 0.5)
+  order_seen <- NULL
+  recorder <- function(yhat.train, yhat.test, stan_pars, chain) {
+    order_seen <<- c(order_seen, chain)
+    c(mean(yhat.train), yhat.test[1L], stan_pars[["aux.1"]])
+  }
+  fit_big <- function(keep_fits) {
+    order_seen <<- NULL
+    fit <- stan4bart(y ~ bart(x1 + x2) + z, big[1:5000, ], test = big[5001:6000, ], verbose = -1L,
+                     chains = 2L, cores = 2L, warmup = 2L, iter = 90L, bart_range = "response",
+                     bart_args = list(n.trees = 5L), seed = 3L, keep_fits = keep_fits,
+                     callback = recorder)
+    list(callback = fit$callback, runs = rle(order_seen)$lengths)
+  }
+  kept <- fit_big(TRUE)
+  not_kept <- fit_big(FALSE)
+  expect_identical(kept$runs, c(2L, 2L, 88L, 88L))
+  expect_identical(not_kept$runs, c(2L, 2L, 83L, 83L, 5L, 5L))
+  expect_identical(not_kept$callback, kept$callback)
+})
+
 # chain and iteration go by name, wherever the callback puts them
 reordered <- function(iteration, yhat.train, yhat.test, stan_pars) iteration
 expect_identical(c(fit_long(reordered, chains = 1L, cores = 1L)$callback), as.double(4:108))

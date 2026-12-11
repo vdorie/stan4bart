@@ -647,8 +647,10 @@ stan4bart(formula,
     interleaved, so a callback that keeps state for each chain takes
     \code{chain}. The chains run on their threads for up to 100 iterations at
     a time, and the callback then reads those draws from storage. With
-    \code{keep_fits = FALSE} that storage holds up to 100 draws of the
-    training and test fits for each chain.
+    \code{keep_fits = FALSE} fewer iterations run at a time when the fits are
+    large, so that storage keeps all chains' training and test fits near a
+    million numbers (8 MB), and never less than one draw; the draws are the
+    same whatever the number.
 
     The callback returns a numeric vector, or \code{NULL}, of the same length
     at every draw; a result of another length stops the fit. Its results are
