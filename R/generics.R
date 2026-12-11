@@ -490,7 +490,7 @@ extract.stan4bartFit <-
 
   if (type == "callback") {
     if ((include_warmup && is.null(object$warmup$callback)) ||
-        (!only_warmup && is.null(object$sample$callback)))
+        (!only_warmup && is.null(object$callback)))
       stop("cannot extract callback samples for model fit without callback function")
     if (any(sapply(matchedCall[c("sample", "sample_new_levels")], function(x) !is.null(x)))) {
       warning("'sample' and 'sample_new_levels' arguments ignored when extracting callback samples")
@@ -1092,7 +1092,7 @@ fitted_random <- function(object, reTrms, include_warmup, sample_new_levels)
   Zb <- Matrix::crossprod(reTrms$Zt, b_mat) # getting a memory error on this
   
   array(Zb, c(n_obs, n_samples, n_chains),
-        dimnames = list(observation = NULL, iterations = NULL, chain = dimnames(re_new[[1L]])$chain))
+        dimnames = list(observation = NULL, iterations = NULL, chain = dimnames(re_new[[1L]])$chains))
 }
 
 # response residuals, as lm's and dbarts's own: the observed response less the

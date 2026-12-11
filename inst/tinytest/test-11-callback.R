@@ -173,3 +173,15 @@ expect_null(dimnames(fit$callback)[[3]])
 expect_equal(dimnames(fit$callback)[[4]], paste0("chain:", seq_len(2L)))
 
 expect_equal(names(dimnames(fit$callback)), c("indiv", "value", "iterations", "chain"))
+
+# extract() reads the callback's results whatever else the fit keeps
+simple <- function(yhat.train, yhat.test, stan_pars) mean(yhat.train)
+for (keep_fits in c(TRUE, FALSE)) for (keepTrees in c(TRUE, FALSE)) {
+  fit <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2),
+                   data = df.train, cores = 1, verbose = -1L, chains = 2, warmup = 7, iter = 13,
+                   bart_args = list(n.trees = 11, keepTrees = keepTrees), seed = 0,
+                   keep_fits = keep_fits, callback = simple)
+  info <- paste("keep_fits", keep_fits, "keepTrees", keepTrees)
+  expect_identical(extract(fit, "callback", combine_chains = FALSE), fit$callback, info = info)
+  expect_identical(c(extract(fit, "callback")), c(fit$callback), info = info)
+}

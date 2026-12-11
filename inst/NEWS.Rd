@@ -153,6 +153,10 @@
             The other types read the draws such a fit does not store, and each
             call says so. 0.0-13 stopped with "argument must be coercible to
             non-negative integer" or "non-character object(s)".
+      \item \code{extract(type = "callback")} returns the results of the
+            fit's \code{callback}. 0.0-13 said the fit had no callback
+            function, or with kept trees stopped with "object of type
+            'externalptr' is not subsettable".
       \item Random effects of test rows and of \code{predict()}'s new rows are
             matched to their grouping levels by name. When the grouping factor
             listed a level that no fitted row holds, such as one held only by
