@@ -43,45 +43,12 @@ split_rhat <- function(x)
   if (is.nan(result)) NA_real_ else result
 }
 
-# The in-sample RMSE of the expected value against the response, per draw over
-# the chains, the sums of squares taken in blocks of rows as fitted() streams
-# them so that memory stays bounded.
-fit_rmse_draws <- function(object, block_cells)
-{
-  M <- prod(bart_sample_chain_dims(object))
-  y <- object$y
-  sums <- numeric(M)
-  n_rows <- length(y)
-  streamed <- visit_ev_blocks(object, "ev", "train", TRUE, function(ev_b, idx, M) {
-    resid <- matrix(ev_b, length(idx), M) - y[idx]
-    sums <<- sums + colSums(resid^2)
-  }, block_cells)
-  if (!streamed) {
-    # the rows extract() reports, those a component dropped missing
-    ev <- extract(object, "ev", combine_chains = FALSE)
-    resid <- ev - pad_kept_rows(object, y, NA_real_)
-    dim(resid) <- c(dim(ev)[1L], M)
-    sums <- colSums(resid^2, na.rm = TRUE)
-    n_rows <- sum(!is.na(resid[, 1L]))
-  }
-  sqrt(sums / n_rows)
-}
-
 # split_rhat of 'draws', evaluated here: NA with the error's message as its
 # "reason" attribute where computing the draws or the R-hat fails, as for want
-# of memory, so a check never loses a fit.
+# of memory, so a check never loses a fit (mvbart's).
 guarded_rhat <- function(draws)
   tryCatch(split_rhat(draws),
            error = function(e) structure(NA_real_, reason = conditionMessage(e)))
-
-# R-hat of the per-draw RMSE, guarded.
-fit_rhat <- function(object, block_cells)
-{
-  guarded_rhat({
-    n_draws <- bart_sample_chain_dims(object)
-    matrix(fit_rmse_draws(object, block_cells), n_draws[1L], n_draws[2L])
-  })
-}
 
 # Sets result[name] to a guarded R-hat, keeping the reason of a failure in the
 # "reasons" attribute of the vector.
@@ -95,16 +62,16 @@ set_rhat <- function(result, name, rhat)
 
 # Named vector of the R-hats of a fit's checked quantities: "sigma" unless
 # the response is binary, "<factor> sd" (with the term appended for a factor
-# with several) per grouping factor, and "fit".
-fit_mixing <- function(object, block_cells = 2e6)
+# with several) per grouping factor, and "fit", the per-draw in-sample RMSE
+# the sampling loop took. keep_fits = FALSE keeps no parametric draws, so
+# only "fit" is checked.
+fit_mixing <- function(object)
 {
   result <- numeric()
-  # keep_fits = FALSE keeps no draws to read
-  if (is.null(object$stan)) return(result)
-  if (!identical(object$family$family, "binomial"))
+  if (!is.null(object$stan) && !identical(object$family$family, "binomial"))
     result["sigma"] <- split_rhat(extract(object, "sigma", combine_chains = FALSE))
 
-  if (any(startsWith(dimnames(object$stan)[[1L]], "theta_L."))) {
+  if (!is.null(object$stan) && any(startsWith(dimnames(object$stan)[[1L]], "theta_L."))) {
     Sigmas <- extract(object, "Sigma", combine_chains = FALSE)
     for (j in seq_along(Sigmas)) {
       Sigma <- Sigmas[[j]]
@@ -116,9 +83,8 @@ fit_mixing <- function(object, block_cells = 2e6)
     }
   }
 
-  # the response and the expected value
-  if (!is.null(object$bart_train) || bart_needs_recompute(object, "train"))
-    result <- set_rhat(result, "fit", fit_rhat(object, block_cells))
+  if (!is.null(object$fit_rmse))
+    result["fit"] <- split_rhat(object$fit_rmse)
   result
 }
 

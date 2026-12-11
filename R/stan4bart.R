@@ -536,6 +536,22 @@ package_samples <- function(chain_results, bart_var_names, store = "fits") {
     }
   }
 
+  # each draw's in-sample root mean squared error, taken in the sampling loop
+  # whether or not the draws are kept
+  if (!is.null(chain_results[[1L]]$sample$fit_rmse)) {
+    n_samples_rmse <- length(chain_results[[1L]]$sample$fit_rmse)
+    result$fit_rmse <- matrix(sapply(seq_len(n_chains), function(i_chains)
+                                chain_results[[i_chains]]$sample$fit_rmse),
+                              n_samples_rmse, n_chains,
+                              dimnames = list(iterations = NULL, chain = chain_names))
+    if (!is.na(n_warmup) && n_warmup > 0L) {
+      warmup$fit_rmse <- matrix(sapply(seq_len(n_chains), function(i_chains)
+                                  chain_results[[i_chains]]$warmup$fit_rmse),
+                                n_warmup, n_chains,
+                                dimnames = list(iterations = NULL, chain = chain_names))
+    }
+  }
+
   # treat stan as a big array with no processing, until someone asks
   if (!is.null(chain_results[[1L]]$sample$stan)) {
     stan_par_names <- dimnames(chain_results[[1L]]$sample$stan)[[1L]]

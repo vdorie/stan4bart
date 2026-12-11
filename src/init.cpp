@@ -12,6 +12,7 @@ using std::snprintf;
 #endif
 
 #include <algorithm> // min
+#include <cmath> // sqrt
 #include <cstdint>
 #include <cstring> // memcpy
 #include <exception>
@@ -21,6 +22,8 @@ using std::snprintf;
 #include <string>
 #include <vector>
 
+#define R_NO_REMAP_RMATH
+#include <Rmath.h> // Rf_pnorm5
 #include <rc/util.h>
 #include <rc/bounds.h>
 
@@ -108,6 +111,11 @@ namespace {
     /// Where the draw callback records the run in progress: valid only
     /// during the run whose list it was aimed at.
     stan4bart::BartResultBuffers results;
+    /// The root mean squared difference between each draw's expected value and
+    /// the response over the rows, by the phase's iteration, for the run in
+    /// progress: written by the draw callback, which no ring or run length
+    /// reaches, so a fit that keeps no draws has them too.
+    std::vector<double> fitRmse;
     /// Whether a failure stopped this chain in the run in progress.
     bool failed;
     /// That failure's message, empty when it could not be recorded.
@@ -129,6 +137,9 @@ namespace {
     bool responseIsBinary;
     const double* userOffset;
     UserOffsetType offsetType;
+    /// The response the fit's in-sample error is taken against: the observed
+    /// 0 or 1 of a binary fit, which its latents stand in for.
+    std::vector<double> response;
     
     stan4bart::StanControl stanControl;
     
@@ -343,6 +354,26 @@ namespace {
     return 0;
   }
 
+  /// The root mean squared difference between a draw's expected value and the
+  /// response, over the rows. train is the draw's fit with the offset it was
+  /// drawn under, which is the expected value on the linear predictor's scale
+  /// but for a user offset that replaces the BART part: the parametric mean
+  /// and that offset then. A binary fit's expected value is the probability.
+  double inSampleRmse(const Sampler& sampler, const ParametricChain& chain, const double* train) noexcept
+  {
+    const std::size_t n = sampler.numObservations;
+    const double* response = sampler.response.data();
+    const bool replacesBart = sampler.userOffset != NULL && sampler.offsetType == OFFSET_BART;
+    double sum = 0.0;
+    for (std::size_t j = 0; j < n; ++j) {
+      double expected = replacesBart ? chain.bartOffset[j] + sampler.userOffset[j] : train[j];
+      if (sampler.responseIsBinary) expected = Rf_pnorm5(expected, 0.0, 1.0, 1, 0);
+      const double difference = expected - response[j];
+      sum += difference * difference;
+    }
+    return std::sqrt(sum / static_cast<double>(n));
+  }
+
   /// The draw callback, at the draw that ends each iteration: records it, the
   /// fit less the offset it was drawn under, and hands it to the chain's
   /// parametric part. Nothing here calls R.
@@ -364,6 +395,8 @@ namespace {
       if (results.k != NULL) results.k[slot] = draw->k;
       std::memcpy(results.varcount + slot * sampler.numPredictors, draw->varcount,
                   sampler.numPredictors * sizeof(std::uint32_t));
+
+      chain.fitRmse[sampler.chunkBase + draw->drawIndex] = inSampleRmse(sampler, chain, draw->train);
 
       handOff(sampler, chain, fit, draw->latents);
     } catch (const std::exception& e) {
@@ -493,6 +526,9 @@ extern "C" {
     sampler.numTestObservations =
       dbarts_sampler_numTestObservations(bartSampler);
     sampler.numPredictors = dbarts_sampler_numPredictors(bartSampler);
+    if (sampler.response.size() != n)
+      Rf_error("internal error: the response has " SIZE_T_SPECIFIER " values for " SIZE_T_SPECIFIER " rows",
+               sampler.response.size(), n);
 
     // Both families draw the parametric conditional with WALNUTS over the
     // hand-derived target: binary is the same model with actual_aux == 1 and
@@ -560,6 +596,7 @@ extern "C" {
     if (sampler.responseIsBinary) channels |= DBARTS_DRAW_LATENTS;
     dbarts_sampler_setDrawCallback(bartSampler, recordDraw, &sampler, channels);
     PROTECT(allocateChainResults(sampler, 1));
+    for (ParametricChain& chain : sampler.chains) chain.fitRmse.assign(1, 0.0);
     dbarts_sampler_run(bartSampler, 0, 1, NULL);
     raiseChainFailure(sampler);
 
@@ -702,6 +739,7 @@ extern "C" {
     for (std::size_t c = 0; c < numChains; ++c) {
       ParametricChain& chain(sampler.chains[c]);
       chain.sampler->sample_writer.resize(chain.sampler->num_pars, numStorageSamples);
+      chain.fitRmse.assign(static_cast<std::size_t>(numIter), 0.0);
       chain.failed = false;
       chain.error.clear();
     }
@@ -743,28 +781,32 @@ extern "C" {
       iter = end;
     }
     
-    // per chain, list(stan, bart, callback) with the callback's only where
-    // there is one, or list(callback) when the fits are not kept
     SEXP resultExpr = PROTECT(rc_newList(numChains));
     ++protectCount;
-    static const char* const chainResultNames[] = { "stan", "bart", "callback" };
-    std::size_t first = sampler.keepFits ? 0 : 2;
-    std::size_t last = sampler.keepFits && !hasCallback ? 2 : 3;
+    // per chain, list(stan, bart, callback, fit_rmse) with the callback's
+    // only where there is one, and the first two only where the fits are kept
     for (std::size_t c = 0; c < numChains; ++c) {
-      SEXP chainExpr = rc_newList(last - first);
-      SET_VECTOR_ELT(resultExpr, c, chainExpr);
-      SEXP namesExpr = PROTECT(rc_newCharacter(last - first));
-      for (std::size_t i = first; i < last; ++i)
-        SET_STRING_ELT(namesExpr, i - first, Rf_mkChar(chainResultNames[i]));
-      rc_setNames(chainExpr, namesExpr);
-      UNPROTECT(1);
+      const std::size_t length = (sampler.keepFits ? 2 : 0) + (hasCallback ? 1 : 0) + 1;
+      SEXP chainExpr = PROTECT(rc_newList(length));
+      SEXP namesExpr = PROTECT(rc_newCharacter(length));
+      std::size_t i = 0;
       if (sampler.keepFits) {
-        SET_VECTOR_ELT(chainExpr, 0, createStanResultsExpr(sampler.chains[c].sampler->sample_writer));
-        SET_VECTOR_ELT(chainExpr, 1, VECTOR_ELT(bartResultsExpr, c));
+        SET_VECTOR_ELT(chainExpr, i, createStanResultsExpr(sampler.chains[c].sampler->sample_writer));
+        SET_STRING_ELT(namesExpr, i++, Rf_mkChar("stan"));
+        SET_VECTOR_ELT(chainExpr, i, VECTOR_ELT(bartResultsExpr, c));
+        SET_STRING_ELT(namesExpr, i++, Rf_mkChar("bart"));
       }
-      if (last == 3)
-        SET_VECTOR_ELT(chainExpr, 2 - first,
-                       hasCallback ? VECTOR_ELT(callbackResults, c) : R_NilValue);
+      if (hasCallback) {
+        SET_VECTOR_ELT(chainExpr, i, VECTOR_ELT(callbackResults, c));
+        SET_STRING_ELT(namesExpr, i++, Rf_mkChar("callback"));
+      }
+      SEXP errorExpr = rc_newReal(static_cast<std::size_t>(numIter));
+      std::memcpy(REAL(errorExpr), sampler.chains[c].fitRmse.data(), static_cast<std::size_t>(numIter) * sizeof(double));
+      SET_VECTOR_ELT(chainExpr, i, errorExpr);
+      SET_STRING_ELT(namesExpr, i, Rf_mkChar("fit_rmse"));
+      rc_setNames(chainExpr, namesExpr);
+      SET_VECTOR_ELT(resultExpr, c, chainExpr);
+      UNPROTECT(2);
     }
     
     UNPROTECT(protectCount);
@@ -876,6 +918,10 @@ void initializeSamplerFromExpression(Sampler& sampler, SEXP commonControlExpr)
   SEXP offsetExpr = rc_getListElement(commonControlExpr, "offset");
   sampler.userOffset = offsetExpr == R_NilValue || rc_getLength(offsetExpr) == 0 || !Rf_isReal(offsetExpr) ? NULL : REAL(offsetExpr);
   
+  SEXP responseExpr = rc_getListElement(commonControlExpr, "response");
+  if (!Rf_isReal(responseExpr)) Rf_error("internal error: the response is not a real vector");
+  sampler.response.assign(REAL(responseExpr), REAL(responseExpr) + rc_getLength(responseExpr));
+
   sampler.offsetType = static_cast<UserOffsetType>(
     rc_getInt(rc_getListElement(commonControlExpr, "offset_type"), "offset_type",
      RC_VALUE | RC_DEFAULT, static_cast<int>(OFFSET_DEFAULT),

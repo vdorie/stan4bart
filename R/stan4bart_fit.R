@@ -815,7 +815,7 @@ stan4bart_fit <-
   # chunk and fail_chain are for tests: a run length, which cannot move a
   # draw, and a chain whose parametric step is made to fail
   control.common <- nlist(iter, warmup, verbose, refresh, is_binary = is_bernoulli,
-                          offset, offset_type,
+                          offset, offset_type, response = as.double(object$y),
                           bart_offset_init, sigma_init, range_bart,
                           keep_fits, save_warmup, callback, callbackEnv,
                           callback_chain, callback_iteration,
