@@ -119,7 +119,9 @@ stan4bart(formula,
   \code{offset} argument given as an expression, on the data with the
   treatment flipped, so that \code{treatment} reads as \code{test} given those
   data, whether or not an offset names the treatment in so many words; an
-  \code{offset} given as a vector is the fit's. \code{offset_test} adds to the
+  \code{offset} given as a vector is the fit's. An offset is re-evaluated as
+  written, so one that draws random numbers, \code{offset(o + rnorm(n))}, gets
+  new draws on the counterfactual rows. \code{offset_test} adds to the
   terms so read and replaces the argument's. \code{treatment} is a column of
   \code{data} given as a symbol or a string, not an expression. Only
   one of \code{test} and \code{treatment} can be supplied.}

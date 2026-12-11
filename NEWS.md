@@ -466,9 +466,11 @@
   flipped: every `offset()` term, and an `offset` given as an expression, is
   read there, so one that reaches the treatment indirectly, as
   `offset(o + 5 * get(nm))` does, has its counterfactual value too, and an
-  `offset` given as a vector is the fit's. `offset_test` replaces what the
-  argument gives, as on test rows, and adds to the terms. 0.0-13 left `offset()` terms out of the
-  counterfactual rows, and could not fit `offset(o + 5 * tr)` with
+  `offset` given as a vector is the fit's. An offset is re-evaluated as
+  written, so one that draws random numbers, `offset(o + rnorm(n))`, gets new
+  draws on the counterfactual rows. `offset_test` replaces what the argument
+  gives, as on test rows, and adds to the terms. 0.0-13 left `offset()` terms
+  out of the counterfactual rows, and could not fit `offset(o + 5 * tr)` with
   `treatment = tr`.
 
 * `test` data, and `predict()` on new data, now read the formula in the
