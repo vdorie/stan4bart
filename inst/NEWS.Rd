@@ -95,13 +95,16 @@
   }
   \subsection{NEW FEATURES}{
     \itemize{
-      \item \code{compiled_callback()} gives a callback written in C or C++,
-            compiled for instance with \code{Rcpp::sourceCpp()} in the session
-            that fits, as the \code{callback} of \code{stan4bart()}. It sees
+      \item \code{callback} takes a compiled C++ function, as an external
+            pointer built in the session that fits by
+            \code{RcppXPtrUtils::cppXPtr()} or by the header's
+            \code{stan4bart_makeCallbackPointer()}, with the number of values
+            it writes at each draw as the new \code{n.callback.values}. It sees
             what an R callback sees and is called at each draw on the thread
             that runs the chain, so the chains do not stop for it. The header
             \file{stan4bart/callback.h} declares its type and the draw it
-            reads. \pkg{Rcpp} is now suggested, for the help's example.
+            reads. \pkg{RcppXPtrUtils} and \pkg{Rcpp} are now suggested, for
+            the help's example.
       \item \code{mvbart} fits BART to correlated continuous outcomes with
             a shared predictor set, each outcome with its own forest (the
             suBART of Esser et al.), with \code{extract}, \code{fitted},

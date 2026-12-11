@@ -43,6 +43,7 @@ stan4bart(formula,
           save_warmup = FALSE,
           store = c("fits", "trees"),
           callback = NULL,
+          n.callback.values = NULL,
           stan_args = NULL,
           bart_args = NULL,
           bart_range = c("mixed", "lm", "response"),
@@ -245,9 +246,12 @@ stan4bart(formula,
   gigabyte of per-draw blocks notes this alternative once per session.}
   \item{callback}{A function called at each draw with three arguments, the
   draw's training fits, test fits and parametric values, and with the chain
-  and iteration when it takes arguments of those names, or a callback
-  written in C or C++ given by \code{\link{compiled_callback}}. See the
-  Callbacks section below.}
+  and iteration when it takes arguments of those names, or an external
+  pointer to a compiled callback written in C++. See the Callbacks section
+  below.}
+  \item{n.callback.values}{the number of values a compiled callback writes at
+  each draw: one positive whole number, required with a compiled callback
+  and given with no other.}
   \item{stan_args}{deprecated; its entries are now arguments of
   \code{stan4bart} of the same names (\code{prior}, \code{prior_aux},
   \code{prior_covariance}, \code{QR}, \code{adapt_delta}, \code{init_r}).
@@ -663,9 +667,63 @@ stan4bart(formula,
     result. With \code{save_warmup = TRUE} the warmup draws' results are kept
     in \code{fit$warmup$callback}.
 
-    A callback written in C or C++, given by \code{\link{compiled_callback}},
-    sees the same values and is called at each draw on the thread that runs the
-    chain, so the chains do not stop for it.
+    A compiled callback is a C++ function, given to \code{callback} as an
+    external pointer, with the number of values it writes at each draw as
+    \code{n.callback.values}. It is called at each draw on the thread that runs
+    the chain, so the chains do not stop for it. It has the type
+    \code{stan4bart_callback}, declared in the header
+    \file{stan4bart/callback.h}:
+    \preformatted{int f(const stan4bart_draw& draw, stan4bart_draw_result& result)}
+    \code{draw} holds what an R callback is passed: \code{yhatTrain} and
+    \code{yhatTest}, the BART component's training and test fits,
+    \code{yhatTest} \code{NULL} without test rows; \code{parameters} and
+    \code{parameterNames}, the parametric values and their names; \code{chain}
+    and \code{iteration}, both counted from 1, the iteration from the first
+    warmup draw; \code{isWarmup}; and the lengths \code{numObservations},
+    \code{numTestObservations} and \code{numParameters}. The callback writes
+    its \code{result.length} values to \code{result.values} and returns 0. A
+    negative value reports a failure, and positive values are reserved; any
+    value other than 0 stops the fit with an error naming the chain, the
+    iteration and the value. Both are valid only during the call. A field
+    appended to \code{stan4bart_draw} by a later \pkg{stan4bart} is tested with
+    \code{STAN4BART_DRAW_HAS(&draw, field)}, which takes a pointer.
+
+    There are two ways to build the pointer. In an R script,
+    \code{RcppXPtrUtils::cppXPtr(code, depends = "stan4bart", includes =
+    "#include <stan4bart/callback.h>")} compiles \code{code}, which must start
+    with the function's signature, with no comment or helper before it (put
+    helpers in \code{includes}), no \code{static}, \code{inline} or
+    \code{noexcept}, and references rather than pointers in the argument list;
+    otherwise \code{cppXPtr} stops with \code{"isFunction(code) is not TRUE"}.
+    In C++ compiled otherwise, such as with \code{Rcpp::sourceCpp} or in a
+    package, \code{stan4bart_makeCallbackPointer(f, context)} from the header
+    builds the pointer, where \code{context} is an external pointer, whose held
+    address the callback reads as \code{result.context}, or
+    \code{R_NilValue}; include R's headers, for instance through
+    \file{Rcpp.h}, before \file{stan4bart/callback.h}. A pointer is checked
+    when given: one that records another signature or was built against
+    another major version of the header is refused.
+
+    The callback runs on one of \pkg{stan4bart}'s threads whenever several
+    chains run at once, so it must not call R in any way: it allocates no R
+    object, prints nothing, raises no R error and draws no random numbers, and
+    uses no \pkg{Rcpp} type that holds an R object, such as
+    \code{NumericVector}. The same rule holds with one thread. Calls for
+    different chains can run at the same time; a callback that writes to
+    shared memory through its context synchronizes those writes itself, while
+    writes to \code{result.values} need no lock. No C++ exception should
+    leave the callback: catch it inside the body and return a negative value.
+    One that does leave stops the fit with its message, but an exception
+    cannot cross between separately built libraries on every platform.
+
+    A pointer holds the address of a function in the library that defines it,
+    so it is valid only while that library stays loaded: create it in the
+    session that fits the model, right before the fit, and after reinstalling
+    \pkg{stan4bart} restart R before creating it. A fit does not keep it, and
+    one restored from a saved session is refused. The results are kept as an R
+    callback's, in \code{fit$callback} and \code{fit$warmup$callback}, with
+    \code{n.callback.values} values for each draw; a value the callback does
+    not write is \code{NA}. The draws are those of a fit without a callback.
   }
   \subsection{Serialization}{
     At present, \code{stan4bart} models cannot be safely \code{\link{save}}d
@@ -861,4 +919,35 @@ y.hat <- fitted(fit)
 
 # posterior means of the random effects
 ranef.hat <- fitted(fit, type = "ranef")
+
+\dontrun{
+# A compiled callback: the mean of the test fits at each draw, compiled in
+# this session, right before the fit. Nothing in it may call R.
+mean_code <- "int testMean(const stan4bart_draw& draw, stan4bart_draw_result& result) {
+  double sum = 0.0;
+  for (size_t i = 0; i < draw.numTestObservations; ++i) sum += draw.yhatTest[i];
+  result.values[0] = sum / draw.numTestObservations;
+  return 0;
+}"
+test_mean <- RcppXPtrUtils::cppXPtr(mean_code, depends = "stan4bart",
+                                    includes = "#include <stan4bart/callback.h>")
+fit <- stan4bart(y ~ X4 + (1 | g.2) + bart(. - g.1 - g.2 - X4),
+                 data = df[1:80, ], test = df[81:100, ], chains = 2,
+                 callback = test_mean, n.callback.values = 1)
+dim(fit$callback) # 1 x iterations x chains
+
+# The same with Rcpp::sourceCpp, through the header's helper
+Rcpp::sourceCpp(code = paste0("
+// [[Rcpp::depends(stan4bart)]]
+#include <Rcpp.h>
+#include <stan4bart/callback.h>
+", mean_code, "
+// [[Rcpp::export]]
+SEXP test_mean_callback() {
+  return stan4bart_makeCallbackPointer(testMean, R_NilValue);
+}"))
+fit <- stan4bart(y ~ X4 + (1 | g.2) + bart(. - g.1 - g.2 - X4),
+                 data = df[1:80, ], test = df[81:100, ], chains = 2,
+                 callback = test_mean_callback(), n.callback.values = 1)
+}
 }
