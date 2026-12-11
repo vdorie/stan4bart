@@ -73,9 +73,10 @@ for (cores in 1:2) for (kind in names(expected)) {
       num_warnings <<- num_warnings + 1L
       invokeRestart("muffleWarning")
     })
+  # a fit that returns fails these rather than stopping the file
   expect_inherits(failure, "error")
-  expect_identical(conditionMessage(failure), expected[[kind]])
-  expect_null(conditionCall(failure))
+  expect_identical(if (inherits(failure, "error")) conditionMessage(failure), expected[[kind]])
+  expect_true(inherits(failure, "error") && is.null(conditionCall(failure)))
   expect_identical(num_warnings, 0L)
 }
 
