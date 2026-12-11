@@ -11,7 +11,8 @@ using std::snprintf;
 #  include <stdio.h>
 #endif
 
-#include <algorithm> // min
+#include <algorithm> // min, find_if_not, remove_if
+#include <cctype> // isalnum, isspace
 #include <cmath> // sqrt
 #include <cstdint>
 #include <cstring> // memcpy
@@ -99,13 +100,14 @@ namespace {
     return result;
   }
 
-  /// A compiled callback and the context it is passed; a NULL function where
-  /// there is none.
+  /// A compiled callback, the context it is passed and the count of values it
+  /// writes at each draw; a NULL function where there is none.
   struct CompiledCallback {
     stan4bart_callback function;
     void* context;
+    std::size_t length;
 
-    CompiledCallback() : function(NULL), context(NULL) {}
+    CompiledCallback() : function(NULL), context(NULL), length(0) {}
   };
 
   /// One chain's parametric part, with the buffers its coupling to the BART
@@ -180,11 +182,9 @@ namespace {
     /// SIZE_MAX before it.
     std::size_t callbackLength;
 
-    /// The user's compiled callback, a NULL function without one, and the
-    /// length of each of its results. Taken after the creation draw, which
-    /// is no draw of the fit.
+    /// The user's compiled callback, a NULL function without one. Taken
+    /// after the creation draw, which is no draw of the fit.
     CompiledCallback compiledCallback;
-    std::size_t compiledCallbackLength;
     /// The parametric values' names, in a parameter row's order, as the
     /// compiled callback reads them: pointers into chain 0's names.
     std::vector<const char*> parameterNames;
@@ -214,7 +214,7 @@ namespace {
       bartThin(1), kIsSampled(false), keepTrees(false), keepFits(true),
       callback(R_NilValue), callbackEnv(R_NilValue), callbackTakesChain(false),
       callbackTakesIteration(false), callbackLength(SIZE_MAX), compiledCallback(),
-      compiledCallbackLength(0), chunkLength(0),
+      chunkLength(0),
       failChain(SIZE_MAX), isWarmup(true), chunkBase(0), storageLength(1)
     {
     }
@@ -287,14 +287,15 @@ namespace {
 
   /// Records the compiled callback's failure at the fit's \p iteration as the
   /// chain's: "the compiled callback <what> at iteration <iteration>", then
-  /// \p detail where it is not NULL.
+  /// ": <detail>" and " <note>" for each that is not NULL.
   int recordCallbackFailure(ParametricChain& chain, std::size_t iteration, const char* what,
-                            const char* detail) noexcept
+                            const char* detail, const char* note) noexcept
   {
     try {
       std::string message = std::string("the compiled callback ") + what + " at iteration " +
         std::to_string(iteration);
       if (detail != NULL) message.append(": ").append(detail);
+      if (note != NULL) message.append(" ").append(note);
       return recordFailure(chain, message.c_str());
     } catch (...) {
       // out of memory: the failure stands, its message unrecorded
@@ -454,21 +455,27 @@ namespace {
     draw.parameterNames = sampler.parameterNames.data();
     draw.isWarmup = sampler.isWarmup;
 
-    const std::size_t length = sampler.compiledCallbackLength;
+    const CompiledCallback& callback(sampler.compiledCallback);
+    stan4bart_draw_result result;
+    result.structSize = sizeof(stan4bart_draw_result);
+    result.length = callback.length;
+    result.values = chain.compiledResults + iter * callback.length;
+    result.context = callback.context;
+
     int status;
     try {
-      status = sampler.compiledCallback.function(sampler.compiledCallback.context, &draw,
-                                                 chain.compiledResults + iter * length, length);
+      status = callback.function(draw, result);
     } catch (const std::exception& e) {
-      return recordCallbackFailure(chain, draw.iteration, "threw", e.what());
+      return recordCallbackFailure(chain, draw.iteration, "threw", e.what(), NULL);
     } catch (...) {
       return recordCallbackFailure(chain, draw.iteration, "threw",
-                                   "a C++ exception of unknown type");
+                                   "a C++ exception of unknown type", NULL);
     }
     if (status == 0) return 0;
     char returned[32];
     snprintf(returned, sizeof returned, "returned %d", status);
-    return recordCallbackFailure(chain, draw.iteration, returned, NULL);
+    return recordCallbackFailure(chain, draw.iteration, returned, NULL,
+                                 status > 0 ? "(positive values are reserved)" : NULL);
   }
 
   /// The draw callback, at the draw that ends each iteration: records it, the
@@ -597,11 +604,18 @@ namespace {
   void evaluateCallback(Sampler& sampler, const CallbackCall& call, std::size_t chainIndex,
                         int iter, int numIter, SEXP callbackResults);
 
-  /// The compiled callback held by \p pointerExpr, an external pointer made
-  /// by stan4bart_makeCallbackPointer. Raises an R error, naming the value
-  /// \p name, where it is not such a pointer, was built against another major
-  /// version of callback.h, or points nowhere.
-  CompiledCallback compiledCallbackFromPointer(SEXP pointerExpr, const char* name);
+  /// Raises an R error, naming the value \p name, where \p pointerExpr is not
+  /// a compiled callback this stan4bart can call: an external pointer that
+  /// stan4bart_makeCallbackPointer built against this major version of
+  /// callback.h, or one that cppXPtr built with the type stan4bart_callback
+  /// names. A pointer restored from a saved session points nowhere and is
+  /// refused.
+  void checkCompiledCallback(SEXP pointerExpr, const char* name);
+
+  /// The compiled callback held by \p pointerExpr, which
+  /// checkCompiledCallback has accepted, writing \p length values at each
+  /// draw.
+  CompiledCallback decodeCompiledCallback(SEXP pointerExpr, std::size_t length);
 }
 
 extern "C" {
@@ -739,12 +753,10 @@ extern "C" {
     raiseChainFailure(sampler);
 
     SEXP compiledExpr = rc_getListElement(commonControlExpr, "compiled_callback");
-    if (compiledExpr != R_NilValue) {
-      sampler.compiledCallbackLength = static_cast<std::size_t>(
+    if (compiledExpr != R_NilValue)
+      sampler.compiledCallback = decodeCompiledCallback(compiledExpr, static_cast<std::size_t>(
         rc_getInt(rc_getListElement(commonControlExpr, "callback_length"), "callback_length",
-          RC_VALUE | RC_GEQ, 1, RC_END));
-      sampler.compiledCallback = compiledCallbackFromPointer(compiledExpr, "callback");
-    }
+          RC_VALUE | RC_GEQ, 1, RC_END)));
 
     if (dbarts_sampler_setSweepHook(bartSampler, stepParametric, &sampler) == 0)
       Rf_error("internal error: the BART sampler does not take a chain's own offset");
@@ -874,7 +886,7 @@ extern "C" {
       // one per chain, which its draw callback writes
       callbackResults = PROTECT(rc_newList(numChains));
       ++protectCount;
-      const std::size_t length = sampler.compiledCallbackLength;
+      const std::size_t length = sampler.compiledCallback.length;
       for (std::size_t c = 0; c < numChains; ++c) {
         SEXP results = rc_newReal(length * static_cast<std::size_t>(numIter));
         SET_VECTOR_ELT(callbackResults, c, results);
@@ -1055,11 +1067,12 @@ extern "C" {
     return result;
   }
 
-  /// Raises compiled_callback()'s refusal of \p pointerExpr where it is not a
-  /// compiled callback this stan4bart takes; returns NULL otherwise.
+  /// Raises stan4bart()'s refusal of \p pointerExpr, its callback, where it
+  /// is not a compiled callback this stan4bart can call; returns NULL
+  /// otherwise.
   static SEXP checkCallback(SEXP pointerExpr)
   {
-    compiledCallbackFromPointer(pointerExpr, "pointer");
+    checkCompiledCallback(pointerExpr, "callback");
     return R_NilValue;
   }
 
@@ -1120,27 +1133,118 @@ void initializeSamplerFromExpression(Sampler& sampler, SEXP commonControlExpr)
   sampler.failChain = failChain > 0 ? static_cast<std::size_t>(failChain - 1) : SIZE_MAX;
 }
 
-CompiledCallback compiledCallbackFromPointer(SEXP pointerExpr, const char* name)
+/// The text a cppXPtr pointer records for a reference argument, \p text, as
+/// the declaration written "const T&" or "T&": read up to and including its
+/// last '&', so that the parameter name, given or not, is dropped; "T const&"
+/// read as "const T&"; a leading "::" on the type's name dropped; and white
+/// space removed. Text with no '&' is kept whole, which no expected argument
+/// then matches.
+std::string normalizeRecordedArgument(const char* text)
 {
-  SEXP tagExpr = TYPEOF(pointerExpr) == EXTPTRSXP ? R_ExternalPtrTag(pointerExpr) : R_NilValue;
-  const char* tag = TYPEOF(tagExpr) == SYMSXP ? CHAR(PRINTNAME(tagExpr)) : "";
-  const std::size_t prefixLength = std::strlen(STAN4BART_CALLBACK_TAG_PREFIX);
-  if (std::strncmp(tag, STAN4BART_CALLBACK_TAG_PREFIX, prefixLength) != 0)
-    Rf_error("'%s' must be an external pointer made by stan4bart_makeCallbackPointer()", name);
-  if (std::strcmp(tag, STAN4BART_CALLBACK_TAG) != 0)
-    Rf_error("'%s' was built against version %s of stan4bart's callback.h, and this stan4bart "
-             "takes version %d; rebuild it against the installed stan4bart", name,
-             tag + prefixLength, STAN4BART_CALLBACK_MAJOR);
-  DL_FUNC address = R_ExternalPtrAddrFn(pointerExpr);
-  if (address == NULL)
-    Rf_error("'%s' points to no function, as a pointer restored from a saved session does; "
-             "create it again in this session", name);
+  std::string type(text);
+  const std::size_t ampersand = type.rfind('&');
+  const bool isReference = ampersand != std::string::npos;
+  if (isReference) type.erase(ampersand);
 
+  const auto isSpace = [](char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; };
+  const auto isIdentifier = [](char c) {
+    return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+  };
+  const auto trim = [&isSpace](std::string& s) {
+    s.erase(s.begin(), std::find_if_not(s.begin(), s.end(), isSpace));
+    s.erase(std::find_if_not(s.rbegin(), s.rend(), isSpace).base(), s.end());
+  };
+  trim(type);
+  bool isConst = false;
+  if (type.compare(0, 5, "const") == 0 && (type.size() == 5 || !isIdentifier(type[5]))) {
+    isConst = true;
+    type.erase(0, 5);
+  } else if (type.size() > 5 && type.compare(type.size() - 5, 5, "const") == 0 &&
+             !isIdentifier(type[type.size() - 6])) {
+    isConst = true;
+    type.erase(type.size() - 5);
+  }
+  trim(type);
+  if (type.compare(0, 2, "::") == 0) type.erase(0, 2);
+  type.erase(std::remove_if(type.begin(), type.end(), isSpace), type.end());
+  return (isConst ? "const " : "") + type + (isReference ? "&" : "");
+}
+
+/// Whether the type and argument texts cppXPtr records, \p typeExpr and
+/// \p argsExpr, name stan4bart_callback's type, up to the spellings
+/// normalizeRecordedArgument reads alike. cppXPtr records the return type's
+/// words one space apart, and cannot compile one with "static" or "inline".
+/// Writes the signature as recorded to \p recorded.
+bool recordedTypeMatches(SEXP typeExpr, SEXP argsExpr, std::string& recorded)
+{
+  static const char* const expectedArguments[] = {
+    "const stan4bart_draw&", "stan4bart_draw_result&"
+  };
+  const std::size_t numExpected = sizeof expectedArguments / sizeof expectedArguments[0];
+  const char* type = CHAR(STRING_ELT(typeExpr, 0));
+  const std::size_t numArguments = static_cast<std::size_t>(XLENGTH(argsExpr));
+  recorded.assign(type).append(" f(");
+  bool matches = std::strcmp(type, "int") == 0 && numArguments == numExpected;
+  for (std::size_t i = 0; i < numArguments; ++i) {
+    const char* argument = CHAR(STRING_ELT(argsExpr, static_cast<R_xlen_t>(i)));
+    if (i > 0) recorded.append(", ");
+    recorded.append(argument);
+    if (i < numExpected)
+      matches = matches && normalizeRecordedArgument(argument) == expectedArguments[i];
+  }
+  recorded.append(")");
+  return matches;
+}
+
+void checkCompiledCallback(SEXP pointerExpr, const char* name)
+{
+  if (TYPEOF(pointerExpr) != EXTPTRSXP)
+    Rf_errorcall(R_NilValue, "'%s' must be an external pointer to a compiled callback", name);
+  if (R_ExternalPtrAddr(pointerExpr) == NULL)
+    Rf_errorcall(R_NilValue, "'%s' points to no function, as a pointer restored from a saved "
+                 "session does; create it again in this session", name);
+
+  SEXP tagExpr = R_ExternalPtrTag(pointerExpr);
+  const char* tag = TYPEOF(tagExpr) == SYMSXP ? CHAR(PRINTNAME(tagExpr)) : NULL;
+  const std::size_t prefixLength = std::strlen(STAN4BART_CALLBACK_TAG_PREFIX);
+  if (tag != NULL && std::strncmp(tag, STAN4BART_CALLBACK_TAG_PREFIX, prefixLength) == 0) {
+    if (std::strcmp(tag, STAN4BART_CALLBACK_TAG) != 0)
+      Rf_errorcall(R_NilValue, "'%s' was built against version %s of stan4bart's callback.h, "
+                   "and this stan4bart takes version %d; rebuild it against the installed "
+                   "stan4bart", name, tag + prefixLength, STAN4BART_CALLBACK_MAJOR);
+    return;
+  }
+
+  // cppXPtr leaves no tag and records the types as text
+  SEXP typeExpr = Rf_getAttrib(pointerExpr, Rf_install("type"));
+  SEXP argsExpr = Rf_getAttrib(pointerExpr, Rf_install("args"));
+  if (tagExpr == R_NilValue && Rf_isString(typeExpr) && XLENGTH(typeExpr) == 1 &&
+      Rf_isString(argsExpr)) {
+    std::string recorded;
+    if (!recordedTypeMatches(typeExpr, argsExpr, recorded))
+      Rf_errorcall(R_NilValue, "'%s' was compiled as '%s', and stan4bart calls "
+                   "'int f(const stan4bart_draw& draw, stan4bart_draw_result& result)'", name,
+                   recorded.c_str());
+    return;
+  }
+
+  Rf_errorcall(R_NilValue, "'%s' is an external pointer that stan4bart cannot call; build one "
+               "with RcppXPtrUtils::cppXPtr() or with stan4bart_makeCallbackPointer() from "
+               "stan4bart/callback.h", name);
+}
+
+CompiledCallback decodeCompiledCallback(SEXP pointerExpr, std::size_t length)
+{
   CompiledCallback result;
-  // back through void (*)(), as stan4bart_makeCallbackPointer cast it
-  result.function = reinterpret_cast<stan4bart_callback>(reinterpret_cast<void (*)()>(address));
-  SEXP contextExpr = R_ExternalPtrProtected(pointerExpr);
+  // the address holds the function's, in R's memory or on cppXPtr's heap
+  std::memcpy(&result.function, R_ExternalPtrAddr(pointerExpr), sizeof(stan4bart_callback));
+  // stan4bart_makeCallbackPointer's pointer holds the function's address and
+  // the context; cppXPtr's holds nothing
+  SEXP heldExpr = R_ExternalPtrProtected(pointerExpr);
+  SEXP contextExpr = TYPEOF(heldExpr) == VECSXP && XLENGTH(heldExpr) == 2 ?
+    VECTOR_ELT(heldExpr, 1) : R_NilValue;
   result.context = TYPEOF(contextExpr) == EXTPTRSXP ? R_ExternalPtrAddr(contextExpr) : NULL;
+  result.length = length;
   return result;
 }
 

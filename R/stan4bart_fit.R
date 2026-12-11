@@ -638,20 +638,9 @@ stan4bart_fit <-
     stop("'keep_fits' must be TRUE or FALSE")
   if (!is.logical(save_warmup) || length(save_warmup) != 1L || is.na(save_warmup))
     stop("'save_warmup' must be TRUE or FALSE")
-  # a callback takes the draw's three values, and chain and iteration by name
-  # when its formals name them, so that 0.0-13's three-argument form runs; a
-  # compiled one, which compiled_callback() checked, runs in the draw itself
-  compiled <- inherits(callback, "stan4bartCompiledCallback")
-  callback_names <- NULL
-  if (!is.null(callback) && !compiled) {
-    if (!is.function(callback)) stop("callback must be a function or made by compiled_callback()")
-    callback_names <- names(formals(callback))
-    if (length(setdiff(callback_names, c("chain", "iteration"))) != 3L)
-      stop("callback must take three arguments, the draw's training fits, test fits and ",
-           "parametric values, and may also take 'chain' and 'iteration'", call. = FALSE)
-  }
-  callback_chain <- "chain" %in% callback_names
-  callback_iteration <- "iteration" %in% callback_names
+  # the callback resolve_callback() checked: an R function or a compiled one
+  callback_chain <- isTRUE(callback$chain)
+  callback_iteration <- isTRUE(callback$iteration)
   
   # dbarts spells the leaf prior 'leaf.prior'; dbartsSpec does not take the
   # old name, so it is refused here naming the new one rather than reported as
@@ -832,10 +821,10 @@ stan4bart_fit <-
   control.common <- nlist(iter, warmup, verbose, refresh, is_binary = is_bernoulli,
                           offset, offset_type, response = as.double(object$y),
                           bart_offset_init, sigma_init, range_bart,
-                          keep_fits, save_warmup, callback = if (!compiled) callback,
+                          keep_fits, save_warmup, callback = callback$r,
                           callbackEnv, callback_chain, callback_iteration,
-                          compiled_callback = if (compiled) callback$pointer,
-                          callback_length = if (compiled) callback$length,
+                          compiled_callback = callback$compiled,
+                          callback_length = callback$length,
                           chunk = test_option_count("stan4bart.chunk"),
                           fail_chain = test_option_count("stan4bart.fail_chain"))
 

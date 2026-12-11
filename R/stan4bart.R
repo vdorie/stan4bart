@@ -22,6 +22,7 @@ stan4bart <-
            save_warmup = FALSE,
            store = c("fits", "trees"),
            callback = NULL,
+           n.callback.values = NULL,
            stan_args = NULL,
            bart_args = NULL,
            bart_range = c("mixed", "lm", "response"),
@@ -44,6 +45,7 @@ stan4bart <-
   }
   store <- match.arg(store)
   bart_range <- resolve_bart_range(bart_range)
+  callback <- resolve_callback(callback, n.callback.values)
   mc <- match.call(expand.dots = FALSE)
   # The prior arguments and stan_args are read as written, where a prior
   # constructor resolves with nothing attached, and evaluated where they were
@@ -360,7 +362,7 @@ stan4bart <-
   }
 
   callbackEnv <- NULL
-  if (is.function(callback))
+  if (!is.null(callback$r))
     callbackEnv <- list2env(result, parent = baseenv())
   
   
@@ -820,6 +822,46 @@ term_offset <- function(frame) {
   if (length(positions) == 0L)
     return(NULL)
   Reduce(`+`, lapply(positions, function(i) as.double(frame[[i]])))
+}
+
+# The name of the argument giving the count of values a compiled callback
+# writes at each draw, for the messages that name it.
+callback_count_name <- "n.callback.values"
+
+# The callback as the fit takes it, checked before the model is built: NULL;
+# an R function, as 'r', passed the draw's three values and chain and
+# iteration by name where its formals name them, so that 0.0-13's
+# three-argument form runs; or the external pointer to a compiled callback,
+# as 'compiled', with the count of values it writes at each draw.
+resolve_callback <- function(callback, count)
+{
+  if (is.null(callback)) {
+    if (!is.null(count))
+      stop(sprintf("'%s' is given with no callback", callback_count_name), call. = FALSE)
+    return(NULL)
+  }
+  if (typeof(callback) == "externalptr") {
+    if (is.null(count))
+      stop(sprintf("a compiled callback requires '%s', the count of values it writes at each draw",
+                   callback_count_name), call. = FALSE)
+    if (!is.numeric(count) || length(count) != 1L || is.na(count) || count < 1 ||
+        count > .Machine$integer.max || count != round(count))
+      stop(sprintf("'%s' must be one positive whole number", callback_count_name), call. = FALSE)
+    .Call(C_stan4bart_checkCallback, callback)
+    return(list(compiled = callback, length = as.integer(count)))
+  }
+  if (!is.function(callback))
+    stop("callback must be a function or an external pointer to a compiled callback",
+         call. = FALSE)
+  if (!is.null(count))
+    stop(sprintf(paste("'%s' goes with a compiled callback alone; the results of a callback",
+                       "written in R take the length of its first"), callback_count_name),
+         call. = FALSE)
+  arg_names <- names(formals(callback))
+  if (length(setdiff(arg_names, c("chain", "iteration"))) != 3L)
+    stop("callback must take three arguments, the draw's training fits, test fits and ",
+         "parametric values, and may also take 'chain' and 'iteration'", call. = FALSE)
+  list(r = callback, chain = "chain" %in% arg_names, iteration = "iteration" %in% arg_names)
 }
 
 # 0.0-13 took seed = NA for no seed; NA is a missing value, so the fit reads it as
