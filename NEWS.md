@@ -302,9 +302,11 @@
   parallel, with `cores` and `chains` above 1, it warned and reran every chain
   serially; otherwise it raised the error.
 
-* A `callback` is called after each iteration for every chain in turn, where
-  0.0-13's serial fit ran chain 1 to the end first, so a callback that keeps
-  state between calls sees the chains interleaved.
+* A `callback` sees each chain's draws in order, with the chains' draws
+  interleaved, where 0.0-13's serial fit ran chain 1 to the end first. A
+  callback that also takes arguments named `chain` or `iteration` is passed the
+  draw's chain number and its iteration, counted from the first warmup draw; a
+  callback of three arguments runs as before.
 
 * A continuous fit's BART component is calibrated to one response range, fixed
   before sampling and shared by every chain, where each chain used to settle
@@ -438,6 +440,14 @@
   rows and at the training rows. The other types read the draws such a fit
   does not store, and each call says so. 0.0-13 stopped with "argument must be
   coercible to non-negative integer" or "non-character object(s)".
+
+* A `callback` result whose length differs from the first stops the fit with
+  an error naming the chain and iteration; 0.0-13 stored it out of place, a
+  longer one past the space the first had set and a shorter one leaving part
+  of that space unwritten. An integer or logical result is kept as numbers,
+  where 0.0-13 stopped with "REAL() can only be applied to a 'numeric'". A
+  `yhat.train`, `yhat.test` or `stan_pars` that a callback keeps keeps its
+  values; 0.0-13 overwrote them at the next draw.
 
 * `extract(type = "callback")` returns the results of the fit's `callback`.
   0.0-13 said the fit had no callback function, or with kept trees stopped

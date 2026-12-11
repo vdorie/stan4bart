@@ -85,8 +85,12 @@
       \item A chain that fails stops the fit with an error naming the chain;
             where chains ran in parallel it used to warn and rerun every
             chain serially.
-      \item A \code{callback} is called after each iteration for every
-            chain in turn, where a serial fit ran chain 1 to the end first.
+      \item A \code{callback} sees each chain's draws in order, with the
+            chains' draws interleaved, where a serial fit ran chain 1 to the
+            end first. A callback that also takes arguments named
+            \code{chain} or \code{iteration} is passed the draw's chain number
+            and its iteration, counted from the first warmup draw; a callback
+            of three arguments runs as before.
     }
   }
   \subsection{NEW FEATURES}{
@@ -153,6 +157,14 @@
             The other types read the draws such a fit does not store, and each
             call says so. 0.0-13 stopped with "argument must be coercible to
             non-negative integer" or "non-character object(s)".
+      \item A \code{callback} result whose length differs from the first
+            stops the fit with an error naming the chain and iteration; 0.0-13
+            stored it out of place, a longer one past the space the first had
+            set and a shorter one leaving part of that space unwritten. An integer or logical result is kept as numbers,
+            where 0.0-13 stopped with "REAL() can only be applied to a
+            'numeric'". A \code{yhat.train}, \code{yhat.test} or
+            \code{stan_pars} that a callback keeps keeps its values; 0.0-13
+            overwrote them at the next draw.
       \item \code{extract(type = "callback")} returns the results of the
             fit's \code{callback}. 0.0-13 said the fit had no callback
             function, or with kept trees stopped with "object of type
