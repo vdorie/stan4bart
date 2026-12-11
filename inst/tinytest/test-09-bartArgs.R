@@ -72,8 +72,8 @@ set.seed(21)
 fit.pb <- stan4bart(y ~ bart(X1 + X2 + X3) + X4 + z + (1 | g.1), df,
                     cores = 1, verbose = -1L, chains = 1, warmup = 3, iter = 6,
                     bart_args = list(n.trees = 3, power = 2.5, base = 0.9))
-# the retired tree.prior reaches dbartsSpec's kept formal, which warns once and
-# uses the value
+# the retired tree.prior reaches dbarts's kept formal, which warns once, in
+# terms of bart_args, and uses the value
 treePriorWarnings <- character()
 set.seed(21)
 fit.tree <- withCallingHandlers(
@@ -81,12 +81,14 @@ fit.tree <- withCallingHandlers(
             cores = 1, verbose = -1L, chains = 1, warmup = 3, iter = 6,
             bart_args = list(n.trees = 3, tree.prior = cgm(power = 2.5, base = 0.9))),
   warning = function(w) {
-    if (grepl("'tree.prior' has left '", conditionMessage(w), fixed = TRUE)) {
+    if (grepl("'tree.prior' has left 'bart_args': ", conditionMessage(w), fixed = TRUE)) {
       treePriorWarnings <<- c(treePriorWarnings, conditionMessage(w))
       invokeRestart("muffleWarning")
     }
   })
 expect_equal(length(treePriorWarnings), 1L)
+expect_false(grepl("dbartsSpec", treePriorWarnings, fixed = TRUE))
+expect_true(grepl("for DART) in bart_args;", treePriorWarnings, fixed = TRUE))
 expect_equal(fit.pb$bart_train, fit.tree$bart_train)
 
 # a shorthand and the prior it writes into cannot both be given

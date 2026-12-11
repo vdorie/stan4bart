@@ -781,10 +781,23 @@ stan4bart_fit <-
   # row when fewer than two distinct values are in the likelihood, which is
   # false under a range the user gave: it is installed on the sampler built
   # from this spec. Other warnings pass.
+  #
+  # dbarts words its warning for a retired name by the function it was written
+  # to, dbartsSpec, which a stan4bart caller never called: it was written in
+  # bart_args, and is said so.
+  in_bart_args <- function(w) {
+    message <- conditionMessage(w)
+    if (!grepl(" has left 'dbartsSpec': ", message, fixed = TRUE)) return(invisible(NULL))
+    message <- sub("'dbartsSpec'", "'bart_args'", message, fixed = TRUE)
+    w$message <- sub(", as bart() takes them", " in bart_args", message, fixed = TRUE)
+    warning(w)
+    invokeRestart("muffleWarning")
+  }
   bart_spec <- if (identical(object$range.route, "supplied") && !is.null(range_bart)) {
     withCallingHandlers(eval(spec_call),
-                        dbartsScaleFallbackWarning = function(w) invokeRestart("muffleWarning"))
-  } else eval(spec_call)
+                        dbartsScaleFallbackWarning = function(w) invokeRestart("muffleWarning"),
+                        dbartsDeprecatedWarning = in_bart_args)
+  } else withCallingHandlers(eval(spec_call), dbartsDeprecatedWarning = in_bart_args)
   control.bart <- bart_spec$control
   model.bart   <- bart_spec$model
   data.bart    <- bart_spec$data
