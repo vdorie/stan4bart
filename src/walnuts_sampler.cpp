@@ -186,6 +186,12 @@ ParametricModel buildParametricModel(SEXP dataExpr) {
   pm.Zw = getEigenVec(dataExpr, "w");
   pm.Zv = getIntVec(dataExpr, "v");
   pm.Zu = getIntVec(dataExpr, "u");
+  pm.has_level_direction = getIntVec(dataExpr, "has_level_direction");
+  pm.level_direction = getEigenVec(dataExpr, "level_direction");
+  if (pm.has_level_direction.size() != static_cast<size_t>(pm.t) ||
+      pm.level_direction.size() != len_var_group)
+    Rf_error("stan data fields 'has_level_direction' and 'level_direction' must hold one value "
+             "per block and one per block coefficient");
 
   pm.finalize();
   return pm;
@@ -291,6 +297,29 @@ struct WalnutsSampler::Impl {
   std::size_t frozen_max_nuts_depth = 0;
   std::size_t frozen_max_step_halvings = 0;
   std::size_t frozen_min_micro_steps = 0;
+
+  // The level move's factors at the position levelFactor() last read, and
+  // the shift's split across their blocks; sized on first use.
+  std::vector<ParametricModel::LevelBlock> level_factors;
+  std::vector<double> level_split;
+  // Set by levelShift(), which moves the position: the next ridgeMove() or
+  // run() rebuilds the frozen sampler there, one rebuild for both moves.
+  bool rebuild_pending = false;
+
+  // WALNUTS holds its position privately, so the setter is a rebuild at
+  // \c position with the tuning captured at freeze(). The base generator is
+  // held by reference and continues where it was; the rebuilt sampler's own
+  // normal_distribution is fresh, and it caches a spare variate, so a sweep
+  // that rebuilds is not bitwise what a persistent sampler would have drawn.
+  // The constructor evaluates the log density and gradient at the position
+  // under the live target, which is any refresh the sweep owed.
+  void rebuild() {
+    sampler.emplace(rng, handler, model, position, frozen_inv_mass, frozen_macro_time,
+                    frozen_max_nuts_depth, frozen_max_step_halvings, frozen_min_micro_steps,
+                    frozen_max_error);
+    logp_stale = false;
+    rebuild_pending = false;
+  }
 };
 
 WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
@@ -450,7 +479,9 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
 WalnutsSampler::~WalnutsSampler() { delete impl_; }
 
 void WalnutsSampler::run(bool isWarmup) {
-  if (impl_->logp_stale) {
+  if (impl_->rebuild_pending) {
+    impl_->rebuild();
+  } else if (impl_->logp_stale) {
     if (isWarmup)
       impl_->adapter->refresh_logp_grad();
     else
@@ -592,7 +623,7 @@ void WalnutsSampler::ridgeMove() {
     for (int j = 0; j < q_i; ++j) z[j] *= shrink;
     moved = true;
   }
-  if (!moved) return;
+  if (!moved && !impl.rebuild_pending) return;
 
 #ifndef NDEBUG
   {
@@ -610,19 +641,101 @@ void WalnutsSampler::ridgeMove() {
   }
 #endif
 
-  // WALNUTS holds its position privately, so the setter is a rebuild at the
-  // moved position with the tuning captured at freeze(). The base generator is
-  // held by reference and continues where it was; the rebuilt sampler's own
-  // normal_distribution is fresh, and it caches a spare variate, so a sweep
-  // that rebuilds is not bitwise what a persistent sampler would have drawn.
-  impl.sampler.emplace(impl.rng, impl.handler, impl.model, theta,
-                       impl.frozen_inv_mass, impl.frozen_macro_time,
-                       impl.frozen_max_nuts_depth,
-                       impl.frozen_max_step_halvings,
-                       impl.frozen_min_micro_steps, impl.frozen_max_error);
-  // That constructor evaluates the log density and gradient at the handed
-  // position under the live target, which is the refresh this sweep owed.
-  impl.logp_stale = false;
+  impl.rebuild();
+}
+
+bool WalnutsSampler::levelFactor(double* precision, double* location) {
+  Impl& impl = *impl_;
+  const ParametricModel& model = impl.model;
+  if (model.numLevelBlocks() == 0) return false;
+
+  model.levelFactors(impl.position, impl.level_factors);
+  double totalU = 0.0, totalA = 0.0;
+  for (const ParametricModel::LevelBlock& factor : impl.level_factors) {
+    if (!(factor.omega > 0.0) || !std::isfinite(factor.omega) || !std::isfinite(factor.a)) {
+      *precision = *location = std::numeric_limits<double>::quiet_NaN();
+      return true;
+    }
+    totalU += 1.0 / factor.omega;
+    totalA += factor.a;
+  }
+  *precision = 1.0 / totalU;
+  *location = totalA;
+  return true;
+}
+
+void WalnutsSampler::levelShift(double shift) {
+  Impl& impl = *impl_;
+  ParametricModel& model = impl.model;
+
+#ifndef NDEBUG
+  // The linear predictor falls by the shift on every row and the offset rises
+  // by it, so their sum holds to rounding.
+  std::vector<double> dbg_constrained(static_cast<size_t>(model.constrainedDim()));
+  std::vector<double> dbg_eta_before(static_cast<size_t>(model.N));
+  {
+    double dbg_logp = 0.0;
+    Eigen::VectorXd dbg_grad(model.dim());
+    model.eval(impl.position, dbg_logp, dbg_grad, dbg_constrained.data());
+    model.parametricMean(dbg_constrained.data(), dbg_eta_before.data(), true, true);
+    for (int i = 0; i < model.N; ++i) dbg_eta_before[static_cast<size_t>(i)] += model.offset_[i];
+  }
+#endif
+
+  impl.level_split.resize(impl.level_factors.size());
+  ParametricModel::splitLevel(impl.level_factors, shift, impl.rng, impl.level_split.data());
+  model.lowerLevels(impl.position, impl.level_factors, impl.level_split.data());
+  for (int i = 0; i < model.N; ++i) model.offset_[i] += shift;
+  impl.rebuild_pending = true;
+
+#ifndef NDEBUG
+  {
+    double dbg_logp = 0.0;
+    Eigen::VectorXd dbg_grad(model.dim());
+    std::vector<double> dbg_eta_after(static_cast<size_t>(model.N));
+    model.eval(impl.position, dbg_logp, dbg_grad, dbg_constrained.data());
+    model.parametricMean(dbg_constrained.data(), dbg_eta_after.data(), true, true);
+    for (int i = 0; i < model.N; ++i) {
+      const double a = dbg_eta_before[static_cast<size_t>(i)];
+      const double b = dbg_eta_after[static_cast<size_t>(i)] + model.offset_[i];
+      assert(std::fabs(a - b) <= 1e-10 * (1.0 + std::fabs(a)) &&
+             "levelShift: the move must leave the linear predictor plus offset at rounding");
+    }
+  }
+#endif
+}
+
+WalnutsSampler::LevelMoveCheck WalnutsSampler::checkLevelMove(SEXP dataExpr, const double* position,
+                                                              unsigned int seed, double shift) {
+  WalnutsSampler sampler(dataExpr, seed, 2.0, 1, 0.8, false);
+  Impl& impl = *sampler.impl_;
+  const int dim = impl.model.dim();
+  sampler.sample_writer.resize(static_cast<size_t>(sampler.num_pars), 1);
+  sampler.freeze();
+  impl.position = Eigen::Map<const Eigen::VectorXd>(position, dim);
+  impl.rebuild();
+
+  LevelMoveCheck result;
+  if (!sampler.levelFactor(&result.precision, &result.location))
+    throw std::invalid_argument("the model has no block with a level direction");
+  sampler.levelShift(shift);
+  result.split = impl.level_split;
+  result.moved.assign(impl.position.data(), impl.position.data() + dim);
+
+  std::mt19937_64 referenceRng(impl.rng);
+  LatestDraw referenceHandler;
+  Sampler reference(referenceRng, referenceHandler, impl.model, impl.position, impl.frozen_inv_mass,
+                    impl.frozen_macro_time, impl.frozen_max_nuts_depth,
+                    impl.frozen_max_step_halvings, impl.frozen_min_micro_steps,
+                    impl.frozen_max_error);
+  reference();
+  result.reference.assign(referenceHandler.position.data(), referenceHandler.position.data() + dim);
+  result.referenceLogDensity = referenceHandler.lp;
+
+  sampler.run(false);
+  result.next.assign(impl.handler.position.data(), impl.handler.position.data() + dim);
+  result.nextLogDensity = impl.handler.lp;
+  return result;
 }
 
 void WalnutsSampler::freeze() {

@@ -37,10 +37,13 @@ using std::snprintf;
 #include "walnuts_sampler.hpp"
 
 // Gate surface (src/logdensity_export.cpp): internal .Call entries used by
-// inst/tinytest/test-17-gradient.R.
+// inst/tinytest/test-17-gradient.R and test-37-level-move.R.
 extern "C" SEXP stan4bart_logdensity_grad(SEXP dataExpr, SEXP parExpr);
 extern "C" SEXP stan4bart_initial_position(SEXP dataExpr, SEXP seedExpr, SEXP radiusExpr);
 extern "C" SEXP stan4bart_unit_metric_step(SEXP dataExpr, SEXP parExpr);
+extern "C" SEXP stan4bart_level_factor(SEXP dataExpr, SEXP parExpr, SEXP dExpr);
+extern "C" SEXP stan4bart_level_move_check(SEXP dataExpr, SEXP parExpr, SEXP seedExpr,
+                                           SEXP shiftExpr);
 // Test surface (src/callback_test.cpp): the compiled callbacks of
 // inst/tinytest/test-36-compiled-callback.R.
 extern "C" SEXP stan4bart_testCallback(SEXP kindExpr);
@@ -144,8 +147,12 @@ namespace {
     bool failed;
     /// That failure's message, empty when it could not be recorded.
     std::string error;
+    /// Whether the chain still takes the shared level move: the option's
+    /// value, cleared for the fit when the BART sampler answers that it does
+    /// not support the move.
+    bool levelMove;
 
-    ParametricChain() : results(), compiledResults(NULL), failed(false) {}
+    ParametricChain() : results(), compiledResults(NULL), failed(false), levelMove(false) {}
   };
 
   /// A fit: one dbarts sampler holding every chain, and each chain's
@@ -374,10 +381,56 @@ namespace {
     }
   }
 
+  /// The shared level move, at the top of the chain's parametric step. A
+  /// constant added to the forest and taken off the group intercepts leaves
+  /// the likelihood alone, so the two blocks trade that level only slowly;
+  /// the BART sampler draws it from the forest's leaf prior and the factor
+  /// the chain's effects give it, moves its leaves, fits and offset, and
+  /// returns the amount S its fit rose by, which the parametric part takes
+  /// off its effects and adds to its offset. Draws nothing when the chain
+  /// has no block with a level direction. A factor that is not finite (a
+  /// group scale underflowed), or that the BART sampler finds not finite on
+  /// its own scale, skips the move for this iteration, which leaves the
+  /// posterior alone; an unsupported model ends it for the fit. Throws on
+  /// any other status.
+  void drawSharedLevel(ParametricChain& chain, dbarts_chain_view* view)
+  {
+    if (!DBARTS_HAS_FIELD(dbarts_chain_view, view, drawSharedLevelShift)) {
+      chain.levelMove = false;
+      return;
+    }
+    stan4bart::ParametricSampler& parametric(*chain.sampler);
+    double precision, location;
+    if (!parametric.levelFactor(&precision, &location)) {
+      chain.levelMove = false;
+      return;
+    }
+    if (!std::isfinite(precision) || !std::isfinite(location)) return;
+
+    double shift = 0.0;
+    switch (view->drawSharedLevelShift(view, precision, location, &shift)) {
+      case DBARTS_OK:
+      if (shift != 0.0) parametric.levelShift(shift);
+      return;
+
+      case DBARTS_UNSUPPORTED:
+      chain.levelMove = false;
+      return;
+
+      case DBARTS_INVALID_ARGUMENT:
+      return;
+
+      default:
+      throw std::runtime_error("the BART sampler's shared level move failed");
+    }
+  }
+
   /// The sweep hook. Before the first sweep of each iteration's n.thin it
-  /// takes the chain's parametric step and puts the BART chain on what that
-  /// drew: the parametric mean as its offset and, for a continuous response,
-  /// the residual standard deviation. Nothing here calls R.
+  /// takes the chain's parametric step, which in sampling starts with the
+  /// shared level move and the scale's ridge move, and puts the BART chain
+  /// on what that drew: the parametric mean as its offset and, for a
+  /// continuous response, the residual standard deviation. Nothing here
+  /// calls R.
   int stepParametric(void* context, dbarts_chain_view* view, std::size_t sweepIndex,
                      int /* isBurnIn */) noexcept
   {
@@ -389,6 +442,10 @@ namespace {
         // padded past 255 characters, so a test sees that no message is cut
         throw std::runtime_error("a failure forced for testing" + std::string(300, '.'));
       stan4bart::ParametricSampler& parametric(*chain.sampler);
+      // First the level, sampling only, from the effects as the last
+      // transition left them: a move placed after the transitions would hand
+      // the BART chain an offset from before the move against moved leaves.
+      if (!sampler.isWarmup && chain.levelMove) drawSharedLevel(chain, view);
       // The random-effect scale's ridge is exactly traversable: rescaling a
       // block's tau and dividing that block's standardized effects by the
       // same factor leaves the linear predictor and the likelihood alone, so
@@ -759,6 +816,7 @@ extern "C" {
       chain.sampler->setVerbose(sampler.verbose);
       chain.bartOffset.resize(n);
       chain.stanOffset.resize(n);
+      chain.levelMove = sampler.stanControl.level_move;
     }
     for (const std::string& name : sampler.chains[0].sampler->sample_writer.names)
       sampler.parameterNames.push_back(name.c_str());
@@ -1670,6 +1728,8 @@ static R_CallMethodDef R_callMethods[] = {
   DEF_FUNC("stan4bart_logdensity_grad", stan4bart_logdensity_grad, 2),
   DEF_FUNC("stan4bart_initial_position", stan4bart_initial_position, 3),
   DEF_FUNC("stan4bart_unit_metric_step", stan4bart_unit_metric_step, 2),
+  DEF_FUNC("stan4bart_level_factor", stan4bart_level_factor, 3),
+  DEF_FUNC("stan4bart_level_move_check", stan4bart_level_move_check, 4),
   {NULL, NULL, 0}
 };
 

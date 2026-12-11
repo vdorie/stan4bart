@@ -13,18 +13,31 @@
 ///   stan4bart_unit_metric_step(data, par) -> numeric
 ///       the step the first warmup transition takes from an unconstrained
 ///       position (walnutpie::detail::unit_metric_step); test-only.
+///   stan4bart_level_factor(data, par, d) -> list
+///       each level-direction block's factor on its level at an
+///       unconstrained position (ParametricModel::levelFactors), the
+///       position with each such block's level lowered by its d, and the
+///       linear predictor X beta + Z b at both; test-only.
+///   stan4bart_level_move_check(data, par, seed, shift) -> list
+///       the sampler's level factor and move from an unconstrained position,
+///       and one transition after it against a sampler built at the moved
+///       position (WalnutsSampler::checkLevelMove); test-only.
 /// None is exported or carries a man page. The former Stan log_prob
 /// cross-check oracle went with the deleted Stan model.
 
 #include <ext/Rinternals.h>
 
 #include <cstdio>
+#include <cstring>
+#include <exception>
 #include <random>
+#include <vector>
 
 #include <walnutpie/util.hpp>
 
 #include "parametric_model.hpp"
 #include "parametric_model_io.hpp"    // buildParametricModel, seedChainRng (shared with walnuts_sampler.cpp)
+#include "walnuts_sampler.hpp"
 
 namespace {
 
@@ -48,6 +61,32 @@ bool readPosition(SEXP parExpr, int dim, Eigen::VectorXd& par, Refusal& refusal)
   }
   par = Eigen::Map<const Eigen::VectorXd>(REAL(parExpr), dim);
   return true;
+}
+
+/// A new real vector holding \p values, unprotected.
+SEXP realVector(const double* values, std::size_t length) {
+  SEXP result = Rf_allocVector(REALSXP, static_cast<R_xlen_t>(length));
+  if (length > 0) std::memcpy(REAL(result), values, length * sizeof(double));
+  return result;
+}
+
+/// Names the elements of \p list, of length \p length, by \p names.
+void setNames(SEXP list, const char* const* names, int length) {
+  SEXP namesExpr = PROTECT(Rf_allocVector(STRSXP, length));
+  for (int i = 0; i < length; ++i) SET_STRING_ELT(namesExpr, i, Rf_mkChar(names[i]));
+  Rf_setAttrib(list, R_NamesSymbol, namesExpr);
+  UNPROTECT(1);
+}
+
+/// The linear predictor X beta + Z b at an unconstrained position.
+std::vector<double> linearPredictor(const stan4bart::ParametricModel& pm, const Eigen::VectorXd& par) {
+  std::vector<double> constrained(static_cast<size_t>(pm.constrainedDim()));
+  std::vector<double> result(static_cast<size_t>(pm.N));
+  double value = 0.0;
+  Eigen::VectorXd grad(pm.dim());
+  pm.eval(par, value, grad, constrained.data());
+  pm.parametricMean(constrained.data(), result.data(), true, true);
+  return result;
 }
 
 }  // namespace
@@ -111,6 +150,88 @@ SEXP stan4bart_unit_metric_step(SEXP dataExpr, SEXP parExpr) {
   }
   if (refusal[0] != '\0') Rf_error("%s", refusal);
   return Rf_ScalarReal(step);
+}
+
+SEXP stan4bart_level_factor(SEXP dataExpr, SEXP parExpr, SEXP dExpr) {
+  Refusal refusal = "";
+  SEXP out = R_NilValue;
+  {
+    const stan4bart::ParametricModel pm = stan4bart::buildParametricModel(dataExpr);
+    Eigen::VectorXd par;
+    if (readPosition(parExpr, pm.dim(), par, refusal)) {
+      std::vector<stan4bart::ParametricModel::LevelBlock> factors;
+      pm.levelFactors(par, factors);
+      const std::size_t numBlocks = factors.size();
+      if (TYPEOF(dExpr) != REALSXP || static_cast<std::size_t>(XLENGTH(dExpr)) != numBlocks) {
+        std::snprintf(refusal, sizeof(refusal), "d must be a double vector of length %zu",
+                      numBlocks);
+      } else {
+        Eigen::VectorXd moved = par;
+        pm.lowerLevels(moved, factors, REAL(dExpr));
+        const std::vector<double> mean = linearPredictor(pm, par);
+        const std::vector<double> movedMean = linearPredictor(pm, moved);
+
+        const char* const names[] = {"block", "w", "omega", "a", "moved", "mean", "moved_mean"};
+        out = PROTECT(Rf_allocVector(VECSXP, 7));
+        SEXP blockExpr = Rf_allocVector(INTSXP, static_cast<R_xlen_t>(numBlocks));
+        SET_VECTOR_ELT(out, 0, blockExpr);
+        SEXP wExpr = Rf_allocVector(VECSXP, static_cast<R_xlen_t>(numBlocks));
+        SET_VECTOR_ELT(out, 1, wExpr);
+        SEXP omegaExpr = Rf_allocVector(REALSXP, static_cast<R_xlen_t>(numBlocks));
+        SET_VECTOR_ELT(out, 2, omegaExpr);
+        SEXP aExpr = Rf_allocVector(REALSXP, static_cast<R_xlen_t>(numBlocks));
+        SET_VECTOR_ELT(out, 3, aExpr);
+        for (std::size_t g = 0; g < numBlocks; ++g) {
+          INTEGER(blockExpr)[g] = factors[g].block + 1;
+          SET_VECTOR_ELT(wExpr, static_cast<R_xlen_t>(g),
+                         realVector(factors[g].w.data(), static_cast<std::size_t>(factors[g].w.size())));
+          REAL(omegaExpr)[g] = factors[g].omega;
+          REAL(aExpr)[g] = factors[g].a;
+        }
+        SET_VECTOR_ELT(out, 4, realVector(moved.data(), static_cast<std::size_t>(moved.size())));
+        SET_VECTOR_ELT(out, 5, realVector(mean.data(), mean.size()));
+        SET_VECTOR_ELT(out, 6, realVector(movedMean.data(), movedMean.size()));
+        setNames(out, names, 7);
+        UNPROTECT(1);
+      }
+    }
+  }
+  if (refusal[0] != '\0') Rf_error("%s", refusal);
+  return out;
+}
+
+SEXP stan4bart_level_move_check(SEXP dataExpr, SEXP parExpr, SEXP seedExpr, SEXP shiftExpr) {
+  Refusal refusal = "";
+  SEXP out = R_NilValue;
+  {
+    const stan4bart::ParametricModel pm = stan4bart::buildParametricModel(dataExpr);
+    Eigen::VectorXd par;
+    if (readPosition(parExpr, pm.dim(), par, refusal)) {
+      try {
+        const stan4bart::WalnutsSampler::LevelMoveCheck check =
+          stan4bart::WalnutsSampler::checkLevelMove(
+            dataExpr, par.data(), static_cast<unsigned int>(Rf_asInteger(seedExpr)),
+            Rf_asReal(shiftExpr));
+        const char* const names[] = {"precision", "location", "split", "moved", "next",
+                                     "next_log_density", "reference", "reference_log_density"};
+        out = PROTECT(Rf_allocVector(VECSXP, 8));
+        SET_VECTOR_ELT(out, 0, Rf_ScalarReal(check.precision));
+        SET_VECTOR_ELT(out, 1, Rf_ScalarReal(check.location));
+        SET_VECTOR_ELT(out, 2, realVector(check.split.data(), check.split.size()));
+        SET_VECTOR_ELT(out, 3, realVector(check.moved.data(), check.moved.size()));
+        SET_VECTOR_ELT(out, 4, realVector(check.next.data(), check.next.size()));
+        SET_VECTOR_ELT(out, 5, Rf_ScalarReal(check.nextLogDensity));
+        SET_VECTOR_ELT(out, 6, realVector(check.reference.data(), check.reference.size()));
+        SET_VECTOR_ELT(out, 7, Rf_ScalarReal(check.referenceLogDensity));
+        setNames(out, names, 8);
+        UNPROTECT(1);
+      } catch (const std::exception& e) {
+        std::snprintf(refusal, sizeof(refusal), "%s", e.what());
+      }
+    }
+  }
+  if (refusal[0] != '\0') Rf_error("%s", refusal);
+  return out;
 }
 
 }  // extern "C"

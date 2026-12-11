@@ -101,7 +101,10 @@ build_stan_data <- function(N, X, y, blocks, is_binary,
     len_regularization = as.integer(len_regularization),
     regularization = as.numeric(regularization),
     num_non_zero = as.integer(length(w)),
-    w = as.numeric(w), v = as.integer(v), u = as.integer(u)
+    w = as.numeric(w), v = as.integer(v), u = as.integer(u),
+    # every block's design leads with its intercept
+    has_level_direction = rep(1L, t),
+    level_direction = as.numeric(unlist(lapply(p, function(nc) c(1, double(nc - 1L)))))
   )
 }
 

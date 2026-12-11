@@ -242,31 +242,6 @@ pad_reTrms <- function(Ztlist, cnms, flist) {
   return(nlist(Z, cnms, flist))
 }
 
-# Drop the extra reTrms from a matrix x
-#
-# @param x A matrix or array (e.g. the posterior sample or matrix of summary
-#   stats)
-# @param columns Do the columns (TRUE) or rows (FALSE) correspond to the 
-#   variables?
-make_b_nms <- function(group, m = NULL, stub = "Long") {
-  group_nms <- names(group$cnms)
-  b_nms <- character()
-  m_stub <- if (!is.null(m)) get_m_stub(m, stub = stub) else NULL
-  for (i in seq_along(group$cnms)) {
-    nm <- group_nms[i]
-    nms_i <- paste(group$cnms[[i]], nm)
-    levels(group$flist[[nm]]) <- gsub(" ", "_", levels(group$flist[[nm]]))
-    if (length(nms_i) == 1) {
-      b_nms <- c(b_nms, paste0(m_stub, nms_i, ":", levels(group$flist[[nm]])))
-    } else {
-      b_nms <- c(b_nms, c(t(sapply(paste0(m_stub, nms_i), paste0, ":", 
-                                   levels(group$flist[[nm]])))))
-    }
-  }
-  return(b_nms)  
-}
-
-
 summarize_glm_prior <-
   function(user_prior,
            user_prior_intercept,
@@ -668,13 +643,6 @@ is.gamma    <- function(x) x == "Gamma"
 is.ig       <- function(x) x == "inverse.gaussian"
 is.nb       <- function(x) x == "neg_binomial_2"
 
-
-get_m_stub <- function(m, stub = "Long") 
-{
-  if (is.null(m))           return(NULL)
-  else if (is.numeric(m))   return(paste0(stub, m, "|"))
-  else if (is.character(m)) return(paste0(m, "|"))
-}
 
 fac2bin <- function(y) 
 {

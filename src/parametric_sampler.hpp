@@ -48,6 +48,7 @@ struct StanControl {
   int max_treedepth;
   bool save_raw;     // save_raw_parameters: keep the raw unconstrained rows
   bool ridge_move;   // the random-effect scale ridge move, on by default
+  bool level_move;   // the shared level move with the forest, on by default
 };
 
 void initializeStanControlFromExpression(StanControl& control, SEXP controlExpr);
@@ -71,9 +72,29 @@ struct ParametricSampler {
 
   /// \brief One slice draw of every random-effect block's scale along the
   ///        curve that holds the linear predictor fixed, then rebuild the
-  ///        frozen sampler at the moved position. Valid only after freeze();
-  ///        a no-op when the model carries no random-effect block.
+  ///        frozen sampler at the moved position, when it moved or a
+  ///        levelShift() is pending. Valid only after freeze(); a no-op when
+  ///        the model carries no random-effect block and no shift is pending.
   virtual void ridgeMove() = 0;
+
+  /// \brief The Gaussian factor, at the current position, on the amount S by
+  ///        which the random-effect blocks with a level direction lower their
+  ///        shared level together, on the response's scale: \p precision =
+  ///        (sum_g 1 / omega_g)^-1 and \p location = sum_g a_g
+  ///        (ParametricModel::levelFactors). Both are written not finite when
+  ///        a block's factor is not (a scale underflowed). Returns false,
+  ///        writing nothing, when no block has a level direction.
+  virtual bool levelFactor(double* precision, double* location) = 0;
+
+  /// \brief Lowers the shared level by \p shift, the amount the forest rose
+  ///        by: splits it across the blocks (ParametricModel::splitLevel,
+  ///        from the chain's generator), lowers each block's level by its
+  ///        part, raises the offset by \p shift so that the linear predictor
+  ///        plus offset is unchanged, and marks the frozen sampler for a
+  ///        rebuild at the moved position, which the next ridgeMove() or
+  ///        run() performs. Valid only after freeze() and directly after a
+  ///        levelFactor() that returned true with finite values.
+  virtual void levelShift(double shift) = 0;
 
   /// \brief Freeze adaptation (Stan: disengage_adaptation; WALNUTS: hand off
   ///        AdaptiveWalnuts -> WalnutsSampler).

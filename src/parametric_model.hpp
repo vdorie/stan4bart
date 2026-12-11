@@ -147,6 +147,14 @@ struct ParametricModel {
   std::vector<int> Zv;            // num_non_zero column indices
   std::vector<int> Zu;            // N + 1 row pointers
 
+  /// \brief Whether each block has a level direction (t): a v_g with
+  ///        r_gi' v_g = 1 on every row i, r_gi the row's entries in its
+  ///        level's columns of the block's part of Z.
+  std::vector<int> has_level_direction;
+  /// \brief The blocks' level directions, block after block, p_i values per
+  ///        block (zero for a block without one).
+  Eigen::VectorXd level_direction;
+
   // --- free-vector segment offsets (filled by finalize()) ---
   int off_u_beta = 0, off_z_b = 0, off_z_T = 0, off_rho = 0;
   int off_zeta = 0, off_tau = 0, off_aux = 0, dim_ = 0;
@@ -174,6 +182,24 @@ struct ParametricModel {
     std::vector<int> zT_row_start;   // per onion row m: start index into z_T
     Eigen::MatrixXd g_T;             // reverse adjoint of T
     Eigen::VectorXd g_sd, g_pi;      // reverse-pass per-block scratch
+  };
+
+  /// \brief One block's Gaussian factor on the amount d_g its share of the
+  ///        level a forest shares with the group effects falls by, at a
+  ///        position: N(d_g; a, 1 / omega), from the effects' N(0, I) prior
+  ///        along z_gj -> z_gj - d_g w for every level j.
+  struct LevelBlock {
+    int block;           ///< the block's index
+    Eigen::VectorXd w;   ///< T^-1 v, which moves the block's b by -d_g v
+    double omega;        ///< K |w|^2 = K v' Sigma^-1 v
+    double a;            ///< sum_j w' z_j / omega
+  };
+
+  /// \brief The residual sd and its transforms at a position: au the
+  ///        positive coordinate, aux the sd and daux_dau its derivative;
+  ///        all 1 for a binary response, which has no sd.
+  struct AuxScale {
+    double au, aux, daux_dau;
   };
 
   /// \brief Reusable eval() scratch. THREAD-SAFETY: one ParametricModel lives
@@ -394,38 +420,18 @@ struct ParametricModel {
     return constrained[auxConstrainedOffset()];
   }
 
-  /// \brief Evaluate the log-posterior and its gradient at the unconstrained
-  ///        point `par`. Matches the walnutpie::LogpGrad concept.
-  void operator()(const Eigen::VectorXd& par, double& logp, Eigen::VectorXd& grad) const {
-    eval(par, logp, grad, nullptr);
-  }
-
-  /// \brief The log-posterior, its gradient, and (when `constrained` is
-  ///        non-null) the constrained parameter array in Stan write_array
-  ///        order. C2's WALNUTS wrapper calls this once per stored draw to
-  ///        re-emit beta/b/theta_L/aux with Stan-identical names; the sampling
-  ///        hot path calls operator() (constrained == nullptr) so no re-emission
-  ///        cost is paid per leapfrog. Parameter-independent constants are
-  ///        dropped (so the value matches Stan's log_prob up to a constant).
-  void eval(const Eigen::VectorXd& par, double& logp, Eigen::VectorXd& grad,
-            double* constrained) const {
-    // Count only the leapfrog hot path (operator() -> constrained == nullptr);
-    // the re-emission eval carries a constrained buffer and is not a leapfrog.
-    if (constrained == nullptr) ++eval_count_;
-    assert(par.size() == dim_ && "eval: position vector size must equal dim()");
-    if (grad.size() != dim_) grad.resize(dim_);
-    grad.setZero();
-    logp = 0.0;
-
-    const double* u_beta_p  = par.data() + off_u_beta;
-    const double* z_b_p     = par.data() + off_z_b;
+  /// \brief Constrains the scale parameters of the unconstrained point \p par
+  ///        into rho_, zeta_ and tau_ and builds every block's lower-triangular
+  ///        factor T into blocks_, with the intermediates eval()'s reverse pass
+  ///        reads. Block geometry is call-invariant, so every resize after the
+  ///        first call is a no-op.
+  /// \return the residual sd's transforms at \p par.
+  AuxScale buildFactors(const Eigen::VectorXd& par) const {
     const double* z_T_p     = par.data() + off_z_T;
     const double* rho_f_p   = par.data() + off_rho;
     const double* zeta_f_p  = par.data() + off_zeta;
     const double* tau_f_p   = par.data() + off_tau;
 
-    // --- constrain rho / zeta / tau / aux ---
-    // (reused scratch bound to local names; arithmetic body unchanged)
     rho_.resize(len_rho); zeta_.resize(len_concentration); tau_.resize(t);
     Eigen::VectorXd& rho = rho_;
     Eigen::VectorXd& zeta = zeta_;
@@ -434,33 +440,16 @@ struct ParametricModel {
     for (int j = 0; j < len_concentration; ++j) zeta[j] = std::exp(zeta_f_p[j]);
     for (int i = 0; i < t; ++i)                tau[i]  = std::exp(tau_f_p[i]);
 
-    double au = 1.0, aux = 1.0, dispersion = 1.0, actual_aux = 1.0, daux_dau = 1.0;
+    AuxScale result = {1.0, 1.0, 1.0};
     if (!is_binary) {
-      au = std::exp(par[off_aux]);
-      if (prior_dist_for_aux == 0) { aux = au; daux_dau = 1.0; }
-      else if (prior_dist_for_aux <= 2) { aux = prior_scale_for_aux * au + prior_mean_for_aux; daux_dau = prior_scale_for_aux; }
-      else { aux = prior_scale_for_aux * au; daux_dau = prior_scale_for_aux; }
-      dispersion = aux;
-      actual_aux = aux;
+      const double au = std::exp(par[off_aux]);
+      result.au = au;
+      if (prior_dist_for_aux == 0) { result.aux = au; result.daux_dau = 1.0; }
+      else if (prior_dist_for_aux <= 2) { result.aux = prior_scale_for_aux * au + prior_mean_for_aux; result.daux_dau = prior_scale_for_aux; }
+      else { result.aux = prior_scale_for_aux * au; result.daux_dau = prior_scale_for_aux; }
     }
+    const double dispersion = result.aux;
 
-    // --- z_beta = affine(u_beta), beta = transform(z_beta) ---
-    z_beta_.resize(K); beta_.resize(K); dbeta_dz_.resize(K);
-    Eigen::VectorXd& z_beta = z_beta_;
-    Eigen::VectorXd& beta = beta_;
-    Eigen::VectorXd& dbeta_dz = dbeta_dz_;
-    for (int k = 0; k < K; ++k) {
-      const double z = u_beta_p[k] * dz_beta_du_[k] - z_beta_shift_[k];
-      z_beta[k] = z;
-      if (prior_dist == 1) { beta[k] = z * prior_scale[k] + prior_mean[k]; dbeta_dz[k] = prior_scale[k]; }
-      else if (prior_dist == 2) { beta[k] = CFt(z, prior_df[k]) * prior_scale[k] + prior_mean[k]; dbeta_dz[k] = dCFt(z, prior_df[k]) * prior_scale[k]; }
-      else { beta[k] = z; dbeta_dz[k] = 1.0; }
-    }
-
-    // --- forward make_theta_L: build lower-tri Cholesky factor T per block,
-    //     caching intermediates for the reverse pass (Block type + reused
-    //     buffers are members; geometry is call-invariant so resize is a no-op
-    //     after the first call) ---
     blocks_.resize(t);
     std::vector<Block>& blocks = blocks_;
 
@@ -516,6 +505,145 @@ struct ParametricModel {
         rho_mark += nc - 1;
       }
       b_mark += nc * l[i];
+    }
+    return result;
+  }
+
+  /// \brief The number of blocks with a level direction.
+  int numLevelBlocks() const {
+    int result = 0;
+    for (int i = 0; i < t; ++i) result += has_level_direction[i] != 0;
+    return result;
+  }
+
+  /// \brief Each level-direction block's factor on the amount its level falls
+  ///        by, at the unconstrained point \p par: w = T^-1 v by a triangular
+  ///        solve, omega = K |w|^2 and a = sum_j w' z_j / omega.
+  ///
+  /// Read from the position, so it is current wherever the position is: a
+  /// stored draw row can be stale (a scale move rewrites the position and not
+  /// the row) or not yet written.
+  ///
+  /// \param result one entry per level-direction block, in block order; sized
+  ///        on the first call, its storage reused after.
+  void levelFactors(const Eigen::VectorXd& par, std::vector<LevelBlock>& result) const {
+    buildFactors(par);
+    result.resize(static_cast<size_t>(numLevelBlocks()));
+    const double* z_b_p = par.data() + off_z_b;
+    int direction_mark = 0;
+    std::size_t g = 0;
+    for (int i = 0; i < t; ++i) {
+      const Block& bl = blocks_[i];
+      const int nc = bl.nc;
+      if (has_level_direction[i] != 0) {
+        LevelBlock& factor = result[g++];
+        factor.block = i;
+        factor.w = bl.T.triangularView<Eigen::Lower>().solve(level_direction.segment(direction_mark, nc));
+        factor.omega = static_cast<double>(bl.level_count) * factor.w.squaredNorm();
+        double projection = 0.0;
+        for (int lev = 0; lev < bl.level_count; ++lev) {
+          const double* z = z_b_p + bl.b_off + lev * nc;
+          for (int c = 0; c < nc; ++c) projection += factor.w[c] * z[c];
+        }
+        factor.a = projection / factor.omega;
+      }
+      direction_mark += nc;
+    }
+  }
+
+  /// \brief Lowers each level-direction block's level by its \p d at the
+  ///        unconstrained point \p par: z_j -= d_g w_g for every level j of
+  ///        block g, which moves the block's b_j by -d_g v_g, and so the
+  ///        linear predictor by -sum_g d_g on every row.
+  /// \param factors levelFactors() at \p par, before the move.
+  /// \param d one amount per entry of \p factors.
+  void lowerLevels(Eigen::VectorXd& par, const std::vector<LevelBlock>& factors,
+                   const double* d) const {
+    double* z_b_p = par.data() + off_z_b;
+    int b_mark = 0, i = 0;
+    for (std::size_t g = 0; g < factors.size(); ++g) {
+      for (; i < factors[g].block; ++i) b_mark += p[i] * l[i];
+      const int nc = p[i];
+      for (int lev = 0; lev < l[i]; ++lev) {
+        double* z = z_b_p + b_mark + lev * nc;
+        for (int c = 0; c < nc; ++c) z[c] -= d[g] * factors[g].w[c];
+      }
+    }
+  }
+
+  /// \brief Splits the amount \p shift the forest rose by across the
+  ///        level-direction blocks, from their factors' joint distribution
+  ///        given that the amounts sum to it: Y_g ~ N(a_g, u_g) independently,
+  ///        u_g = 1 / omega_g, and d = Y - u (1'Y - shift) / U, U = 1'u. One
+  ///        block takes d = shift and draws nothing.
+  /// \param d one amount per entry of \p factors.
+  template <class RNG>
+  static void splitLevel(const std::vector<LevelBlock>& factors, double shift, RNG& rng,
+                         double* d) {
+    const std::size_t numBlocks = factors.size();
+    if (numBlocks == 1) {
+      d[0] = shift;
+      return;
+    }
+    std::normal_distribution<double> normal(0.0, 1.0);
+    double totalY = 0.0, totalU = 0.0;
+    for (std::size_t g = 0; g < numBlocks; ++g) {
+      const double u = 1.0 / factors[g].omega;
+      d[g] = factors[g].a + std::sqrt(u) * normal(rng);
+      totalY += d[g];
+      totalU += u;
+    }
+    const double excess = (totalY - shift) / totalU;
+    for (std::size_t g = 0; g < numBlocks; ++g) d[g] -= excess / factors[g].omega;
+  }
+
+  /// \brief Evaluate the log-posterior and its gradient at the unconstrained
+  ///        point `par`. Matches the walnutpie::LogpGrad concept.
+  void operator()(const Eigen::VectorXd& par, double& logp, Eigen::VectorXd& grad) const {
+    eval(par, logp, grad, nullptr);
+  }
+
+  /// \brief The log-posterior, its gradient, and (when `constrained` is
+  ///        non-null) the constrained parameter array in Stan write_array
+  ///        order. C2's WALNUTS wrapper calls this once per stored draw to
+  ///        re-emit beta/b/theta_L/aux with Stan-identical names; the sampling
+  ///        hot path calls operator() (constrained == nullptr) so no re-emission
+  ///        cost is paid per leapfrog. Parameter-independent constants are
+  ///        dropped (so the value matches Stan's log_prob up to a constant).
+  void eval(const Eigen::VectorXd& par, double& logp, Eigen::VectorXd& grad,
+            double* constrained) const {
+    // Count only the leapfrog hot path (operator() -> constrained == nullptr);
+    // the re-emission eval carries a constrained buffer and is not a leapfrog.
+    if (constrained == nullptr) ++eval_count_;
+    assert(par.size() == dim_ && "eval: position vector size must equal dim()");
+    if (grad.size() != dim_) grad.resize(dim_);
+    grad.setZero();
+    logp = 0.0;
+
+    const double* u_beta_p  = par.data() + off_u_beta;
+    const double* z_b_p     = par.data() + off_z_b;
+    const double* z_T_p     = par.data() + off_z_T;
+
+    // --- constrain rho / zeta / tau / aux and build each block's T ---
+    const AuxScale aux_scale = buildFactors(par);
+    const double au = aux_scale.au, aux = aux_scale.aux, daux_dau = aux_scale.daux_dau;
+    const double dispersion = aux, actual_aux = aux;
+    const Eigen::VectorXd& rho = rho_;
+    const Eigen::VectorXd& zeta = zeta_;
+    const Eigen::VectorXd& tau = tau_;
+    std::vector<Block>& blocks = blocks_;
+
+    // --- z_beta = affine(u_beta), beta = transform(z_beta) ---
+    z_beta_.resize(K); beta_.resize(K); dbeta_dz_.resize(K);
+    Eigen::VectorXd& z_beta = z_beta_;
+    Eigen::VectorXd& beta = beta_;
+    Eigen::VectorXd& dbeta_dz = dbeta_dz_;
+    for (int k = 0; k < K; ++k) {
+      const double z = u_beta_p[k] * dz_beta_du_[k] - z_beta_shift_[k];
+      z_beta[k] = z;
+      if (prior_dist == 1) { beta[k] = z * prior_scale[k] + prior_mean[k]; dbeta_dz[k] = prior_scale[k]; }
+      else if (prior_dist == 2) { beta[k] = CFt(z, prior_df[k]) * prior_scale[k] + prior_mean[k]; dbeta_dz[k] = dCFt(z, prior_df[k]) * prior_scale[k]; }
+      else { beta[k] = z; dbeta_dz[k] = 1.0; }
     }
 
     // --- forward make_b: b_level = T_i * z_b_level ---

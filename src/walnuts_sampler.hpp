@@ -18,6 +18,8 @@
 
 #include <ext/Rinternals.h>  // SEXP
 
+#include <vector>
+
 #include "parametric_sampler.hpp"
 
 namespace stan4bart {
@@ -37,6 +39,8 @@ struct WalnutsSampler : public ParametricSampler {
 
   void run(bool isWarmup) override;
   void ridgeMove() override;
+  bool levelFactor(double* precision, double* location) override;
+  void levelShift(double shift) override;
   void freeze() override;
 
   void getParametricMean(double* result) const override;
@@ -52,6 +56,31 @@ struct WalnutsSampler : public ParametricSampler {
   void setOffset(const double* offset) override;
   void setResponse(const double* y) override;
   void setVerbose(int level) override;
+
+  /// \brief What the level move's rebuild check reads: a frozen sampler is
+  ///        placed at a position, takes levelFactor() and levelShift(), and
+  ///        then one transition through run(), against one transition of a
+  ///        sampler built afresh at the moved position under the moved
+  ///        target from the same generator state. The two transitions agree
+  ///        bit for bit exactly when the move left the frozen sampler at the
+  ///        moved position with that position's cached log density and
+  ///        gradient.
+  struct LevelMoveCheck {
+    double precision, location;        ///< levelFactor() at the position
+    std::vector<double> split;         ///< the shift's part per level-direction block
+    std::vector<double> moved;         ///< the position after levelShift()
+    std::vector<double> next;          ///< the position after run()
+    double nextLogDensity;
+    std::vector<double> reference;     ///< the fresh sampler's transition
+    double referenceLogDensity;
+  };
+
+  /// \brief The test surface of the level move (stan4bart_level_move_check):
+  ///        runs the check above on the model of \p dataExpr from
+  ///        \p position, the generator seeded with \p seed. Throws
+  ///        std::invalid_argument where no block has a level direction.
+  static LevelMoveCheck checkLevelMove(SEXP dataExpr, const double* position,
+                                       unsigned int seed, double shift);
 
  private:
   struct Impl;

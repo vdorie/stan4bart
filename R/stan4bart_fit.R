@@ -253,6 +253,59 @@ coef_prior_scale <- function(scale, autoscale, ss, x, QR)
   as.array(pmin(.Machine$double.xmax, scale))
 }
 
+# Each random-effect block's level direction: the v with r_i' v = 1 on every
+# row i, r_i the row's entries in its level's columns of the block's part of
+# Z (n x sum(p * l), a level's p columns together), found by solving the
+# block's n x p design for the constant at lm's tolerance; NULL where no
+# solution exists. An intercept column gives its unit vector, (0 + f | g)
+# all ones and (0 + x | g) none, with no reading of column names. The
+# solution is taken rounded to that tolerance where the rounded one solves
+# the system no worse, which makes those three exact.
+level_directions <- function(Z, p, l) {
+  offsets <- c(0L, cumsum(p * l))
+  lapply(seq_along(p), function(i) {
+    columns <- offsets[i] + seq_len(p[i] * l[i])
+    design <- as.matrix(Z[, columns, drop = FALSE] %*% kronecker(rep(1, l[i]), diag(p[i])))
+    residual <- function(direction) max(abs(design %*% direction - 1))
+    direction <- qr.coef(qr(design, tol = 1e-7), rep(1, nrow(design)))
+    direction[is.na(direction)] <- 0
+    rounded <- round(direction, 7L)
+    if (residual(rounded) <= residual(direction)) direction <- rounded
+    if (residual(direction) > 1e-7) NULL else unname(direction)
+  })
+}
+
+# The random-effect fields of the parametric data list, from lme4's reTrms
+# (NULL or empty for none) and the covariance prior, for n rows.
+random_effect_data <- function(group, decov, n) {
+  if (length(group) == 0L || length(group$flist) == 0L)
+    return(list(t = 0L, p = integer(0), l = integer(0), q = 0L, len_theta_L = 0L,
+                num_non_zero = 0L, w = double(0), v = integer(0), u = rep.int(0L, n + 1L),
+                shape = double(0), scale = double(0), concentration = double(0),
+                regularization = double(0), len_concentration = 0L, len_regularization = 0L,
+                has_level_direction = integer(0), level_direction = double(0)))
+  check_reTrms(group)
+
+  Z <- t(group$Zt)
+  p <- sapply(group$cnms, FUN = length)
+  l <- sapply(attr(group$flist, "assign"), function(i) nlevels(group$flist[[i]]))
+  t <- length(l)
+  parts <- extract_sparse_parts(Z)
+  directions <- level_directions(Z, p, l)
+  list(t = t, p = as.array(p), l = as.array(l), q = ncol(Z),
+       len_theta_L = sum(choose(p, 2), p),
+       num_non_zero = length(parts$w), w = parts$w, v = parts$v - 1L, u = parts$u - 1L,
+       shape = as.array(maybe_broadcast(decov$shape, t)),
+       scale = as.array(maybe_broadcast(decov$scale, t)),
+       len_concentration = sum(p[p > 1]),
+       concentration = as.array(maybe_broadcast(decov$concentration, sum(p[p > 1]))),
+       len_regularization = sum(p > 1),
+       regularization = as.array(maybe_broadcast(decov$regularization, sum(p > 1))),
+       has_level_direction = as.integer(!vapply(directions, is.null, logical(1L))),
+       level_direction = unlist(lapply(seq_len(t), function(i)
+         if (is.null(directions[[i]])) double(p[i]) else directions[[i]])))
+}
+
 stan4bart_fit <-
   function(object,
            family,
@@ -491,63 +544,7 @@ stan4bart_fit <-
   # track of priors)
   user_covariance <- decov
   
-  if (length(group) > 0 && length(group$flist) > 0) {
-    check_reTrms(group)
-    
-    Z <- t(group$Zt)
-    
-    # don't need padding for now
-    #group <-
-    #  pad_reTrms(Ztlist = group$Ztlist,
-    #             cnms = group$cnms,
-    #             flist = group$flist)
-    # Z <- group$Z
-  
-    p <- sapply(group$cnms, FUN = length)
-    l <- sapply(attr(group$flist, "assign"), function(i) 
-      nlevels(group$flist[[i]]))
-    t <- length(l)
-    b_nms <- make_b_nms(group)
-    g_nms <- unlist(lapply(1:t, FUN = function(i) {
-      paste(group$cnms[[i]], names(group$cnms)[i], sep = "|")
-    }))
-    data.stan$t <- t
-    data.stan$p <- as.array(p)
-    data.stan$l <- as.array(l)
-    data.stan$q <- ncol(Z)
-    data.stan$len_theta_L <- sum(choose(p, 2), p)
-    
-    parts <- extract_sparse_parts(Z)
-    data.stan$num_non_zero <- length(parts$w)
-    data.stan$w <- parts$w
-    data.stan$v <- parts$v - 1L
-    data.stan$u <- parts$u - 1L
-    
-    data.stan$shape <- as.array(maybe_broadcast(decov$shape, t))
-    data.stan$scale <- as.array(maybe_broadcast(decov$scale, t))
-    data.stan$len_concentration <- sum(p[p > 1])
-    data.stan$concentration <- 
-      as.array(maybe_broadcast(decov$concentration, sum(p[p > 1])))
-    data.stan$len_regularization <- sum(p > 1)
-    data.stan$regularization <- 
-      as.array(maybe_broadcast(decov$regularization, sum(p > 1)))
-  } else {
-    data.stan$t <- 0L
-    data.stan$p <- integer(0)
-    data.stan$l <- integer(0)
-    data.stan$q <- 0L
-    data.stan$len_theta_L <- 0L
-    
-    data.stan$num_non_zero <- 0L
-    data.stan$w <- double(0)
-    data.stan$v <- integer(0)
-    data.stan$u <- rep.int(0L, length(y) + 1L)
-    
-    data.stan$shape <- data.stan$scale <- data.stan$concentration <-
-      data.stan$regularization <- rep(0, 0)
-    data.stan$len_concentration <- 0L
-    data.stan$len_regularization <- 0L
-  }
+  data.stan <- c(data.stan, random_effect_data(group, decov, length(y)))
   
   data.stan$coef_coordinate_scale <- as.array(coef_coordinate_scale)
   data.stan$X <- xtemp
@@ -803,11 +800,23 @@ stan4bart_fit <-
              is.na(ridge_move)) {
     stop("option 'stan4bart.ridge_move' must be TRUE or FALSE")
   }
+  # The level the forest shares with the group intercepts: on by default, an
+  # off switch for measuring what it buys. A user offset of a type other than
+  # "default" gives the two blocks no joint target the move could keep.
+  level_move <- getOption("stan4bart.level_move")
+  if (is.null(level_move)) {
+    level_move <- TRUE
+  } else if (!is.logical(level_move) || length(level_move) != 1L ||
+             is.na(level_move)) {
+    stop("option 'stan4bart.level_move' must be TRUE or FALSE")
+  }
+  level_move <- level_move && (length(offset) == 0L || offset_type == 0L)
 
   control.stan <- list(
     init_r = stan_args[["init_r"]] %ORifNULL% 2.0,
     skip = skip.stan,
     ridge_move = as.integer(ridge_move),
+    level_move = as.integer(level_move),
     adapt_gamma = NULL,
     adapt_delta = stan_args[["adapt_delta"]],
     adapt_kappa = NULL,
