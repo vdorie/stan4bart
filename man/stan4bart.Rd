@@ -736,7 +736,8 @@ stan4bart(formula,
   \item{\code{fit_rmse}}{iterations by chains matrix of each draw's in-sample
   root mean squared difference between the expected value and the response
   (on the probability scale for a binary response), over the rows the fit
-  used; present also when \code{keep_fits = FALSE}}
+  used and unweighted, whatever \code{weights}; present also when
+  \code{keep_fits = FALSE}}
   \item{\code{warmup}}{a list of warmup samples, containing the same objects in
   the results subsection; present only when \code{save_warmup = TRUE}}
   \item{\code{adaptation}}{present when warmup was run and \code{save_warmup} is

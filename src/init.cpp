@@ -191,6 +191,11 @@ namespace {
       failChain(SIZE_MAX), isWarmup(true), chunkBase(0), storageLength(1)
     {
     }
+    /// Whether the user's offset stands in for the BART part of the expected
+    /// value.
+    bool offsetReplacesBart() const {
+      return userOffset != NULL && offsetType == OFFSET_BART;
+    }
     ~Sampler() {
       // first, so that no run can reach the chains it would call into
       if (bartSampler != NULL) dbarts_sampler_destroy(bartSampler);
@@ -253,7 +258,7 @@ namespace {
                const double* latents)
   {
     std::size_t n = sampler.numObservations;
-    if (sampler.userOffset != NULL && sampler.offsetType == OFFSET_BART) {
+    if (sampler.offsetReplacesBart()) {
       // the user's offset replaces the BART part
       std::memcpy(chain.stanOffset.data(), sampler.userOffset, n * sizeof(double));
     } else {
@@ -363,7 +368,7 @@ namespace {
   {
     const std::size_t n = sampler.numObservations;
     const double* response = sampler.response.data();
-    const bool replacesBart = sampler.userOffset != NULL && sampler.offsetType == OFFSET_BART;
+    const bool replacesBart = sampler.offsetReplacesBart();
     double sum = 0.0;
     for (std::size_t j = 0; j < n; ++j) {
       double expected = replacesBart ? chain.bartOffset[j] + sampler.userOffset[j] : train[j];
@@ -376,7 +381,9 @@ namespace {
 
   /// The draw callback, at the draw that ends each iteration: records it, the
   /// fit less the offset it was drawn under, and hands it to the chain's
-  /// parametric part. Nothing here calls R.
+  /// parametric part. This runs on dbarts' worker threads, where nothing may
+  /// call R but Rf_pnorm5 (in inSampleRmse), which allocates nothing and
+  /// signals nothing at standard deviation 1.
   int recordDraw(void* context, const dbarts_draw* draw) noexcept
   {
     Sampler& sampler(*static_cast<Sampler*>(context));

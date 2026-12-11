@@ -176,6 +176,28 @@ expect_identical(dim(kept_warmup$warmup$fit_rmse), c(150L, 2L))
 expect_identical(dim(kept_warmup$fit_rmse), c(150L, 2L))
 expect_false(isTRUE(all.equal(kept_warmup$warmup$fit_rmse, kept_warmup$fit_rmse)))
 
+# the warmup draws' values are the warmup's own, chain by chain, for a stored
+# block and with a grouping factor, and a binary response
+for (form in list(y ~ x1 + bart(xb), z ~ x1 + bart(xb), y ~ x1 + bart(xb) + (1 | g))) {
+  fit <- do.call(fit_stan4bart, c(list(form), args[names(args) != "cores"],
+                                  list(chains = 2L, cores = 1L, save_warmup = TRUE)))
+  ev <- extract(fit, "ev", combine_chains = FALSE, include_warmup = "only")
+  resid <- matrix(ev - fit$y, dim(ev)[1L])
+  expect_equal(as.vector(fit$warmup$fit_rmse), sqrt(colMeans(resid^2)), tolerance = 1e-10,
+               info = deparse(form))
+}
+
+# the value is unweighted, whatever the weights: it is the RMSE of the expected
+# value's draws against the response, each row counting once
+weighted <- d
+for (resp in c("y", "z")) {
+  # a probit fit takes only weights of 0 and 1, and a row of weight 0 counts
+  weighted$w <- if (resp == "y") rep(c(0.5, 2), length.out = n) else rep(c(0, 1, 1), length.out = n)
+  fit <- do.call(fit_stan4bart, c(list(as.formula(paste(resp, "~ x1 + bart(xb) + (1 | g)"))),
+                                  modifyList(args, list(data = weighted)), list(weights = weighted$w)))
+  expect_equal(as.vector(fit$fit_rmse), unblocked_rmse(fit), tolerance = 1e-10, info = resp)
+}
+
 # a run shorter than the phase, which a callback or a progress line sets and the
 # stan4bart.chunk option sets for a test, leaves each draw's value in its place
 old_options <- options(stan4bart.chunk = 7L)

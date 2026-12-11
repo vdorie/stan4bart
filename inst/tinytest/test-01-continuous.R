@@ -126,6 +126,19 @@ local({
 
   expect_equal(dim(warmup)[1L] + dim(sample)[1L], dim(both)[1L])
   expect_equal(unname(rbind(warmup, sample)), unname(both))
+
+  # the random effects' and the expected value's draws follow the warmup too: the
+  # sampling part of both is the sampling draws, and the warmup part is the warmup's
+  for (type in c("indiv.ranef", "ev")) {
+    sample <- extract(fit, type, combine_chains = FALSE, include_warmup = FALSE)
+    warmup <- extract(fit, type, combine_chains = FALSE, include_warmup = "only")
+    both   <- extract(fit, type, combine_chains = FALSE, include_warmup = TRUE)
+    expect_equal(dim(both)[2L], dim(warmup)[2L] + dim(sample)[2L], info = type)
+    expect_equal(dim(warmup)[2L], 7L, info = type)
+    expect_equal(unname(both[, dim(warmup)[2L] + seq_len(dim(sample)[2L]), ]), unname(sample), info = type)
+    expect_equal(unname(both[, seq_len(dim(warmup)[2L]), ]), unname(warmup), info = type)
+    expect_false(isTRUE(all.equal(unname(warmup[, 1L, 1L]), unname(sample[, 1L, 1L]))), info = type)
+  }
 })
 
 # the internal option stan4bart.save_raw_parameters restores the raw
