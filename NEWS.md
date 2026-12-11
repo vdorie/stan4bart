@@ -215,6 +215,13 @@
 
 ## New features
 
+* `compiled_callback()` gives a callback written in C or C++, compiled for
+  instance with `Rcpp::sourceCpp()` in the session that fits, as the
+  `callback` of `stan4bart()`. It sees what an R callback sees and is called
+  at each draw on the thread that runs the chain, so the chains do not stop
+  for it. The header `stan4bart/callback.h` declares its type and the draw it
+  reads. Rcpp is now suggested, for the help's example.
+
 * A fit is checked for mixing when it finishes: the split rank-normalized
   R-hat (Vehtari et al., 2021) of `sigma`, of each grouping factor's
   standard deviations, and of the in-sample RMSE of the expected value

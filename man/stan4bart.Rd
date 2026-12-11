@@ -245,8 +245,9 @@ stan4bart(formula,
   gigabyte of per-draw blocks notes this alternative once per session.}
   \item{callback}{A function called at each draw with three arguments, the
   draw's training fits, test fits and parametric values, and with the chain
-  and iteration when it takes arguments of those names. See the Callbacks
-  section below.}
+  and iteration when it takes arguments of those names, or a callback
+  written in C or C++ given by \code{\link{compiled_callback}}. See the
+  Callbacks section below.}
   \item{stan_args}{deprecated; its entries are now arguments of
   \code{stan4bart} of the same names (\code{prior}, \code{prior_aux},
   \code{prior_covariance}, \code{QR}, \code{adapt_delta}, \code{init_r}).
@@ -661,6 +662,10 @@ stan4bart(formula,
     then the sampling iterations, then the chains, named after the first
     result. With \code{save_warmup = TRUE} the warmup draws' results are kept
     in \code{fit$warmup$callback}.
+
+    A callback written in C or C++, given by \code{\link{compiled_callback}},
+    sees the same values and is called at each draw on the thread that runs the
+    chain, so the chains do not stop for it.
   }
   \subsection{Serialization}{
     At present, \code{stan4bart} models cannot be safely \code{\link{save}}d
