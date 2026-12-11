@@ -18,6 +18,7 @@ using std::snprintf;
 #include <memory> // unique_ptr
 #include <set> // external pointers set
 #include <stdexcept> // runtime_error
+#include <string>
 #include <vector>
 
 #include <rc/util.h>
@@ -107,12 +108,19 @@ namespace {
     /// Where the draw callback records the run in progress: valid only
     /// during the run whose list it was aimed at.
     stan4bart::BartResultBuffers results;
-    /// The message of the failure that stopped this chain, empty when none
-    /// has: a fixed buffer, so that recording it cannot throw.
-    char error[256];
+    /// Whether a failure stopped this chain in the run in progress.
+    bool failed;
+    /// That failure's message, empty when it could not be recorded.
+    std::string error;
 
-    ParametricChain() : results() { error[0] = '\0'; }
+    ParametricChain() : results(), failed(false) {}
   };
+
+  /// The most iterations a run takes when the user's R callback is given. R
+  /// runs only on the main thread, so the callback reads a run's draws from
+  /// each chain's buffers after it returns; at keep_fits = FALSE those hold
+  /// this many draws.
+  const std::size_t callbackRunLength = 100;
 
   /// A fit: one dbarts sampler holding every chain, and each chain's
   /// parametric part. dbarts runs the chains on its own threads and calls the
@@ -142,6 +150,13 @@ namespace {
     bool keepFits;
     SEXP callback;
     SEXP callbackEnv;
+    /// Whether the callback's formals name chain, and iteration, which it is
+    /// then passed by name after the draw's three values.
+    bool callbackTakesChain;
+    bool callbackTakesIteration;
+    /// The length of every callback result, fixed by the fit's first;
+    /// SIZE_MAX before it.
+    std::size_t callbackLength;
 
     /// The iterations a run takes when no progress line or callback ends it
     /// sooner; 0 for a whole phase. Set only by tests, through the
@@ -158,13 +173,17 @@ namespace {
     bool isWarmup;
     /// The phase iteration of the run's first draw.
     std::size_t chunkBase;
+    /// The draws each chain's buffers hold: phase iteration i is recorded in
+    /// slot i modulo this, so a run no longer than it fills distinct slots.
+    std::size_t storageLength;
     
     Sampler() :
       userOffset(NULL), offsetType(OFFSET_DEFAULT), bartSampler(NULL),
       numObservations(0), numTestObservations(0), numPredictors(0),
       bartThin(1), kIsSampled(false), keepTrees(false), keepFits(true),
-      callback(R_NilValue), callbackEnv(R_NilValue), chunkLength(0),
-      failChain(SIZE_MAX), isWarmup(true), chunkBase(0)
+      callback(R_NilValue), callbackEnv(R_NilValue), callbackTakesChain(false),
+      callbackTakesIteration(false), callbackLength(SIZE_MAX), chunkLength(0),
+      failChain(SIZE_MAX), isWarmup(true), chunkBase(0), storageLength(1)
     {
     }
     ~Sampler() {
@@ -195,7 +214,12 @@ namespace {
   /// failure, for the main thread to raise after the run.
   int recordFailure(ParametricChain& chain, const char* message) noexcept
   {
-    snprintf(chain.error, sizeof chain.error, "%s", message);
+    chain.failed = true;
+    try {
+      chain.error = message;
+    } catch (...) {
+      // out of memory: the failure stands, its message unrecorded
+    }
     return -1;
   }
 
@@ -267,7 +291,8 @@ namespace {
     ParametricChain& chain(sampler.chains[view->chainIndex]);
     try {
       if (view->chainIndex == sampler.failChain)
-        throw std::runtime_error("a failure forced for testing");
+        // padded past 255 characters, so a test sees that no message is cut
+        throw std::runtime_error("a failure forced for testing" + std::string(300, '.'));
       stan4bart::ParametricSampler& parametric(*chain.sampler);
       // The random-effect scale's ridge is exactly traversable: rescaling a
       // block's tau and dividing that block's standardized effects by the
@@ -295,7 +320,7 @@ namespace {
       if (!sampler.responseIsBinary && view->setSigma(view, parametric.getSigma()) < 0)
         return recordFailure(chain, "the parametric part drew a residual standard deviation "
                                 "that is not finite and positive");
-      if (sampler.keepFits) parametric.sample_writer.increment();
+      parametric.sample_writer.increment();
       if (view->setOffset(view, chain.bartOffset.data()) < 0)
         return recordFailure(chain, "the parametric part drew a mean that is not finite");
     } catch (const std::exception& e) {
@@ -315,7 +340,7 @@ namespace {
     ParametricChain& chain(sampler.chains[draw->chainIndex]);
     try {
       const std::size_t n = sampler.numObservations;
-      const std::size_t slot = sampler.keepFits ? sampler.chunkBase + draw->drawIndex : 0;
+      const std::size_t slot = (sampler.chunkBase + draw->drawIndex) % sampler.storageLength;
       const stan4bart::BartResultBuffers& results(chain.results);
 
       double* fit = results.train + slot * n;
@@ -341,6 +366,7 @@ namespace {
   /// each chain's draw callback aimed at its own; unprotected on return.
   SEXP allocateChainResults(Sampler& sampler, std::size_t numSamples)
   {
+    sampler.storageLength = numSamples;
     SEXP resultsExpr = PROTECT(rc_newList(sampler.chains.size()));
     for (std::size_t c = 0; c < sampler.chains.size(); ++c) {
       SET_VECTOR_ELT(resultsExpr, c, stan4bart::allocateBartResultsExpr(
@@ -352,24 +378,48 @@ namespace {
     return resultsExpr;
   }
 
-  /// Raises the failure of the lowest-numbered chain that failed, if any did.
+  /// Raises the failure of the lowest-numbered chain that failed, if any did,
+  /// as an error of the fit rather than of the internal call.
   void raiseChainFailure(const Sampler& sampler)
   {
-    for (std::size_t c = 0; c < sampler.chains.size(); ++c)
-      if (sampler.chains[c].error[0] != '\0')
-        Rf_error("chain " SIZE_T_SPECIFIER ": %s", c + 1, sampler.chains[c].error);
+    for (std::size_t c = 0; c < sampler.chains.size(); ++c) {
+      const ParametricChain& chain(sampler.chains[c]);
+      if (chain.failed)
+        Rf_errorcall(R_NilValue, "chain " SIZE_T_SPECIFIER ": %s", c + 1,
+                     chain.error.empty() ? "a failure whose message could not be recorded"
+                                         : chain.error.c_str());
+    }
   }
 
   /// A callback's results over numIter iterations, shaped and named after its
   /// first, unprotected on return.
   SEXP allocateCallbackResults(SEXP firstResult, int numIter);
 
+  /// The user's callback call, built once per run: the cells of its
+  /// arguments, each evaluation putting fresh vectors in them since the
+  /// callback may keep what it is given, and the parametric values' names.
+  /// The chain and iteration cells are R_NilValue where the callback takes
+  /// neither.
+  struct CallbackCall {
+    SEXP call;
+    SEXP trainCell;
+    SEXP testCell;
+    SEXP parametersCell;
+    SEXP chainCell;
+    SEXP iterationCell;
+    SEXP parameterNames;
+  };
+
+  /// Builds the callback call for a run. Returns, unprotected, a list from
+  /// which everything in \p result is reachable.
+  SEXP buildCallbackCall(const Sampler& sampler, CallbackCall& result);
+
   /// Evaluates the user's callback on the chain's draw at the phase's
-  /// iteration iter and stores what it returns in the chain's slot of
-  /// callbackResults. The arguments are the callback call's own vectors.
-  void evaluateCallback(const Sampler& sampler, std::size_t chainIndex, int iter, int numIter,
-                        SEXP callbackClosure, SEXP yhatTrain, SEXP yhatTest, SEXP stanPars,
-                        SEXP callbackResults);
+  /// iteration \p iter, read from the chain's buffers, and stores what it
+  /// returns in the chain's element of \p callbackResults. Every result has
+  /// the length of the fit's first, or the fit stops.
+  void evaluateCallback(Sampler& sampler, const CallbackCall& call, std::size_t chainIndex,
+                        int iter, int numIter, SEXP callbackResults);
 }
 
 extern "C" {
@@ -616,50 +666,30 @@ extern "C" {
     std::size_t numChains = sampler.chains.size();
     bool hasCallback = sampler.callback != R_NilValue;
 
-    SEXP callbackClosure = R_NilValue;
-    SEXP yhat_train = R_NilValue;
-    SEXP yhat_test = R_NilValue;
-    SEXP stan_pars = R_NilValue;
+    CallbackCall callbackCall;
     SEXP callbackResults = R_NilValue;
     unsigned int protectCount = 0;
     if (hasCallback) {
-      const stan4bart::ParametricSampler& parametric(*sampler.chains[0].sampler);
-      yhat_train = PROTECT(rc_newReal(sampler.numObservations));
-      ++protectCount;
-      if (sampler.numTestObservations > 0) {
-        yhat_test = PROTECT(rc_newReal(sampler.numTestObservations));
-        ++protectCount;
-      }
-      stan_pars = PROTECT(rc_newReal(parametric.num_pars));
-      ++protectCount;
-      SEXP stan_par_names = PROTECT(rc_newCharacter(parametric.num_pars));
-      ++protectCount;
-      std::size_t pos = 0;
-      for (std::size_t i = 0; i < parametric.sample_names.size(); ++i)
-        SET_STRING_ELT(stan_par_names, pos++, Rf_mkChar(parametric.sample_names[i].c_str()));
-      for (std::size_t i = 0; i < parametric.sampler_names.size(); ++i)
-        SET_STRING_ELT(stan_par_names, pos++, Rf_mkChar(parametric.sampler_names[i].c_str()));
-      for (std::size_t i = 0; i < parametric.constrained_param_names.size(); ++i)
-        SET_STRING_ELT(stan_par_names, pos++, Rf_mkChar(parametric.constrained_param_names[i].c_str()));
-      rc_setNames(stan_pars, stan_par_names);
-        
-      callbackClosure = PROTECT(Rf_lang4(sampler.callback, yhat_train, yhat_test, stan_pars));
-      ++protectCount;
-      // one per chain, allocated at the callback's first result
+      PROTECT(buildCallbackCall(sampler, callbackCall));
+      // one per chain, allocated at its first result
       callbackResults = PROTECT(rc_newList(numChains));
-      ++protectCount;
+      protectCount += 2;
     }
     
-    // The draws land in R vectors PROTECTed here, so a dbarts entry that
-    // raises mid-phase - an interrupt, or a warning a handler turns into an
-    // error - leaves nothing for this frame to free.
-    std::size_t numStorageSamples = sampler.keepFits ? numIter : 1;
+    // Each chain's buffers hold the phase's draws when the fit keeps them,
+    // else a callback's run of them, which it reads when the run returns, or
+    // else the latest draw alone. The draws land in R vectors PROTECTed here,
+    // so a dbarts entry that raises mid-phase - an interrupt, or a warning a
+    // handler turns into an error - leaves nothing for this frame to free.
+    std::size_t numStorageSamples = sampler.keepFits ? static_cast<std::size_t>(numIter) :
+      hasCallback ? std::min(static_cast<std::size_t>(numIter), callbackRunLength) : 1;
     SEXP bartResultsExpr = PROTECT(allocateChainResults(sampler, numStorageSamples));
     ++protectCount;
     for (std::size_t c = 0; c < numChains; ++c) {
       ParametricChain& chain(sampler.chains[c]);
       chain.sampler->sample_writer.resize(chain.sampler->num_pars, numStorageSamples);
-      chain.error[0] = '\0';
+      chain.failed = false;
+      chain.error.clear();
     }
     
     if (sampler.keepTrees)
@@ -671,7 +701,8 @@ extern "C" {
     
     // One dbarts run takes the whole phase, unless a progress line or the
     // callback is due sooner: a run's length cannot move a draw. Each line
-    // prints before the iteration it counts runs, so a run ends there.
+    // prints before the iteration it counts runs, so a run ends there. After
+    // each run the callback sees every chain's draws of it, chain by chain.
     sampler.isWarmup = isWarmup;
     bool printsProgress = sampler.refresh > 0 && sampler.verbose > 1;
     int iter = 0;
@@ -684,7 +715,8 @@ extern "C" {
         end = std::min(end, iter + static_cast<int>(sampler.chunkLength));
       if (printsProgress)
         end = std::min(end, ((iter + 1) / sampler.refresh + 1) * sampler.refresh - 1);
-      if (hasCallback) end = iter + 1;
+      if (hasCallback)
+        end = std::min(end, iter + static_cast<int>(callbackRunLength));
 
       sampler.chunkBase = static_cast<std::size_t>(iter);
       dbarts_sampler_run(sampler.bartSampler, 0, static_cast<std::size_t>(end - iter), NULL);
@@ -692,8 +724,8 @@ extern "C" {
 
       if (hasCallback)
         for (std::size_t c = 0; c < numChains; ++c)
-          evaluateCallback(sampler, c, iter, numIter, callbackClosure, yhat_train, yhat_test,
-                           stan_pars, callbackResults);
+          for (int i = iter; i < end; ++i)
+            evaluateCallback(sampler, callbackCall, c, i, numIter, callbackResults);
       iter = end;
     }
     
@@ -846,6 +878,10 @@ void initializeSamplerFromExpression(Sampler& sampler, SEXP commonControlExpr)
   sampler.callbackEnv = rc_getListElement(commonControlExpr, "callbackEnv");
   if (sampler.callbackEnv != R_NilValue && !Rf_isEnvironment(sampler.callbackEnv))
     Rf_error("callbackEnv must be an environment or NULL");
+  sampler.callbackTakesChain = rc_getBool(rc_getListElement(commonControlExpr, "callback_chain"),
+    "callback_chain", RC_NA | RC_NO, RC_END);
+  sampler.callbackTakesIteration = rc_getBool(rc_getListElement(commonControlExpr,
+    "callback_iteration"), "callback_iteration", RC_NA | RC_NO, RC_END);
 
   sampler.chunkLength = static_cast<std::size_t>(
     rc_getInt(rc_getListElement(commonControlExpr, "chunk"), "chunk",
@@ -900,30 +936,99 @@ SEXP allocateCallbackResults(SEXP firstResult, int numIter)
   return result;
 }
 
-void evaluateCallback(const Sampler& sampler, std::size_t chainIndex, int iter, int numIter,
-                      SEXP callbackClosure, SEXP yhatTrain, SEXP yhatTest, SEXP stanPars,
-                      SEXP callbackResults)
+SEXP buildCallbackCall(const Sampler& sampler, CallbackCall& result)
+{
+  const stan4bart::ParametricSampler& parametric(*sampler.chains[0].sampler);
+  SEXP holder = PROTECT(rc_newList(2));
+  result.parameterNames = rc_newCharacter(parametric.num_pars);
+  SET_VECTOR_ELT(holder, 1, result.parameterNames);
+  std::size_t pos = 0;
+  for (const std::vector<std::string>* names :
+       { &parametric.sample_names, &parametric.sampler_names, &parametric.constrained_param_names })
+    for (const std::string& name : *names)
+      SET_STRING_ELT(result.parameterNames, pos++, Rf_mkChar(name.c_str()));
+
+  result.call = Rf_lang4(sampler.callback, R_NilValue, R_NilValue, R_NilValue);
+  SET_VECTOR_ELT(holder, 0, result.call);
+  result.trainCell = CDR(result.call);
+  result.testCell = CDR(result.trainCell);
+  result.parametersCell = CDR(result.testCell);
+  // a named argument cell after the last, reachable from the call
+  SEXP last = result.parametersCell;
+  auto append = [&last](const char* name) {
+    SETCDR(last, Rf_cons(R_NilValue, R_NilValue));
+    last = CDR(last);
+    SET_TAG(last, Rf_install(name));
+    return last;
+  };
+  result.chainCell = sampler.callbackTakesChain ? append("chain") : R_NilValue;
+  result.iterationCell = sampler.callbackTakesIteration ? append("iteration") : R_NilValue;
+  UNPROTECT(1);
+  return holder;
+}
+
+void evaluateCallback(Sampler& sampler, const CallbackCall& call, std::size_t chainIndex,
+                      int iter, int numIter, SEXP callbackResults)
 {
   const ParametricChain& chain(sampler.chains[chainIndex]);
-  std::size_t slot = sampler.keepFits ? static_cast<std::size_t>(iter) : 0;
-  std::memcpy(REAL(yhatTrain), chain.results.train + slot * sampler.numObservations,
+  const std::size_t slot = static_cast<std::size_t>(iter) % sampler.storageLength;
+  // each vector is in the protected call once set
+  SETCAR(call.trainCell, rc_newReal(sampler.numObservations));
+  std::memcpy(REAL(CAR(call.trainCell)), chain.results.train + slot * sampler.numObservations,
               sampler.numObservations * sizeof(double));
-  if (yhatTest != R_NilValue)
-    std::memcpy(REAL(yhatTest), chain.results.test + slot * sampler.numTestObservations,
+  if (sampler.numTestObservations > 0) {
+    SETCAR(call.testCell, rc_newReal(sampler.numTestObservations));
+    std::memcpy(REAL(CAR(call.testCell)), chain.results.test + slot * sampler.numTestObservations,
                 sampler.numTestObservations * sizeof(double));
-  // the row the iteration's parametric step wrote, behind the writer when it
-  // moves on
-  chain.sampler->copyOutParameters(REAL(stanPars), sampler.keepFits ? -1 : 0);
+  }
+  SETCAR(call.parametersCell, rc_newReal(Rf_xlength(call.parameterNames)));
+  chain.sampler->copyOutParameters(REAL(CAR(call.parametersCell)), slot);
+  rc_setNames(CAR(call.parametersCell), call.parameterNames);
 
-  SEXP iterResult = PROTECT(Rf_eval(callbackClosure, sampler.callbackEnv));
-  if (iterResult != R_NilValue && rc_getLength(iterResult) > 0) {
-    std::size_t length = rc_getLength(iterResult);
+  // counted over the fit, warmup first, as the iter argument counts
+  const int iteration = iter + 1 + (sampler.isWarmup ? 0 : sampler.defaultWarmup);
+  if (call.chainCell != R_NilValue)
+    SETCAR(call.chainCell, Rf_ScalarInteger(static_cast<int>(chainIndex + 1)));
+  if (call.iterationCell != R_NilValue) SETCAR(call.iterationCell, Rf_ScalarInteger(iteration));
+
+  SEXP iterResult = PROTECT(Rf_eval(call.call, sampler.callbackEnv));
+  switch (TYPEOF(iterResult)) {
+    case NILSXP:
+    case REALSXP:
+    break;
+    case INTSXP:
+    case LGLSXP:
+    if (!Rf_isFactor(iterResult)) {
+      iterResult = Rf_coerceVector(iterResult, REALSXP);
+      UNPROTECT(1);
+      PROTECT(iterResult);
+      break;
+    }
+    [[fallthrough]];
+    default:
+    Rf_errorcall(R_NilValue, "callback returned a %s at chain " SIZE_T_SPECIFIER
+                 ", iteration %d; it must return a numeric vector or NULL",
+                 Rf_isFactor(iterResult) ? "factor" : Rf_type2char(TYPEOF(iterResult)),
+                 chainIndex + 1, iteration);
+  }
+
+  // the results are sized by the first, so every later one must match it
+  const std::size_t length = static_cast<std::size_t>(Rf_xlength(iterResult));
+  if (sampler.callbackLength == SIZE_MAX) sampler.callbackLength = length;
+  if (length != sampler.callbackLength)
+    Rf_errorcall(R_NilValue, "callback returned " SIZE_T_SPECIFIER " values at chain "
+                 SIZE_T_SPECIFIER ", iteration %d, where its first result had "
+                 SIZE_T_SPECIFIER "; every result must have the same length",
+                 length, chainIndex + 1, iteration, sampler.callbackLength);
+
+  if (length > 0) {
     SEXP results = VECTOR_ELT(callbackResults, chainIndex);
     if (results == R_NilValue) {
       results = allocateCallbackResults(iterResult, numIter);
       SET_VECTOR_ELT(callbackResults, chainIndex, results);
     }
-    std::memcpy(REAL(results) + iter * length, REAL(iterResult), length * sizeof(double));
+    std::memcpy(REAL(results) + static_cast<std::size_t>(iter) * length, REAL(iterResult),
+                length * sizeof(double));
   }
   UNPROTECT(1);
 }

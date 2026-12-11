@@ -107,11 +107,11 @@ struct ParametricSampler {
 
   virtual void setVerbose(int level) = 0;
 
-  /// \brief Copy the full num_pars row at column `offset` from x_curr out
+  /// \brief Copy out the full num_pars row \p row of the draw buffer
   ///        (shared: both backends store into sample_writer identically).
-  void copyOutParameters(double* result, int offset) const {
-    std::memcpy(result, const_cast<const double*>(sample_writer.x_curr) + offset * num_pars,
-                num_pars * sizeof(double));
+  void copyOutParameters(double* result, std::size_t row) const {
+    std::memcpy(result, sample_writer.x_base + row * sample_writer.num_pars,
+                sample_writer.num_pars * sizeof(double));
   }
 };
 

@@ -185,3 +185,122 @@ for (keep_fits in c(TRUE, FALSE)) for (keepTrees in c(TRUE, FALSE)) {
   expect_identical(extract(fit, "callback", combine_chains = FALSE), fit$callback, info = info)
   expect_identical(c(extract(fit, "callback")), c(fit$callback), info = info)
 }
+
+# A callback that names chain and iteration is passed them. It sees each
+# chain's draws in order, warmup first, the iteration counted over the fit.
+# The sampling phase is longer than one run of a fit with a callback, 100
+# iterations, so its draws are read across a run's end, and at
+# keep_fits = FALSE from storage holding fewer draws than the phase.
+fit_long <- function(callback, ..., chains = 2L, cores = 2L, warmup = 3L, verbose = -1L)
+  stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 | g.2), data = df.train,
+            test = df.test, verbose = verbose, chains = chains, cores = cores, warmup = warmup,
+            iter = 108L, bart_args = list(n.trees = 11L), seed = 1L, callback = callback, ...)
+seen <- new.env()
+indexed <- function(yhat.train, yhat.test, stan_pars, chain, iteration) {
+  seen$chain <- c(seen$chain, chain)
+  seen$iteration <- c(seen$iteration, iteration)
+  c(chain = chain, iteration = iteration, yhat.train[1:2], yhat.test[1:2], aux = stan_pars[["aux.1"]])
+}
+calls <- function() {
+  result <- split(seen$iteration, seen$chain)
+  rm(list = ls(seen), envir = seen)
+  result
+}
+kept <- fit_long(indexed, save_warmup = TRUE)
+expect_identical(calls(), list("1" = 1:108, "2" = 1:108))
+for (chain in 1:2) {
+  values <- kept$callback[, , chain]
+  info <- paste("chain", chain)
+  expect_identical(unname(values["chain", ]), rep(as.double(chain), 105L), info = info)
+  expect_identical(unname(values["iteration", ]), as.double(4:108), info = info)
+  expect_identical(unname(values[3:4, ]), unname(kept$bart_train[1:2, , chain]), info = info)
+  expect_identical(unname(values[5:6, ]), unname(kept$bart_test[1:2, , chain]), info = info)
+  expect_identical(unname(values["aux", ]), unname(kept$stan["aux.1", , chain]), info = info)
+  warmup <- kept$warmup$callback[, , chain]
+  expect_identical(unname(warmup["iteration", ]), as.double(1:3), info = info)
+  expect_identical(unname(warmup[3:4, ]), unname(kept$warmup$bart_train[1:2, , chain]), info = info)
+  expect_identical(unname(warmup["aux", ]), unname(kept$warmup$stan["aux.1", , chain]), info = info)
+}
+expect_identical(dimnames(kept$callback)[[1L]],
+                 c("chain", "iteration", "", "", "", "", "aux"))
+
+# The same results with the fits not kept, warmup not saved, one thread or one
+# chain; the callback still sees every warmup draw.
+not_kept <- fit_long(indexed, keep_fits = FALSE)
+expect_identical(calls(), list("1" = 1:108, "2" = 1:108))
+expect_identical(not_kept$callback, kept$callback)
+expect_null(not_kept$warmup$callback)
+expect_identical(fit_long(indexed, cores = 1L)$callback, kept$callback)
+invisible(calls())
+one <- fit_long(indexed, chains = 1L, cores = 1L, keep_fits = FALSE)
+expect_identical(calls(), list("1" = 1:108))
+expect_identical(unname(one$callback[, , 1L]), unname(kept$callback[, , 1L]))
+# so too a phase of more than one run at keep_fits = FALSE, and runs ended by
+# progress lines
+long_warmup <- fit_long(indexed, keep_fits = FALSE, warmup = 104L, save_warmup = TRUE)
+invisible(calls())
+progress <- NULL
+output <- capture.output(progress <- suppressMessages(fit_long(indexed, keep_fits = FALSE, warmup = 104L,
+                                                               save_warmup = TRUE, verbose = 2L,
+                                                               refresh = 30L)))
+# PRECONDITION: the progress lines end runs inside each phase
+expect_identical(grep("^  iter", output, value = TRUE), c("  iter 030 / 104", "  iter 060 / 104", "  iter 090 / 104"))
+expect_identical(calls(), list("1" = 1:108, "2" = 1:108))
+expect_identical(progress$callback, long_warmup$callback)
+expect_identical(progress$warmup$callback, long_warmup$warmup$callback)
+expect_identical(long_warmup$warmup$callback[, , 2L],
+                 fit_long(indexed, warmup = 104L, save_warmup = TRUE)$warmup$callback[, , 2L])
+invisible(calls())
+
+# chain and iteration go by name, wherever the callback puts them
+reordered <- function(iteration, yhat.train, yhat.test, stan_pars) iteration
+expect_identical(c(fit_long(reordered, chains = 1L, cores = 1L)$callback), as.double(4:108))
+
+# a callback takes the draw's three values, with chain and iteration besides
+for (callback in list(function(yhat.train, yhat.test) 1,
+                      function(yhat.train, yhat.test, stan_pars, draw) 1,
+                      function(yhat.train, yhat.test, stan_pars, ...) 1))
+  expect_error(fit_long(callback), paste0("callback must take three arguments, the draw's training ",
+                                          "fits, test fits and parametric values, and may also take ",
+                                          "'chain' and 'iteration'"), fixed = TRUE)
+
+# Every result has the length of the first, so that none is written past the
+# space the first set; the error names the chain and iteration.
+grows <- function(yhat.train, yhat.test, stan_pars, chain, iteration)
+  if (chain == 2L && iteration == 50L) c(1, 2) else 1
+failure <- tryCatch(fit_long(grows), error = identity)
+expect_identical(conditionMessage(failure),
+                 paste("callback returned 2 values at chain 2, iteration 50, where its first result",
+                       "had 1; every result must have the same length"))
+expect_null(conditionCall(failure))
+stops <- function(yhat.train, yhat.test, stan_pars, iteration) if (iteration < 5L) 1
+expect_error(fit_long(stops), "callback returned 0 values at chain 1, iteration 5, where its first result had 1",
+             fixed = TRUE)
+# a callback returning NULL keeps nothing
+expect_null(fit_long(function(yhat.train, yhat.test, stan_pars) NULL)$callback)
+# an integer or logical result is kept as numbers; anything else is refused
+counts <- fit_long(function(yhat.train, yhat.test, stan_pars) c(n = sum(yhat.train > 0), any(yhat.test > 0)),
+                   keep_fits = FALSE)
+expect_identical(typeof(counts$callback), "double")
+expect_identical(dimnames(counts$callback)[[1L]], c("n", ""))
+expect_error(fit_long(function(yhat.train, yhat.test, stan_pars) "a"),
+             "callback returned a character at chain 1, iteration 1; it must return a numeric vector or NULL",
+             fixed = TRUE)
+
+# what a callback keeps is not overwritten by a later draw
+first <- new.env()
+keeper <- function(yhat.train, yhat.test, stan_pars) {
+  if (is.null(first$train)) {
+    first$train <- yhat.train
+    first$test <- yhat.test
+    first$pars <- stan_pars
+  }
+  NULL
+}
+kept <- fit_long(keeper, chains = 1L, cores = 1L, save_warmup = TRUE)
+expect_identical(unname(first$train), unname(kept$warmup$bart_train[, 1L, 1L]))
+expect_identical(unname(first$test), unname(kept$warmup$bart_test[, 1L, 1L]))
+common <- intersect(names(first$pars), rownames(kept$warmup$stan))
+# PRECONDITION: the fit stores the parametric values the callback sees
+expect_true(length(common) > 2L)
+expect_identical(first$pars[common], kept$warmup$stan[common, 1L, 1L])

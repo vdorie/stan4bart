@@ -241,9 +241,10 @@ stan4bart(formula,
   \code{\link[=stan4bart-generics]{predict}} instead - those generics work
   unchanged under either setting. A \code{"fits"} fit retaining more than a
   gigabyte of per-draw blocks notes this alternative once per session.}
-  \item{callback}{A function that will be called at each iteration, accepting
-  three arguments: \code{yhat.train}, \code{yhat.test}, \code{stan_pars}.
-  See details for more information.}
+  \item{callback}{A function called at each draw with three arguments, the
+  draw's training fits, test fits and parametric values, and with the chain
+  and iteration when it takes arguments of those names. See the Callbacks
+  section below.}
   \item{stan_args}{deprecated; its entries are now arguments of
   \code{stan4bart} of the same names (\code{prior}, \code{prior_aux},
   \code{prior_covariance}, \code{QR}, \code{adapt_delta}, \code{init_r}).
@@ -613,7 +614,8 @@ stan4bart(formula,
     drawn from R's generator when the fit starts, after
     \code{\link{set.seed}(seed)} when \code{seed} is given, and each depends
     only on what was drawn and the chain's number. So draws do not depend on
-    \code{cores}, and chain 1 of a fit is the one-chain fit at the same seed.
+    \code{cores}, and chain \eqn{c} of a fit is the same at the same seed
+    whatever the number of chains; chain 1 is the one-chain fit.
     An unseeded fit advances R's generator; a seeded one puts it back
     afterwards. A seed in \code{bart_args} gives each chain's BART part its
     own seed, derived from that value and the chain's number, as it does in
@@ -626,21 +628,34 @@ stan4bart(formula,
   \subsection{Callbacks}{
     Callbacks can be used to avoid expensive memory allocation, aggregating
     results as the sampler proceeds instead of waiting until the end. A callback
-    funtion must accept the arguments:
+    function takes three arguments, in this order:
     \itemize{
       \item \code{yhat.train} - BART predictions of the expected value of the
-      training data, conditioned on the Stan parameters
+      training data, conditioned on the parametric component's values
       \item \code{yhat.test} - when applicable, the same values as above but
       for the test data; \code{NULL} otherwise
       \item \code{stan_pars} - named vector of parametric-component samples,
       including fixed and random effects and variance parameters
     }
-    The callback is called on the main R thread, after each iteration, for
-    every chain in turn.
+    A callback that also takes an argument named \code{chain} is passed the
+    draw's chain number, and one named \code{iteration} its iteration, counted
+    from 1 at the first warmup draw to \code{iter}, so that the warmup draws
+    are those at most \code{warmup}.
 
-    It is expected that the callback will return a vector of the same length
-    each time. If not, invalid memory writes will likely result. If the
-    result of the callback has names, they will be added to the result.
+    The callback is called on the main R thread at every draw, warmup
+    included. It sees each chain's draws in order, with the chains' draws
+    interleaved, so a callback that keeps state for each chain takes
+    \code{chain}. The chains run on their threads for up to 100 iterations at
+    a time, and the callback then reads those draws from storage. With
+    \code{keep_fits = FALSE} that storage holds up to 100 draws of the
+    training and test fits for each chain.
+
+    The callback returns a numeric vector, or \code{NULL}, of the same length
+    at every draw; a result of another length stops the fit. Its results are
+    kept in \code{fit$callback}, an array of the result's own dimensions,
+    then the sampling iterations, then the chains, named after the first
+    result. With \code{save_warmup = TRUE} the warmup draws' results are kept
+    in \code{fit$warmup$callback}.
   }
   \subsection{Serialization}{
     At present, \code{stan4bart} models cannot be safely \code{\link{save}}d

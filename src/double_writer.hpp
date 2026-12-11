@@ -68,11 +68,11 @@ struct double_writer {
     }
     std::memcpy(x_curr, state.data(), num_pars * sizeof(double));
   }
+  /// Moves to the next row, from the last back to the first: the rows are a
+  /// ring, so a buffer shorter than the draws holds the latest of them.
   void increment() {
     x_curr += num_pars;
-  }
-  void decrement() {
-    x_curr -= num_pars;
+    if (x_curr == x_base + num_pars * num_samples) x_curr = x_base;
   }
   void reset() {
     x_curr = x_base;

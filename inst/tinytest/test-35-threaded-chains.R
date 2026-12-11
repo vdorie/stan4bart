@@ -44,6 +44,10 @@ for (cores in 1:2) {
   expect_identical(four$bart_train[, , 1L], one$bart_train[, , 1L])
   expect_identical(four$stan[, , 1L], one$stan[, , 1L])
 }
+# and chain c is the same whatever the chain count
+two <- fit_continuous(chains = 2L, cores = 2L)
+expect_identical(three$bart_train[, , 2L], two$bart_train[, , 2L])
+expect_identical(three$stan[, , 2L], two$stan[, , 2L])
 
 # Each chain's BART part draws under its own parametric part's residual
 # standard deviation (aux.1): the BART sigma recorded at each draw is the aux.1
@@ -119,20 +123,23 @@ expect_identical(fit_continuous(chains = 2L, cores = 2L, callback = callback, ke
                  kept$callback)
 expect_identical(fit_continuous(chains = 2L, cores = 1L, callback = callback)$callback, kept$callback)
 
-# A chain's failure stops every chain with one error naming it; nothing warns
-# and nothing is rerun. The BART range is the response's own, so that no
-# initial fit runs: without lme4, a Suggests, the mixed model's range warns
-# that lme4 is missing, a warning before the run and not of the failure.
+# A chain's failure stops every chain with one error naming it, its message
+# whole (the forced one runs past 255 characters) and no internal call;
+# nothing warns and nothing is rerun. The BART range is the response's own, so
+# that no initial fit runs: without lme4, a Suggests, the mixed model's range
+# warns that lme4 is missing, a warning before the run and not of the failure.
 for (cores in 1:2) {
   warnings <- 0L
   failure <- with_options(list(stan4bart.fail_chain = 2L), withCallingHandlers(
     tryCatch(fit_continuous(chains = 3L, cores = cores, bart_range = "response"),
-             error = conditionMessage),
+             error = identity),
     warning = function(w) {
       warnings <<- warnings + 1L
       invokeRestart("muffleWarning")
     }))
-  expect_identical(failure, "chain 2: a failure forced for testing")
+  expect_identical(conditionMessage(failure),
+                   paste0("chain 2: a failure forced for testing", strrep(".", 300L)))
+  expect_null(conditionCall(failure))
   expect_identical(warnings, 0L)
 }
 expect_error(with_options(list(stan4bart.fail_chain = 0L), fit_continuous(chains = 1L, cores = 1L)),

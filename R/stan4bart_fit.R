@@ -638,10 +638,18 @@ stan4bart_fit <-
     stop("'keep_fits' must be TRUE or FALSE")
   if (!is.logical(save_warmup) || length(save_warmup) != 1L || is.na(save_warmup))
     stop("'save_warmup' must be TRUE or FALSE")
+  # a callback takes the draw's three values, and chain and iteration by name
+  # when its formals name them, so that 0.0-13's three-argument form runs
+  callback_names <- NULL
   if (!is.null(callback)) {
     if (!is.function(callback)) stop("callback must be a function")
-    if (length(formals(callback)) != 3L) stop("callback function must take exactly 3 arguments")
+    callback_names <- names(formals(callback))
+    if (length(setdiff(callback_names, c("chain", "iteration"))) != 3L)
+      stop("callback must take three arguments, the draw's training fits, test fits and ",
+           "parametric values, and may also take 'chain' and 'iteration'")
   }
+  callback_chain <- "chain" %in% callback_names
+  callback_iteration <- "iteration" %in% callback_names
   
   # dbarts spells the leaf prior 'leaf.prior'; dbartsSpec does not take the
   # old name, so it is refused here naming the new one rather than reported as
@@ -810,6 +818,7 @@ stan4bart_fit <-
                           offset, offset_type,
                           bart_offset_init, sigma_init, range_bart,
                           keep_fits, save_warmup, callback, callbackEnv,
+                          callback_chain, callback_iteration,
                           chunk = test_option_count("stan4bart.chunk"),
                           fail_chain = test_option_count("stan4bart.fail_chain"))
 
