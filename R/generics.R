@@ -69,7 +69,7 @@ check_warmup_stored <- function(object, include_warmup) {
   if (wants_warmup && is.null(object$warmup))
     stop("this fit was created with save_warmup = FALSE, so full warmup draws were not ",
          "stored; refit with save_warmup = TRUE to inspect them. A thinned warmup trace is ",
-         "in 'fit$warmup_trace' and the frozen tuning summaries in 'fit$adaptation'.",
+         "in 'fit$adaptation$trace' and the frozen tuning summaries in 'fit$adaptation'.",
          call. = FALSE)
   invisible(NULL)
 }

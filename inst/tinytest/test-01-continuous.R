@@ -98,6 +98,9 @@ expect_true(all(is.finite(fit$adaptation$mean_leapfrog_warmup) & fit$adaptation$
 expect_error(extract(fit, "fixef", include_warmup = TRUE), "save_warmup = FALSE")
 expect_error(extract(fit, "fixef", include_warmup = "only"), "save_warmup = FALSE")
 expect_error(as.array(fit, include_warmup = TRUE), "save_warmup = FALSE")
+# and points to the thinned trace the fit keeps in its place
+expect_error(extract(fit, "fixef", include_warmup = TRUE), "'fit$adaptation$trace'", fixed = TRUE)
+expect_identical(dim(fit$adaptation$trace$stan)[3L], n_chains)
 
 # extract include_samples works correctly with save_warmup = TRUE
 # local() so the warmup-storing refit does not displace the shared 'fit'
