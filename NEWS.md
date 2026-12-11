@@ -2,6 +2,23 @@
 
 ## Sampler
 
+* The level the BART fit shares with the group intercepts is now drawn once per
+  sampling iteration by an exact move, on by default. Adding a constant to the
+  BART fit and taking it off a grouping factor's intercepts leaves the
+  likelihood unchanged, so only the priors tell the two apart, and the
+  alternation between the BART and parametric blocks moved that common level
+  slowly: its lag-1 autocorrelation read 0.97 to 0.99 on every design measured,
+  at any `skip`, as in 0.0-13. The BART component now draws the shift from its
+  exact conditional given its leaf prior and the intercepts' prior, moving its
+  fit, and the parametric component takes the same shift off its group effects.
+  The move applies to every random-effect block whose design holds a constant -
+  `(1 | g)`, `(1 + x | g)`, `(0 + f | g)` - for continuous and binary responses
+  with no offset or `offset_type = "default"`; a model without such a block, a
+  BART component with a linear or gp leaf, and warmup draw as before. The
+  posterior is unchanged; seeded draws of a model with such a block change from
+  the first sampling draw. The option `stan4bart.level_move = FALSE` turns the
+  move off.
+
 * The parametric conditional (fixed effects, lme4-style random effects, and
   the residual sd for continuous responses) is now drawn with a hand-derived
   analytic log-posterior gradient and the WALNUTS sampler (from the Walnutpie library, vendored from

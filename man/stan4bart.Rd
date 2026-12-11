@@ -499,11 +499,15 @@ stan4bart(formula,
     \code{stan4bart} builds the BART control and data itself, so give the
     control's settings as \code{bart_args} entries.
 
-    Two settings of the sampler are for measurement and debugging and are not
+    Three settings of the sampler are for measurement and debugging and are not
     arguments. The option \code{stan4bart.ridge_move} (default \code{TRUE})
     switches the exact slice move that draws the random-effect scale once per
     sweep along the curve that rescales a grouping factor's standard
-    deviation; the option \code{stan4bart.save_raw_parameters} (default
+    deviation; the option \code{stan4bart.level_move} (default \code{TRUE})
+    switches the exact move that draws, once per sampling iteration, the level
+    the BART component shares with the intercepts of every random-effect term
+    whose design holds a constant, moving the one and the others by the same
+    amount in opposite directions; the option \code{stan4bart.save_raw_parameters} (default
     \code{FALSE}), when \code{TRUE}, keeps the raw unconstrained rows of the
     stored parametric draw and its placeholder diagnostic rows.
 
