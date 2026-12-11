@@ -45,8 +45,8 @@ compiled_callback(pointer, length = 1L)
   platform.
 
   \code{stan4bart_makeCallbackPointer(callback, context)} builds the pointer:
-  \code{context} is an external pointer whose address the callback receives as
-  its \code{context}, or \code{R_NilValue}. Include R's headers, for instance
+  \code{context} is an external pointer, whose held address the callback
+  receives as its \code{context}, or \code{R_NilValue}. Include R's headers, for instance
   through \file{Rcpp.h}, before \file{stan4bart/callback.h}. The pointer
   holds the address of a function in the library that defines it, so it is
   valid only while that library stays loaded: create it in the session that

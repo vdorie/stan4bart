@@ -99,6 +99,15 @@ namespace {
     return result;
   }
 
+  /// A compiled callback and the context it is passed; a NULL function where
+  /// there is none.
+  struct CompiledCallback {
+    stan4bart_callback function;
+    void* context;
+
+    CompiledCallback() : function(NULL), context(NULL) {}
+  };
+
   /// One chain's parametric part, with the buffers its coupling to the BART
   /// chain of the same index reads and writes. Only the thread that owns the
   /// chain touches its record during a run, so no record is shared.
@@ -121,8 +130,8 @@ namespace {
     /// reaches, so a fit that keeps no draws has them too.
     std::vector<double> fitRmse;
     /// Where the compiled callback writes its results for the phase in
-    /// progress, a result per iteration: valid only during the run whose
-    /// list it was aimed at, and NULL where no compiled callback is called.
+    /// progress, a result per iteration: set for the phase's runs and NULL
+    /// outside them.
     double* compiledResults;
     /// Whether a failure stopped this chain in the run in progress.
     bool failed;
@@ -171,10 +180,10 @@ namespace {
     /// SIZE_MAX before it.
     std::size_t callbackLength;
 
-    /// The user's compiled callback, NULL without one, the context it is
-    /// passed, and the length of each of its results.
-    stan4bart_callback compiledCallback;
-    void* compiledCallbackContext;
+    /// The user's compiled callback, a NULL function without one, and the
+    /// length of each of its results. Taken after the creation draw, which
+    /// is no draw of the fit.
+    CompiledCallback compiledCallback;
     std::size_t compiledCallbackLength;
     /// The parametric values' names, in a parameter row's order, as the
     /// compiled callback reads them: pointers into chain 0's names.
@@ -204,8 +213,8 @@ namespace {
       numObservations(0), numTestObservations(0), numPredictors(0),
       bartThin(1), kIsSampled(false), keepTrees(false), keepFits(true),
       callback(R_NilValue), callbackEnv(R_NilValue), callbackTakesChain(false),
-      callbackTakesIteration(false), callbackLength(SIZE_MAX), compiledCallback(NULL),
-      compiledCallbackContext(NULL), compiledCallbackLength(0), chunkLength(0),
+      callbackTakesIteration(false), callbackLength(SIZE_MAX), compiledCallback(),
+      compiledCallbackLength(0), chunkLength(0),
       failChain(SIZE_MAX), isWarmup(true), chunkBase(0), storageLength(1)
     {
     }
@@ -448,8 +457,8 @@ namespace {
     const std::size_t length = sampler.compiledCallbackLength;
     int status;
     try {
-      status = sampler.compiledCallback(sampler.compiledCallbackContext, &draw,
-                                        chain.compiledResults + iter * length, length);
+      status = sampler.compiledCallback.function(sampler.compiledCallback.context, &draw,
+                                                 chain.compiledResults + iter * length, length);
     } catch (const std::exception& e) {
       return recordCallbackFailure(chain, draw.iteration, "threw", e.what());
     } catch (...) {
@@ -496,7 +505,7 @@ namespace {
     } catch (...) {
       return recordFailure(chain, "a C++ exception of unknown type");
     }
-    if (chain.compiledResults == NULL) return 0;
+    if (sampler.compiledCallback.function == NULL) return 0;
     return callCompiledCallback(sampler, chain, draw->chainIndex, iter, slot);
   }
 
@@ -530,6 +539,34 @@ namespace {
     }
   }
 
+  /// Points every chain's compiled results at nothing.
+  void clearCompiledResults(Sampler& sampler)
+  {
+    for (ParametricChain& chain : sampler.chains) chain.compiledResults = NULL;
+  }
+
+  /// Runs every chain for \p numSamples draws and raises the failure of any
+  /// chain that failed. A jump out of the run, an interrupt's or that
+  /// failure's, first clears every chain's compiled results, since the
+  /// vectors they point into belong to the phase the jump abandons.
+  void runChains(Sampler& sampler, std::size_t numSamples, SEXP unwindToken)
+  {
+    struct Run {
+      Sampler* sampler;
+      std::size_t numSamples;
+    } run = { &sampler, numSamples };
+    R_UnwindProtect(
+      [](void* data) -> SEXP {
+        const Run& run(*static_cast<const Run*>(data));
+        dbarts_sampler_run(run.sampler->bartSampler, 0, run.numSamples, NULL);
+        raiseChainFailure(*run.sampler);
+        return R_NilValue;
+      }, &run,
+      [](void* data, Rboolean jump) {
+        if (jump) clearCompiledResults(*static_cast<Sampler*>(data));
+      }, &sampler, unwindToken);
+  }
+
   /// A callback's results over numIter iterations, shaped and named after its
   /// first, unprotected on return.
   SEXP allocateCallbackResults(SEXP firstResult, int numIter);
@@ -559,12 +596,6 @@ namespace {
   /// the length of the fit's first, or the fit stops.
   void evaluateCallback(Sampler& sampler, const CallbackCall& call, std::size_t chainIndex,
                         int iter, int numIter, SEXP callbackResults);
-
-  /// A compiled callback and the context it is passed.
-  struct CompiledCallback {
-    stan4bart_callback function;
-    void* context;
-  };
 
   /// The compiled callback held by \p pointerExpr, an external pointer made
   /// by stan4bart_makeCallbackPointer. Raises an R error, naming the value
@@ -707,6 +738,14 @@ extern "C" {
     dbarts_sampler_run(bartSampler, 0, 1, NULL);
     raiseChainFailure(sampler);
 
+    SEXP compiledExpr = rc_getListElement(commonControlExpr, "compiled_callback");
+    if (compiledExpr != R_NilValue) {
+      sampler.compiledCallbackLength = static_cast<std::size_t>(
+        rc_getInt(rc_getListElement(commonControlExpr, "callback_length"), "callback_length",
+          RC_VALUE | RC_GEQ, 1, RC_END));
+      sampler.compiledCallback = compiledCallbackFromPointer(compiledExpr, "callback");
+    }
+
     if (dbarts_sampler_setSweepHook(bartSampler, stepParametric, &sampler) == 0)
       Rf_error("internal error: the BART sampler does not take a chain's own offset");
 
@@ -831,7 +870,7 @@ extern "C" {
       // one per chain, allocated at its first result
       callbackResults = PROTECT(rc_newList(numChains));
       protectCount += 2;
-    } else if (sampler.compiledCallback != NULL) {
+    } else if (sampler.compiledCallback.function != NULL) {
       // one per chain, which its draw callback writes
       callbackResults = PROTECT(rc_newList(numChains));
       ++protectCount;
@@ -854,7 +893,8 @@ extern "C" {
     std::size_t numStorageSamples = sampler.keepFits ? static_cast<std::size_t>(numIter) :
       hasRCallback ? std::min(static_cast<std::size_t>(numIter), runLength) : 1;
     SEXP bartResultsExpr = PROTECT(allocateChainResults(sampler, numStorageSamples));
-    ++protectCount;
+    SEXP unwindToken = PROTECT(R_MakeUnwindCont());
+    protectCount += 2;
     for (std::size_t c = 0; c < numChains; ++c) {
       ParametricChain& chain(sampler.chains[c]);
       chain.sampler->sample_writer.resize(chain.sampler->num_pars, numStorageSamples);
@@ -891,8 +931,7 @@ extern "C" {
         end = std::min(end, iter + static_cast<int>(runLength));
 
       sampler.chunkBase = static_cast<std::size_t>(iter);
-      dbarts_sampler_run(sampler.bartSampler, 0, static_cast<std::size_t>(end - iter), NULL);
-      raiseChainFailure(sampler);
+      runChains(sampler, static_cast<std::size_t>(end - iter), unwindToken);
 
       if (hasRCallback)
         for (std::size_t c = 0; c < numChains; ++c)
@@ -900,6 +939,7 @@ extern "C" {
             evaluateCallback(sampler, callbackCall, c, i, numIter, callbackResults);
       iter = end;
     }
+    clearCompiledResults(sampler);
     
     SEXP resultExpr = PROTECT(rc_newList(numChains));
     ++protectCount;
@@ -1071,15 +1111,6 @@ void initializeSamplerFromExpression(Sampler& sampler, SEXP commonControlExpr)
     "callback_chain", RC_NA | RC_NO, RC_END);
   sampler.callbackTakesIteration = rc_getBool(rc_getListElement(commonControlExpr,
     "callback_iteration"), "callback_iteration", RC_NA | RC_NO, RC_END);
-  SEXP compiledExpr = rc_getListElement(commonControlExpr, "compiled_callback");
-  if (compiledExpr != R_NilValue) {
-    const CompiledCallback compiled = compiledCallbackFromPointer(compiledExpr, "callback");
-    sampler.compiledCallback = compiled.function;
-    sampler.compiledCallbackContext = compiled.context;
-    sampler.compiledCallbackLength = static_cast<std::size_t>(
-      rc_getInt(rc_getListElement(commonControlExpr, "callback_length"), "callback_length",
-        RC_VALUE | RC_GEQ, 1, RC_END));
-  }
 
   sampler.chunkLength = static_cast<std::size_t>(
     rc_getInt(rc_getListElement(commonControlExpr, "chunk"), "chunk",

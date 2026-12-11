@@ -57,12 +57,22 @@ namespace {
     return draw->chain == failureChain && draw->iteration == failureIteration;
   }
 
-  /// copyDraw, returning 3 at the failure's chain and iteration.
+  /// copyDraw, returning 3, a value the header reserves, at the failure's
+  /// chain and iteration.
   int returnAtFailure(void* context, const stan4bart_draw* draw, double* result,
                       std::size_t resultLength) noexcept
   {
     copyDraw(context, draw, result, resultLength);
     return failsAt(draw) ? 3 : 0;
+  }
+
+  /// copyDraw, returning -1, the header's failure, at the failure's chain and
+  /// iteration.
+  int failAtFailure(void* context, const stan4bart_draw* draw, double* result,
+                    std::size_t resultLength) noexcept
+  {
+    copyDraw(context, draw, result, resultLength);
+    return failsAt(draw) ? -1 : 0;
   }
 
   /// copyDraw, throwing at the failure's chain and iteration, as a callback
@@ -77,7 +87,7 @@ namespace {
 }
 
 /// The pointer to the test callback \p kindExpr names: "copy", with a
-/// context; "return" and "throw", which fail; or "major", copy tagged with a
+/// context; "return", "negative" and "throw", which fail; or "major", copy tagged with a
 /// major one past this header's.
 extern "C" SEXP stan4bart_testCallback(SEXP kindExpr)
 {
@@ -94,6 +104,8 @@ extern "C" SEXP stan4bart_testCallback(SEXP kindExpr)
   }
   if (std::strcmp(kind, "return") == 0)
     return stan4bart_makeCallbackPointer(returnAtFailure, R_NilValue);
+  if (std::strcmp(kind, "negative") == 0)
+    return stan4bart_makeCallbackPointer(failAtFailure, R_NilValue);
   if (std::strcmp(kind, "throw") == 0)
     return stan4bart_makeCallbackPointer(throwAtFailure, R_NilValue);
   if (std::strcmp(kind, "major") == 0) {

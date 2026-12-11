@@ -28,9 +28,11 @@
 /// context synchronizes itself. Calls within one chain come in iteration
 /// order.
 ///
-/// RETURN. 0 continues. Any other value stops every chain and the fit raises
-/// one R error naming the chain, the iteration and the value. No C++
-/// exception should escape the callback: catch it and return nonzero.
+/// RETURN. 0 continues, and a negative value reports the callback's failure;
+/// positive values are reserved, for a later minor version to give a meaning.
+/// For now any nonzero value stops every chain and the fit raises one R error
+/// naming the chain, the iteration and the value. No C++ exception should
+/// escape the callback: catch it and return a negative value.
 /// stan4bart catches one that does escape and raises its message the same
 /// way, but an exception need not unwind across separately built libraries
 /// on every platform.
@@ -76,7 +78,8 @@ typedef struct stan4bart_draw_t {
      stan4bart carrying this header has been released; before that, an append
      extends version 1.0. The struct ends on a pointer, so it has no tail
      padding an appended field could fall into and STAN4BART_DRAW_HAS then
-     wrongly report. */
+     wrongly report; whoever appends keeps it free of tail padding, since
+     STAN4BART_DRAW_HAS depends on it. */
 } stan4bart_draw;
 
 /// True when the stan4bart that filled \p draw carries \p field. The sizeof
@@ -87,8 +90,9 @@ typedef struct stan4bart_draw_t {
 /// The compiled callback. \p result holds \p resultLength values for this
 /// draw, the length given to compiled_callback(), which the fit keeps as
 /// fit$callback; a value the callback does not write is kept as NA. \p
-/// context is the address of the external pointer given to
-/// stan4bart_makeCallbackPointer, or NULL.
+/// context is the address held by the external pointer given to
+/// stan4bart_makeCallbackPointer as its context, read when the fit starts, or
+/// NULL.
 typedef int (*stan4bart_callback)(void* context, const stan4bart_draw* draw,
                                   double* result, size_t resultLength);
 
@@ -106,9 +110,9 @@ typedef int (*stan4bart_callback)(void* context, const stan4bart_draw* draw,
 
 #ifdef R_INTERNALS_H_
 /// The external pointer to give compiled_callback(): \p callback, tagged with
-/// this header's major. \p context is an external pointer whose address the
-/// callback receives as its context, and which the result keeps alive, or
-/// R_NilValue for a NULL context. Include R's headers (Rcpp.h, say) before
+/// this header's major. \p context is an external pointer, which the result
+/// keeps alive and whose held address the callback receives as its context,
+/// or R_NilValue for a NULL context. Include R's headers (Rcpp.h, say) before
 /// this one to have it.
 static inline SEXP stan4bart_makeCallbackPointer(stan4bart_callback callback,
                                                  SEXP context)

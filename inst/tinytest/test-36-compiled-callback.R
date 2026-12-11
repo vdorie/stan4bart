@@ -59,10 +59,12 @@ expect_identical(dimnames(short$callback), list(callback = NULL, iterations = NU
                                                 chain = c("chain:1", "chain:2")))
 expect_identical(c(short$callback[, , 2L]), as.double(rbind(2, 6:10, 0)))
 
-# A callback that returns nonzero or throws stops the fit with one error naming
-# the chain and the iteration, at either thread count.
+# A callback that returns nonzero, a negative failure or a positive value the
+# header reserves, or throws stops the fit with one error naming the chain and
+# the iteration, at either thread count.
 expected <- c(
   return = "chain 2: the compiled callback returned 3 at iteration 10",
+  negative = "chain 2: the compiled callback returned -1 at iteration 10",
   throw = "chain 2: the compiled callback threw at iteration 10: a failure thrown for testing")
 for (cores in 1:2) for (kind in names(expected)) {
   num_warnings <- 0L
@@ -96,5 +98,18 @@ expect_error(compiled_callback(unserialize(serialize(test_callback("copy"), NULL
 for (num_results in list(0, 1.5, NA_real_, "1", c(1, 2), 2^31))
   expect_error(compiled_callback(test_callback("copy"), num_results),
                "'length' must be a positive whole number", fixed = TRUE)
+# The fit checks the pointer again when it starts, since an object made by
+# compiled_callback() can be saved and restored, or built by hand.
+expect_error(fit_continuous(cores = 1L,
+                            callback = unserialize(serialize(compiled_callback(test_callback("copy")),
+                                                             NULL))),
+             paste("'callback' points to no function, as a pointer restored from a saved session",
+                   "does; create it again in this session"), fixed = TRUE)
+expect_error(fit_continuous(cores = 1L,
+                            callback = structure(list(pointer = test_callback("major"), length = 1L),
+                                                 class = "stan4bartCompiledCallback")),
+             paste("'callback' was built against version 2 of stan4bart's callback.h, and this",
+                   "stan4bart takes version 1; rebuild it against the installed stan4bart"),
+             fixed = TRUE)
 expect_error(fit_continuous(cores = 1L, callback = "copy"),
              "callback must be a function or made by compiled_callback()", fixed = TRUE)
