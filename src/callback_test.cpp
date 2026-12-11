@@ -24,8 +24,9 @@ namespace {
   /// Writes, while the result has room: the chain, the iteration, the warmup
   /// flag, the three lengths, the first and last training fits, the first
   /// test fit (NaN without test rows), the total length of the parameter
-  /// names, the value the context points to (NaN without one), then the
-  /// parameters. A longer result's rest is left unwritten.
+  /// names, the value the context points to (NaN without one), whether the
+  /// result's structSize is this header's sizeof, then the parameters. A
+  /// longer result's rest is left unwritten.
   int copyDraw(const stan4bart_draw& draw, stan4bart_draw_result& result) noexcept
   {
     const double notAvailable = std::numeric_limits<double>::quiet_NaN();
@@ -43,7 +44,8 @@ namespace {
       draw.yhatTrain[draw.numObservations - 1],
       draw.yhatTest != NULL ? draw.yhatTest[0] : notAvailable,
       static_cast<double>(nameLength),
-      result.context != NULL ? *static_cast<const double*>(result.context) : notAvailable
+      result.context != NULL ? *static_cast<const double*>(result.context) : notAvailable,
+      static_cast<double>(result.structSize == sizeof(stan4bart_draw_result))
     };
     const std::size_t numValues = sizeof values / sizeof values[0];
     const std::size_t numWritten = std::min(result.length, numValues + draw.numParameters);
@@ -125,7 +127,9 @@ namespace {
 /// recorded as cppXPtr records them, the second with "T const&" and the third
 /// with no parameter names and a leading "::"; "negative", "positive" and
 /// "throw", which fail. And pointers stan4bart refuses: "text", recording the
-/// arguments of a C callback taking pointers; "major", copy tagged with a
+/// arguments of a C callback taking pointers; "recorded-double", recording
+/// the return type double; "recorded-three", recording a third argument
+/// after the two expected; "major", copy tagged with a
 /// major one past this header's; "foreign", tagged as dbarts' compiled
 /// callback; and "bare", with no tag and no attributes.
 extern "C" SEXP stan4bart_testCallback(SEXP kindExpr)
@@ -163,6 +167,15 @@ extern "C" SEXP stan4bart_testCallback(SEXP kindExpr)
     const char* const arguments[] = { "void* context", "const stan4bart_draw* draw",
                                       "double* result", "size_t resultLength" };
     return makeRecordedPointer("int", arguments, 4);
+  }
+  if (std::strcmp(kind, "recorded-double") == 0) {
+    const char* const arguments[] = { "const stan4bart_draw& draw", "stan4bart_draw_result& result" };
+    return makeRecordedPointer("double", arguments, 2);
+  }
+  if (std::strcmp(kind, "recorded-three") == 0) {
+    const char* const arguments[] = { "const stan4bart_draw& draw", "stan4bart_draw_result& result",
+                                      "int extra" };
+    return makeRecordedPointer("int", arguments, 3);
   }
   if (std::strcmp(kind, "major") == 0) {
     char tag[64];

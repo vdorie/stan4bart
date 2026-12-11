@@ -24,13 +24,15 @@ draws <- function(fit) fit[c("bart_train", "bart_test", "bart_varcount", "stan",
 test_callback <- function(kind) .Call(stan4bart:::C_stan4bart_testCallback, kind)
 
 # the copy callback's values: what it reads from the draw, the value its
-# context points to and the parameters
+# context points to, that the result's size is the header's, and the
+# parameters
 copy_draw <- function(yhat.train, yhat.test, stan_pars, chain, iteration)
   unname(c(chain, iteration, iteration <= warmup, length(yhat.train), length(yhat.test),
            length(stan_pars), yhat.train[1L], yhat.train[length(yhat.train)],
-           if (is.null(yhat.test)) NaN else yhat.test[1L], sum(nchar(names(stan_pars))), 42,
+           if (is.null(yhat.test)) NaN else yhat.test[1L], sum(nchar(names(stan_pars))), 42, 1,
            stan_pars))
-num_values <- 11L
+num_values <- 12L
+context_value <- 11L
 
 # The compiled callback sees what the R callback sees and its results take the
 # R callback's shape, warmup included; a value it does not write is NA. A
@@ -51,9 +53,9 @@ for (cores in 1:2) {
       compiled <- fit(cores = cores, callback = test_callback(kind),
                       n.callback.values = num_results + 2L)
       if (kind != "copy") {
-        expect_true(all(is.nan(compiled$callback[num_values, , ])))
-        compiled$callback[num_values, , ] <- 42
-        if (!is.null(compiled$warmup$callback)) compiled$warmup$callback[num_values, , ] <- 42
+        expect_true(all(is.nan(compiled$callback[context_value, , ])))
+        compiled$callback[context_value, , ] <- 42
+        if (!is.null(compiled$warmup$callback)) compiled$warmup$callback[context_value, , ] <- 42
       }
       expect_identical(compiled$callback[seq_len(num_results), , , drop = FALSE], in_r$callback)
       expect_true(all(is.na(compiled$callback[num_results + 1:2, , ])))
@@ -66,6 +68,17 @@ for (cores in 1:2) {
   }
 }
 expect_identical(dim(compiled$callback), c(num_results + 2L, 5L, 2L))
+# A phase run in several runs, as a progress line or an R callback makes it,
+# writes each draw's values to the draw's own place.
+whole <- fit_continuous(test = df[81:100, ], cores = 2L, save_warmup = TRUE,
+                        callback = test_callback("copy"), n.callback.values = num_values)
+old_options <- options(stan4bart.chunk = 2L)
+chunked <- fit_continuous(test = df[81:100, ], cores = 2L, save_warmup = TRUE,
+                          callback = test_callback("copy"), n.callback.values = num_values)
+options(old_options)
+expect_identical(chunked$callback, whole$callback)
+expect_identical(chunked$warmup$callback, whole$warmup$callback)
+expect_false(anyNA(whole$callback))
 # a shorter result gets the values that fit
 short <- fit_continuous(cores = 2L, callback = test_callback("copy"), n.callback.values = 3L)
 expect_identical(dimnames(short$callback), list(callback = NULL, iterations = NULL,
@@ -123,6 +136,14 @@ refused(test_callback("text"), n.callback.values = 1L,
         message = paste("'callback' was compiled as 'int f(void* context, const stan4bart_draw*",
                         "draw, double* result, size_t resultLength)', and stan4bart calls",
                         "'int f(const stan4bart_draw& draw, stan4bart_draw_result& result)'"))
+# the return type and the argument count are read as well as the arguments
+expected_signature <- "int f(const stan4bart_draw& draw, stan4bart_draw_result& result)"
+recorded <- c("recorded-double" = sub("^int", "double", expected_signature),
+              "recorded-three" = sub(")$", ", int extra)", expected_signature))
+for (kind in names(recorded))
+  refused(test_callback(kind), n.callback.values = 1L,
+          message = paste0("'callback' was compiled as '", recorded[[kind]],
+                           "', and stan4bart calls '", expected_signature, "'"))
 cannot_call <- paste("'callback' is an external pointer that stan4bart cannot call; build one",
                      "with RcppXPtrUtils::cppXPtr() or with stan4bart_makeCallbackPointer()",
                      "from stan4bart/callback.h")

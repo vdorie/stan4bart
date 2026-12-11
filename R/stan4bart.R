@@ -824,10 +824,6 @@ term_offset <- function(frame) {
   Reduce(`+`, lapply(positions, function(i) as.double(frame[[i]])))
 }
 
-# The name of the argument giving the count of values a compiled callback
-# writes at each draw, for the messages that name it.
-callback_count_name <- "n.callback.values"
-
 # The callback as the fit takes it, checked before the model is built: NULL;
 # an R function, as 'r', passed the draw's three values and chain and
 # iteration by name where its formals name them, so that 0.0-13's
@@ -837,16 +833,16 @@ resolve_callback <- function(callback, count)
 {
   if (is.null(callback)) {
     if (!is.null(count))
-      stop(sprintf("'%s' is given with no callback", callback_count_name), call. = FALSE)
+      stop("'n.callback.values' is given with no callback", call. = FALSE)
     return(NULL)
   }
   if (typeof(callback) == "externalptr") {
     if (is.null(count))
-      stop(sprintf("a compiled callback requires '%s', the count of values it writes at each draw",
-                   callback_count_name), call. = FALSE)
+      stop("a compiled callback requires 'n.callback.values', the count of values it writes at ",
+           "each draw", call. = FALSE)
     if (!is.numeric(count) || length(count) != 1L || is.na(count) || count < 1 ||
         count > .Machine$integer.max || count != round(count))
-      stop(sprintf("'%s' must be one positive whole number", callback_count_name), call. = FALSE)
+      stop("'n.callback.values' must be one positive whole number", call. = FALSE)
     .Call(C_stan4bart_checkCallback, callback)
     return(list(compiled = callback, length = as.integer(count)))
   }
@@ -854,9 +850,8 @@ resolve_callback <- function(callback, count)
     stop("callback must be a function or an external pointer to a compiled callback",
          call. = FALSE)
   if (!is.null(count))
-    stop(sprintf(paste("'%s' goes with a compiled callback alone; the results of a callback",
-                       "written in R take the length of its first"), callback_count_name),
-         call. = FALSE)
+    stop("'n.callback.values' goes with a compiled callback alone; the results of a callback ",
+         "written in R take the length of its first", call. = FALSE)
   arg_names <- names(formals(callback))
   if (length(setdiff(arg_names, c("chain", "iteration"))) != 3L)
     stop("callback must take three arguments, the draw's training fits, test fits and ",

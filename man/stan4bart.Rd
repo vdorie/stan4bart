@@ -249,7 +249,7 @@ stan4bart(formula,
   and iteration when it takes arguments of those names, or an external
   pointer to a compiled callback written in C++. See the Callbacks section
   below.}
-  \item{n.callback.values}{the number of values a compiled callback writes at
+  \item{n.callback.values}{The number of values a compiled callback writes at
   each draw: one positive whole number, required with a compiled callback
   and given with no other.}
   \item{stan_args}{deprecated; its entries are now arguments of
