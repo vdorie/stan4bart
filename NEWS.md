@@ -433,9 +433,11 @@
   recover its trees, and says to refit.
 
 * A fit made with `keep_fits = FALSE` and `bart_args = list(keepTrees = TRUE)`
-  predicts with `type = "indiv.bart"` from its kept trees; the other types,
-  which read the draws such a fit does not store, say so. 0.0-13 stopped with
-  "argument must be coercible to non-negative integer".
+  gives its BART component from its kept trees, as `store = "trees"` does:
+  `predict()`, `extract()` and `fitted()` with `type = "indiv.bart"`, at new
+  rows and at the training rows. The other types read the draws such a fit
+  does not store, and each call says so. 0.0-13 stopped with "argument must be
+  coercible to non-negative integer" or "non-character object(s)".
 
 * Random effects of test rows and of `predict()`'s new rows are matched to
   their grouping levels by name. When the grouping factor listed a level that

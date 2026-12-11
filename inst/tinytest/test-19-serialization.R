@@ -296,15 +296,44 @@ local({
   expect_error(extract(old, "trees"), refit, fixed = TRUE)
 })
 
-# keep_fits = FALSE stores no draws, but the kept trees predict all the same,
-# their replay carrying the draw and chain counts
+# keep_fits = FALSE stores no draws, but the kept trees give the BART
+# component all the same, at the training rows as store = "trees" does; every
+# other type reads the draws, and each call says so
 local({
   bare <- fit_kept(df, 2L, keep_fits = FALSE)
+  trees <- fit_kept(df, 2L, store = "trees")
   expect_null(bare$stan)
   expect_identical(predict(bare, df, type = "indiv.bart", combine_chains = FALSE),
-                   predict(fit_kept(df, 2L), df, type = "indiv.bart", combine_chains = FALSE))
-  for (type in c("ev", "ppd", "indiv.fixef", "indiv.ranef"))
-    expect_error(predict(bare, df, type = type), "keep_fits = FALSE does not store", fixed = TRUE)
+                   predict(trees, df, type = "indiv.bart", combine_chains = FALSE))
+  expect_identical(predict(bare, type = "indiv.bart"), predict(trees, type = "indiv.bart"))
+  expect_identical(extract(bare, "indiv.bart", combine_chains = FALSE),
+                   extract(trees, "indiv.bart", combine_chains = FALSE))
+  expect_identical(fitted(bare, "indiv.bart"), fitted(trees, "indiv.bart"))
+  expect_equal(extract(bare, "indiv.bart", combine_chains = FALSE),
+               predict(bare, df, type = "indiv.bart", combine_chains = FALSE),
+               tolerance = 0, check.attributes = FALSE)
+  unstored <- function(verb, type)
+    paste0(verb, " with type '", type, "' reads the fit's draws, which keep_fits = FALSE does not store")
+  for (type in c("ev", "ppd", "indiv.fixef", "indiv.ranef")) {
+    expect_error(predict(bare, df, type = type), unstored("predict", type), fixed = TRUE)
+    expect_error(predict(bare, type = type), unstored("predict", type), fixed = TRUE)
+    expect_error(extract(bare, type), unstored("extract", type), fixed = TRUE)
+  }
+  for (type in c("fixef", "sigma", "varcount", "stan"))
+    expect_error(extract(bare, type), unstored("extract", type), fixed = TRUE)
+  for (type in c("ev", "ppd", "indiv.ranef"))
+    expect_error(fitted(bare, type), unstored("fitted", type), fixed = TRUE)
+  expect_error(fitted(bare), "fitted with type 'ev'", fixed = TRUE)
+
+  # without kept trees there is nothing to replay
+  untreed <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2), df,
+                       cores = 1L, verbose = -1L, chains = 1L, warmup = 2L, iter = 4L,
+                       keep_fits = FALSE, bart_args = list(n.trees = 10L))
+  for (route in list(function() predict(untreed, df, type = "indiv.bart"),
+                     function() predict(untreed, type = "indiv.bart"),
+                     function() extract(untreed, "indiv.bart"),
+                     function() fitted(untreed, "indiv.bart")))
+    expect_error(route(), "bart_args = list(keepTrees = TRUE)", fixed = TRUE)
 })
 
 # rows of weight zero: a fit with zero weights on every second row, saved and

@@ -282,6 +282,17 @@ require_kept_trees <- function(object, what) {
   stop(what, " requires stan4bart to be called with `bart_args = list(keepTrees = TRUE)`", call. = FALSE)
 }
 
+# Stops where a fit made with keep_fits = FALSE, which stores no draws but its
+# callback's, is asked for a type other than those: the BART component alone
+# is replayed from the kept trees, at the rows asked for.
+refuse_unstored_draws <- function(object, type, verb) {
+  if (!is.null(object$stan) || type == "callback") return(invisible(NULL))
+  if (type != "indiv.bart")
+    stop(verb, " with type '", type, "' reads the fit's draws, which keep_fits = FALSE does not store",
+         call. = FALSE)
+  require_kept_trees(object, "the bart component of a fit made with keep_fits = FALSE")
+}
+
 # Return the live dbarts sampler for `object`, rebuilding it from the retained
 # serializable state (object$state.bart) when the live pointer has died in a
 # fresh session after reload. The training design matrix, dropped from the
@@ -331,13 +342,17 @@ predict_bart_chains <- function(object, X) {
 # The sampling run's draw x chain counts, read off whichever per-draw BART
 # component the fit retained. store = "fits" keeps bart_train and it is the
 # authoritative source; store = "trees" drops it but always keeps varcount (and
-# the parametric "stan" block), which carry the same two counts. Used wherever
-# the readers previously indexed dim(object$bart_train)[2:3].
+# the parametric "stan" block), which carry the same two counts. keep_fits =
+# FALSE keeps none of them, and its kept trees are counted by the control of
+# the sampler holding them. Used wherever the readers previously indexed
+# dim(object$bart_train)[2:3].
 bart_sample_chain_dims <- function(object) {
   for (comp in list(object$bart_train, object$bart_varcount, object$stan)) {
     d <- dim(comp)
     if (!is.null(d)) return(c(d[2L], d[3L]))
   }
+  control <- object$state.bart$control
+  if (!is.null(control)) return(c(control@n.samples, control@n.chains))
   stop("cannot determine the BART sample and chain counts: no per-draw BART ",
        "component was stored", call. = FALSE)
 }
@@ -458,6 +473,7 @@ extract.stan4bartFit <-
   }
 
   sample <- match.arg(sample)
+  refuse_unstored_draws(object, type, "extract")
 
   include_warmup_orig <- include_warmup
   if (is.character(include_warmup)) {
@@ -489,10 +505,12 @@ extract.stan4bartFit <-
   if (type == "k" && is.null(object$k))
     stop("cannot extract 'k': model was not fit with leaf sensitivity as a modeled parameter")
   
-  fixef_parameters <- grep("^(beta|gamma)\\.", dimnames(object$stan)[[1L]])
-  ranef_parameters <- startsWith(dimnames(object$stan)[[1L]], "b.")
-  Sigma_parameters <- startsWith(dimnames(object$stan)[[1L]], "theta_L.")
-  sigma_parameters <- dimnames(object$stan)[[1L]] %in% "aux.1"
+  # none under keep_fits = FALSE
+  parameters <- as.character(dimnames(object$stan)[[1L]])
+  fixef_parameters <- grep("^(beta|gamma)\\.", parameters)
+  ranef_parameters <- startsWith(parameters, "b.")
+  Sigma_parameters <- startsWith(parameters, "theta_L.")
+  sigma_parameters <- parameters %in% "aux.1"
   
   if (type == "fixef") {
     if (!any(fixef_parameters))
@@ -838,6 +856,7 @@ fitted.stan4bartFit <-
 
   type <- match_type(type, eval(formals(fitted.stan4bartFit)$type))
   sample <- match.arg(sample)
+  refuse_unstored_draws(object, type, "fitted")
 
   if (type == "ppd" && !isTRUE(.message_env$ppd_mean)) {
     .message_env$ppd_mean <- TRUE
@@ -1174,6 +1193,7 @@ predict.stan4bartFit <-
     stop("'combine_chains' must be TRUE or FALSE")
   
   mc <- match.call()
+  refuse_unstored_draws(object, type, "predict")
 
   # the form of the weights is asked at every type, as dbarts asks it; their
   # values only where a draw reads them
@@ -1229,11 +1249,6 @@ predict.stan4bartFit <-
         "newdata")
   }
   
-  # keep_fits = FALSE stores no draws: only the kept trees, whose replay
-  # carries its own draw and chain counts, can be read
-  if (type != "indiv.bart" && is.null(object$stan))
-    stop("predict with type '", type, "' reads the fit's draws, which keep_fits = FALSE does not store",
-         call. = FALSE)
   n_fixef <- sum(grepl("^(beta|gamma)\\.", dimnames(object$stan)[[1L]]))
   is_bernoulli <- object$family$family == "binomial"
   
