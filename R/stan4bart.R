@@ -36,7 +36,7 @@ stan4bart <-
   # the default is NA where the cores cannot be counted, which runs one thread
   if (missing(cores) && length(cores) == 1L && is.na(cores)) cores <- 1L
   # NULL is no seed; NA, which 0.0-13 took for none, is read so for one release
-  if (length(seed) == 1L && is.na(seed) && !is.nan(seed)) {
+  if (length(seed) == 1L && is.na(seed) && !(is.numeric(seed) && is.nan(seed))) {
     warn_seed_na()
     seed <- NULL
   }
