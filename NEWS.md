@@ -556,6 +556,7 @@
   stopped with "argument is of length zero". `seed = NA`, which 0.0-13 read as
   no seed, still runs unseeded, as `NULL`, with a warning once per session;
   it is refused from 0.0-15 on, since NA is a missing value.
+  `seed = NaN`, which ran as no seed, is now an error.
 
 * A coefficient prior many orders of magnitude wider than the posterior, such
   as `normal(0, 1e8, autoscale = FALSE)`, now fits as a flat prior does;

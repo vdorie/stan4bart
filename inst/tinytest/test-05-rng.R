@@ -176,3 +176,6 @@ fitNull <- small_fit(seed = NULL)
 expect_identical(fitNA$bart_train, fitNull$bart_train)
 # the warning is once per session
 expect_silent(small_fit(seed = NA_integer_))
+
+# NaN is neither a number nor NULL
+expect_error(small_fit(seed = NaN), "'seed' must be a number or NULL on 'stan4bart'; NaN is neither", fixed = TRUE)
