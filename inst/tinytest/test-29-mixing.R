@@ -119,56 +119,120 @@ out <- capture.output(print(summary(short)))
 expect_false(any(grepl("\\*|over 1", out)))
 expect_true(grepl(sprintf("sigma %.2f", short$mixing[["sigma"]]), grep("^R-hat: ", out, value = TRUE), fixed = TRUE))
 
-# the fit quantity is summed in blocks of rows: the per-draw RMSE is the
-# unblocked computation on the whole block of expected values to rounding, and
-# so is its R-hat, for a stored block and for kept trees, with and without
-# parametric parts, and for a binary response (probability scale). Blocked
-# sums, and even one block on some builds (a sanitizer build's), differ from
-# the unblocked computation in the last bits, which the R-hat's ranks of the
-# draws about their median can amplify to a few parts in a thousand where two
-# draws sit equally far from it.
+# the fit quantity is taken in the sampling loop: each draw's in-sample RMSE is
+# the unblocked computation on the whole block of expected values to rounding,
+# in the order of the draws and chains, for a stored block and for kept trees,
+# with and without parametric parts, and for a binary response (probability
+# scale); its R-hat is the R-hat of that computation. Two draws that sit equally
+# far from the median are told apart by rounding in the last bits, which the
+# R-hat's ranks can amplify to a few parts in a thousand.
 unblocked_rmse <- function(fit) {
   ev <- extract(fit, "ev", combine_chains = FALSE)
   d <- dim(ev)
-  resid <- ev - fit$y
+  y <- fit$y
+  dropped <- attr(fit$frame, "na.action.all")
+  if (inherits(dropped, "exclude")) {
+    y <- rep(NA_real_, nrow(fit$frame))
+    y[-dropped] <- fit$y
+  }
+  resid <- ev - y
   dim(resid) <- c(d[1L], d[2L] * d[3L])
-  sqrt(colMeans(resid^2))
+  sqrt(colMeans(resid^2, na.rm = TRUE))
 }
 for (store in c("fits", "trees")) {
   for (form in list(y ~ x1 + bart(xb) + (1 | g), y ~ x1 + bart(xb), z ~ x1 + bart(xb) + (1 | g))) {
     fit <- do.call(fit_stan4bart, c(list(form), args[names(args) != "cores"],
                                     list(chains = 2L, store = store)))
     expected <- unblocked_rmse(fit)
-    d <- dim(fit$stan)[2L:3L]
-    expected_rhat <- split_rhat(matrix(expected, d[1L], d[2L]))
-    expect_equal(fit$mixing[["fit"]], expected_rhat, tolerance = 5e-3, info = store)
-    # one block, then blocks of seven rows and of one, so that each sum runs over many
-    for (cells in c(2e6, 7 * prod(d), prod(d))) {
-      expect_equal(stan4bart:::fit_rmse_draws(fit, cells), expected, tolerance = 1e-12, info = store)
-      expect_equal(fit_mixing(fit, block_cells = cells)[["fit"]], expected_rhat, tolerance = 5e-3,
-                   info = store)
-    }
+    dims <- dim(fit$stan)[2L:3L]
+    expect_identical(dim(fit$fit_rmse), dims)
+    expect_identical(dimnames(fit$fit_rmse)$chain, c("chain:1", "chain:2"))
+    expect_equal(as.vector(fit$fit_rmse), expected, tolerance = 1e-10, info = store)
+    expect_equal(fit$mixing[["fit"]], split_rhat(matrix(expected, dims[1L], dims[2L])),
+                 tolerance = 5e-3, info = store)
+    expect_equal(fit$mixing[["fit"]], split_rhat(fit$fit_rmse))
+    expect_equal(fit_mixing(fit), fit$mixing)
   }
 }
 
-# a failure computing the fit quantity leaves it unchecked, NA and said so in
-# summary(), and the other quantities stand
-fit <- do.call(fit_stan4bart, c(list(y ~ x1 + bart(xb) + (1 | g)), args))
-broken <- fit
-broken$reTrms$Zt <- NULL
-mixing <- fit_mixing(broken)
-expect_equal(names(mixing), c("sigma", "g sd", "fit"))
-expect_true(is.na(mixing[["fit"]]))
-expect_equal(mixing[c("sigma", "g sd")], fit$mixing[c("sigma", "g sd")])
-broken$mixing <- mixing
-out <- capture.output(print(summary(broken)))
-expect_true(grepl("fit NA", grep("^R-hat: ", out, value = TRUE)))
-reason <- attr(mixing, "reasons")[["fit"]]
-expect_true(nzchar(reason))
-expect_true(paste0("NA: could not be checked (", reason, ")") %in% out)
-# the reason is the failure's own message
-expect_identical(reason, tryCatch(stan4bart:::fit_rmse_draws(broken, 2e6), error = conditionMessage))
+# the draws of each chain are its own, whatever the threads: the cores give the
+# same values, and so do the chains of a fit and a one-chain fit of the first
+form <- y ~ x1 + bart(xb) + (1 | g)
+one <- do.call(fit_stan4bart, c(list(form), args[names(args) != "cores"], list(chains = 3L, cores = 1L)))
+two <- do.call(fit_stan4bart, c(list(form), args[names(args) != "cores"], list(chains = 3L, cores = 2L)))
+expect_identical(one$fit_rmse, two$fit_rmse)
+expect_equal(as.vector(one$fit_rmse), unblocked_rmse(one), tolerance = 1e-10)
+single <- do.call(fit_stan4bart, c(list(form), args[names(args) != "cores"], list(chains = 1L, cores = 1L)))
+expect_identical(single$fit_rmse[, 1L], one$fit_rmse[, 1L])
 
-# keep_fits = FALSE keeps no draws: nothing is checked and nothing is stored
-fit <- do.call(fit_stan4bart, c(list(y ~ x1 + bart(xb) + (1 | g)), args, list(keep_fits = FALSE)))
-expect_null(fit$mixing)
+# a draw's value is of the sampling phase: the warmup draws, kept on request,
+# have their own, and the sampling ones do not change with that
+kept_warmup <- do.call(fit_stan4bart, c(list(form), args[names(args) != "cores"],
+                                        list(chains = 2L, cores = 1L, save_warmup = TRUE)))
+dropped_warmup <- do.call(fit_stan4bart, c(list(form), args[names(args) != "cores"],
+                                           list(chains = 2L, cores = 1L)))
+expect_identical(kept_warmup$fit_rmse, dropped_warmup$fit_rmse)
+expect_identical(dim(kept_warmup$warmup$fit_rmse), c(150L, 2L))
+expect_identical(dim(kept_warmup$fit_rmse), c(150L, 2L))
+expect_false(isTRUE(all.equal(kept_warmup$warmup$fit_rmse, kept_warmup$fit_rmse)))
+
+# the cases the block replay could not take, which took the full block, and a
+# fit that keeps no draws: each is the unblocked computation, and a fit with
+# keep_fits = FALSE has its twin's values, checked on the fit alone
+off <- seq(-1, 1, length.out = n)
+for (type in c("default", "fixef", "ranef", "bart", "parametric")) {
+  for (form in list(y ~ x1 + bart(xb) + (1 | g), z ~ x1 + bart(xb) + (1 | g))) {
+    fit <- do.call(fit_stan4bart, c(list(form), args, list(offset = off, offset_type = type)))
+    expect_equal(as.vector(fit$fit_rmse), unblocked_rmse(fit), tolerance = 1e-10, info = type)
+    expect_true(is.finite(fit$mixing[["fit"]]), info = type)
+    bare <- do.call(fit_stan4bart, c(list(form), args, list(offset = off, offset_type = type,
+                                                           keep_fits = FALSE)))
+    expect_identical(bare$fit_rmse, fit$fit_rmse, info = type)
+    expect_equal(names(bare$mixing), "fit", info = type)
+    expect_equal(bare$mixing[["fit"]], fit$mixing[["fit"]], info = type)
+  }
+}
+fit <- do.call(fit_stan4bart, c(list(y ~ x1 + bart(xb) + (1 | g)), args, list(store = "trees", offset = off,
+                                                                              offset_type = "bart")))
+expect_equal(as.vector(fit$fit_rmse), unblocked_rmse(fit), tolerance = 1e-10)
+
+# na.exclude: the rows the fit used, not the frame's; where the old check took
+# the full block, a grouping level only on dropped rows included
+holed <- d
+holed$g <- factor(as.character(holed$g), levels = c(levels(factor(holed$g)), "new"))
+holed$g[1:2] <- "new"
+holed$xb[1:2] <- NA
+holed$x1[5:6] <- NA
+for (resp in c("y", "z")) for (na in list(na.exclude, na.omit)) {
+  fit <- do.call(fit_stan4bart, c(list(as.formula(paste(resp, "~ x1 + bart(xb) + (1 | g)"))),
+                                  modifyList(args, list(data = holed)), list(na.action = na)))
+  expect_equal(as.vector(fit$fit_rmse), unblocked_rmse(fit), tolerance = 1e-10, info = resp)
+  expect_true(is.finite(fit$mixing[["fit"]]), info = resp)
+}
+
+# the check reads no design: a fit whose designs are gone, which the block
+# replay refused with an NA and its reason, has the value it had
+fit <- do.call(fit_stan4bart, c(list(y ~ x1 + bart(xb) + (1 | g)), args))
+for (strip in list(function(f) { f$reTrms$Zt <- NULL; f }, function(f) { f$X <- NULL; f })) {
+  broken <- strip(fit)
+  mixing <- fit_mixing(broken)
+  expect_equal(names(mixing), c("sigma", "g sd", "fit"))
+  expect_identical(mixing, fit$mixing)
+  expect_null(attr(mixing, "reasons"))
+}
+
+# test data with new and old grouping levels leaves the in-sample value alone
+test <- d[1:20, ]
+test$g <- factor(rep(c("1", "99"), 10), levels = c(levels(factor(d$g)), "99"))
+with_test <- do.call(fit_stan4bart, c(list(y ~ x1 + bart(xb) + (1 | g)), args, list(test = test)))
+expect_identical(with_test$fit_rmse, fit$fit_rmse)
+
+# keep_fits = FALSE keeps no other draw, but is checked on the fit alone
+bare <- do.call(fit_stan4bart, c(list(y ~ x1 + bart(xb) + (1 | g)), args, list(keep_fits = FALSE)))
+expect_null(bare$stan)
+expect_null(bare$bart_train)
+expect_equal(names(bare$mixing), "fit")
+expect_identical(bare$fit_rmse, fit$fit_rmse)
+expect_equal(bare$mixing[["fit"]], fit$mixing[["fit"]])
+out <- capture.output(print(summary(bare)))
+expect_equal(grep("^R-hat: ", out, value = TRUE), format_mixing(bare$mixing)[1L])

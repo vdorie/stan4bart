@@ -205,7 +205,8 @@ stan4bart(formula,
   same, except that a fit given \code{seed} leaves R's generator as it found
   it. See the Reproducibility section below.}
   \item{keep_fits}{Logical that, when false, prevents the sampler from
-  storing each draw. Intended to be used with \code{callback}.}
+  storing each draw. Intended to be used with \code{callback}. The fit's
+  in-sample error (see \dQuote{Mixing check}) is still taken for every draw.}
   \item{save_warmup}{Logical; when \code{FALSE} (the default) the warmup draws
   are not stored. In their place, per chain, the frozen sampler tuning (step
   size and diagonal inverse mass), a warmup-end position snapshot, and a
@@ -230,8 +231,7 @@ stan4bart(formula,
   \code{extract} must materialize the whole block (unavoidable) - roughly 15 s
   per call at \code{n = 10000} with 4 chains x 1000 draws, and over a minute at
   \code{n = 50000}. Storing trees costs essentially nothing during sampling,
-  but the mixing check replays the kept trees once when the fit ends, in row
-  blocks, so its memory stays bounded. The
+  and the mixing check reads no fits. The
   saving only exists above a crossover near \code{n = 550}: below it the kept
   trees cost as much as the fits they replace and add latency, so \code{"fits"}
   remains the default and the recommended choice at small \code{n}. Under
@@ -678,10 +678,11 @@ stan4bart(formula,
     is checked by comparing its halves.
     Only the saved draws are read, never warmup, and a quantity that cannot be
     compared, such as one with fewer than four draws per chain, is not
-    checked. \code{fit} is summed in blocks of rows, as \code{fitted} streams,
-    so its memory stays bounded; if computing it fails, as for want of memory,
-    it is left unchecked (\code{NA}, with the reason in \code{summary}) and the
-    fit is returned.
+    checked. \code{fit} is taken in the sampling loop, from each draw as it is
+    made, and stored per draw as \code{fit_rmse}, so no block of fits is built
+    when the fit ends, whatever the response, \code{store}, offset or missing
+    data, and a fit made with \code{keep_fits = FALSE}, which stores no other
+    draw, is checked on \code{fit} alone.
   }
 }
 \value{
@@ -732,6 +733,10 @@ stan4bart(formula,
   \item{\code{mixing}}{named vector of the split R-hats of the checked
   quantities: \code{sigma}, one \dQuote{\var{group} sd} per grouping factor
   term, and \code{fit}; \code{NA} for one that could not be computed}
+  \item{\code{fit_rmse}}{iterations by chains matrix of each draw's in-sample
+  root mean squared difference between the expected value and the response
+  (on the probability scale for a binary response), over the rows the fit
+  used; present also when \code{keep_fits = FALSE}}
   \item{\code{warmup}}{a list of warmup samples, containing the same objects in
   the results subsection; present only when \code{save_warmup = TRUE}}
   \item{\code{adaptation}}{present when warmup was run and \code{save_warmup} is

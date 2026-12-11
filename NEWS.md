@@ -222,11 +222,11 @@
   are stored in `fit$mixing`, and `summary()` prints them on one line as
   values, with no star, bar or note: at the defaults BART's chains routinely
   disagree on these quantities, so `?summary.stan4bartFit` says to read
-  R-hat on the estimand you report. No warning is issued. The in-sample error is summed in blocks
-  of rows, as `fitted()` does, so its memory stays bounded, and is left
-  unchecked (`NA`, with the reason said in `summary()`) if computing it
-  fails. Fixed effects, group effects and trees are not checked, being
-  redundantly parameterized or many.
+  R-hat on the estimand you report. No warning is issued. The in-sample error is taken in the sampling
+  loop and stored per draw as `fit$fit_rmse`, so it costs no memory at the
+  end of a fit, is checked also under `keep_fits = FALSE`, and is the same
+  under an offset, `na.exclude` and `store = "trees"`. Fixed effects, group
+  effects and trees are not checked, being redundantly parameterized or many.
 
 * `residuals()` works on a `stan4bart` fit, returning the response residuals
   on the training rows: the observed response less `fitted(type = "ev")`.
