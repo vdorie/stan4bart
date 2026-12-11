@@ -116,12 +116,12 @@ stan4bart(formula,
   \code{offset_type} \code{"fixef"} or \code{"parametric"}, both
   experimental, the offset replaces the part in the counterfactual rows as
   well. The counterfactual rows read the formula's \code{offset()} terms, and an
-  \code{offset} argument that names columns of \code{data}, on the data with the
+  \code{offset} argument given as an expression, on the data with the
   treatment flipped, so that \code{treatment} reads as \code{test} given those
-  data: an offset that names the treatment takes its counterfactual value, one
-  that does not, such as \code{offset(log(time))}, is the fit's, and an
+  data, whether or not an offset names the treatment in so many words; an
   \code{offset} given as a vector is the fit's. \code{offset_test} adds to the
-  terms so read and replaces the argument's. Only
+  terms so read and replaces the argument's. \code{treatment} is a column of
+  \code{data} given as a symbol or a string, not an expression. Only
   one of \code{test} and \code{treatment} can be supplied.}
   \item{offset_test}{optional vector which will be added to the test
   predictions: one number, or one per row of \code{test}. A missing value on
@@ -196,8 +196,7 @@ stan4bart(formula,
   draws are stored, however whenever they were present in the fit the
   supplied value is used instead. In a \code{treatment} fit the part replaced
   takes the offset of the counterfactual rows as well, read as
-  \code{treatment} describes, so it carries a treatment effect only where the
-  offset names the treatment.}
+  \code{treatment} describes.}
   \item{seed}{optional integer specifying the desired pRNG
   \link[=set.seed]{seed}; \code{NULL} or \code{NA}, the default, sets none.
   Calling \code{\link{set.seed}} beforehand does the

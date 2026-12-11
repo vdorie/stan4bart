@@ -642,9 +642,11 @@ package_samples <- function(chain_results, bart_var_names, store = "fits") {
 getTreatmentData <- function(object, treatment) {
   mc <- match.call()
   if (!is.null(mc$treatment)) {
-    if (is.symbol(mc$treatment)) treatment <- as.character(mc$treatment)
-    if (!is.character(treatment))
-      stop("'treatment' argument must be a character or symbol")
+    treatment <- if (is.symbol(mc$treatment)) as.character(mc$treatment)
+                 else tryCatch(treatment, error = function(e) NULL)
+    if (!is.character(treatment) || length(treatment) != 1L || is.na(treatment))
+      stop("'treatment' argument must be a character or symbol naming a column of 'data', ",
+           "not an expression such as tr == 1 or factor(tr)", call. = FALSE)
   }
   
   if (treatment %not_in% colnames(object$frame))
@@ -743,17 +745,16 @@ offset_argument_value <- function(object, data, n) {
 
 # The offset of a treatment fit's counterfactual rows: the fit's own with the
 # treatment flipped. The formula's offset() terms, and the offset argument where
-# it names columns of the data, that name the treatment are read again on the
-# data with the treatment flipped and cut to the frame's rows, the rows the
-# fit's subset keeps; the others are the fit's values, as is an offset given as
-# a vector. list(terms, argument), each NULL where the fit has none.
+# it is an expression, are read again on the data with the treatment flipped
+# and cut to the frame's rows, the rows the fit's subset keeps, as test = reads
+# them, whether or not they name the treatment in so many words; an offset given
+# as a vector is the fit's. list(terms, argument), each NULL where the fit has none.
 flipped_offset <- function(object, data, env) {
   frame <- object$frame
   treatment <- object$treatment
   tt <- attr(frame, "terms")
   positions <- attr(tt, "offset")
   argument <- object$offset_expr
-  reads_treatment <- function(expr) treatment %in% all.vars(expr)
   scope <- rows <- NULL
   # 'label' is the offset as the user wrote it: the argument's expression holds
   # the data it was frozen with
@@ -784,9 +785,9 @@ flipped_offset <- function(object, data, env) {
   variables <- as.list(attr(tt, "variables"))[-1L]
   terms <- if (length(positions) > 0L)
     Reduce(`+`, lapply(positions, function(i)
-      if (reads_treatment(variables[[i]])) read(variables[[i]]) else as.double(frame[[i]])))
+      read(variables[[i]])))
   argument <- if (!is.null(argument)) {
-    if (reads_treatment(argument)) read(argument, object$offset_label) else frame[["(offset)"]]
+    if (is.language(argument)) read(argument, object$offset_label) else frame[["(offset)"]]
   }
   list(terms = terms, argument = argument)
 }

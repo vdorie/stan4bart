@@ -320,14 +320,15 @@ getBartSampler <- function(object) {
 # The threads a prediction or a recomputed block runs on, read when it runs
 # rather than from the fit's saved control, so that a fit saved on one machine
 # does not bring its count to another: the rule stan4bart()'s 'cores' default
-# follows, getOption("mc.cores") when set and otherwise
-# dbarts::defaultNumThreads(), and no more than the fit's chains.
+# follows: getOption("mc.cores") when set, a stated count that reaches dbarts
+# uncapped as dbarts' own predict honors one above the chains, and otherwise
+# dbarts::defaultNumThreads(chains).
 prediction_threads <- function(n_chains) {
   cores <- getOption("mc.cores", dbarts::defaultNumThreads(n_chains))
   if (length(cores) == 1L && is.na(cores)) return(1L)
   if (!is.numeric(cores) || length(cores) != 1L || cores < 1 || cores != round(cores))
     stop("option 'mc.cores' must be a positive integer", call. = FALSE)
-  as.integer(min(cores, n_chains))
+  as.integer(cores)
 }
 
 # Replays every chain's kept trees over the design matrix X through the one

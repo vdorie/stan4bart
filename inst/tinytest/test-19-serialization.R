@@ -167,7 +167,7 @@ local({
                    if (is.na(default)) 1L else as.integer(min(default, 3L)))
   for (cores in 1:5) {
     options(mc.cores = cores)
-    expect_identical(stan4bart:::prediction_threads(3L), min(cores, 3L), info = cores)
+    expect_identical(stan4bart:::prediction_threads(3L), cores, info = cores)
   }
   for (cores in list(0L, 1.5, "2", 1:2)) {
     options(mc.cores = cores)

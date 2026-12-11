@@ -96,8 +96,9 @@
   the call runs, not from the fit, so a fit saved on one machine does not bring
   its count to another: it is \code{getOption("mc.cores")} when that is set,
   and otherwise \code{\link[dbarts]{defaultNumThreads}(chains)}, as for the
-  default \code{cores} of \code{\link{stan4bart}}, never more than the fit's
-  chains. The result does not depend on it.
+  default \code{cores} of \code{\link{stan4bart}}; a stated
+  \code{mc.cores} is used as given, even above the fit's chains, since a
+  prediction also splits by draw. The result does not depend on it.
   
   \subsection{Return type}{
     The type argument accepts:

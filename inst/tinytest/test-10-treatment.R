@@ -32,10 +32,27 @@ expect_error(stan4bart(form, df, cores = 1, verbose = -1L, chains = 1, warmup = 
                        bart_args = list(n.trees = 3), treatment = 3),
              "'treatment' argument must be a character or symbol", fixed = TRUE)
 
+# treatment is a column given as a symbol or a string; an expression is refused
+# by saying so, not by looking for its variables
+local({
+  set.seed(4)
+  n <- 40L
+  dd <- data.frame(x = rnorm(n), tr = rep(0:1, length.out = n), g = gl(4L, n / 4L))
+  dd$y <- dd$x + dd$tr + rnorm(n)
+  fit_with <- function(treatment)
+    do.call(stan4bart, list(y ~ bart(x) + tr + (1 | g), dd, treatment = treatment, chains = 1L,
+                            warmup = 2L, iter = 4L, cores = 1L, verbose = -1L,
+                            bart_args = list(n.trees = 3L)))
+  expect_inherits(fit_with("tr"), "stan4bartFit")
+  for (e in list(quote(tr == 1), quote(factor(tr)), 1, c("tr", "x")))
+    expect_error(fit_with(e), "must be a character or symbol naming a column",
+                 fixed = TRUE, info = deparse(e))
+})
+
 # the counterfactual rows read the offset on the data with the treatment
-# flipped: a formula's offset() term and an offset argument that name the
-# treatment take its counterfactual value, as test = <the flipped data> does;
-# an offset that names no treatment, and a vector, are the fit's
+# flipped: every formula offset() term and an offset argument given as an
+# expression, as test = <the flipped data> does, however they reach the
+# treatment; a vector is the fit's
 local({
   set.seed(4)
   n <- 60L
@@ -67,6 +84,16 @@ local({
   treated <- dd$tr == 1
   expect_true(abs(mean(extract(f_term, "ev", sample = "test")[treated]) -
                   mean(predict(f_term, flipped, type = "ev")[treated, ])) < 1e-8)
+
+  # an offset that reaches the treatment only through get() is read as well
+  nm <- "tr"
+  form_get <- y ~ bart(u) + x + tr + offset(o + 5 * get(nm)) + (1 | g)
+  f_get <- fit_trt(form_get)
+  expect_equal(counterfactual(f_get), dd$o + 5 * (1 - dd$tr))
+  # the same draws as the term that names the treatment outright
+  expect_identical(extract(f_get, "ev", sample = "test"), extract(f_term, "ev", sample = "test"))
+  f_get_arg <- fit_trt(y ~ bart(u) + x + tr + (1 | g), offset = quote(o + 5 * get(nm)))
+  expect_equal(counterfactual(f_get_arg), dd$o + 5 * (1 - dd$tr))
 
   # offset_test adds to the term read on the flipped data, as it adds on test rows
   f_add <- fit_trt(form, offset_test = 1)

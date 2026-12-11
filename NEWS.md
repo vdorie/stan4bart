@@ -292,7 +292,7 @@
   output is no longer silenced when `cores` is above 1. The package no longer
   imports parallel. Predictions from the kept trees, and the BART fits that
   `store = "trees"` recomputes, also run across the chains on threads, as many
-  as `getOption("mc.cores")` gives when set and otherwise
+  as `getOption("mc.cores")` gives when set, even above the chains, and otherwise
   `dbarts::defaultNumThreads(chains)`, read when they run rather than kept
   with the fit; `bart_args = list(predictParallelCutoff = )` is passed on to
   them.
@@ -463,13 +463,17 @@
   rows, so the effect it reported was off by the offset. The counterfactual
   rows now take the fit's offset, read on the data with the treatment flipped,
   so that `treatment` reads as `test` given the data with the treatment
-  flipped: an `offset()` term, or an `offset` expression naming columns of the
-  data, that names the treatment has its counterfactual value, an exposure
-  such as `offset(log(time))` has the fit's, and an `offset` given as a vector
-  is the fit's. `offset_test` replaces what the argument gives, as on test
-  rows, and adds to the terms. 0.0-13 left `offset()` terms out of the
+  flipped: every `offset()` term, and an `offset` given as an expression, is
+  read there, so one that reaches the treatment indirectly, as
+  `offset(o + 5 * get(nm))` does, has its counterfactual value too, and an
+  `offset` given as a vector is the fit's. `offset_test` replaces what the
+  argument gives, as on test rows, and adds to the terms. 0.0-13 left `offset()` terms out of the
   counterfactual rows, and could not fit `offset(o + 5 * tr)` with
   `treatment = tr`.
+
+* `treatment` given an expression, as `treatment = tr == 1` or
+  `factor(tr)`, is refused by saying that it takes a column of `data` as a
+  symbol or a string; it stopped with "object 'tr' not found".
 
 * `offset_test` now adds to the formula's `offset()` terms on the test rows and
   replaces only what the `offset` argument would give there, as `predict()`'s
