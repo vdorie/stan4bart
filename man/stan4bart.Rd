@@ -38,7 +38,7 @@ stan4bart(formula,
           cores = getOption("mc.cores", dbarts::defaultNumThreads(chains)),
           refresh = max(iter \%/\% 10L, 1L),
           offset_type = c("default", "fixef", "ranef", "bart", "parametric"),
-          seed = NA_integer_,
+          seed = NULL,
           keep_fits = TRUE,
           save_warmup = FALSE,
           store = c("fits", "trees"),
@@ -200,7 +200,9 @@ stan4bart(formula,
   takes the offset of the counterfactual rows as well, read as
   \code{treatment} describes.}
   \item{seed}{optional integer specifying the desired pRNG
-  \link[=set.seed]{seed}; \code{NULL} or \code{NA}, the default, sets none.
+  \link[=set.seed]{seed}; \code{NULL}, the default, sets none.
+  \code{NA}, which sets none in 0.0-13, is read as \code{NULL} with a warning
+  and is refused from 0.0-15 on.
   Calling \code{\link{set.seed}} beforehand does the
   same, except that a fit given \code{seed} leaves R's generator as it found
   it. See the Reproducibility section below.}

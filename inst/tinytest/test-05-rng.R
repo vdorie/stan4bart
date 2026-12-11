@@ -146,3 +146,33 @@ expect_error(
               bart_args = list(n.trees = 11), seed = 12345L,
               chains = 1, cores = 1)),
   "'stan4bart.ridge_move' must be TRUE or FALSE")
+
+# seed = NULL is the default; NA reads as NULL with one warning naming NULL and
+# the release that removes it
+small_fit <- function(...)
+  stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2),
+            df, verbose = -1L, warmup = 7, iter = 13,
+            bart_args = list(n.trees = 11), chains = 2, cores = 1, ...)
+expect_null(formals(stan4bart)$seed)
+expect_silent(fitDefault <- small_fit())
+expect_silent(fitNull <- small_fit(seed = NULL))
+warned <- stan4bart:::seed_na_warned
+rm(list = ls(warned), envir = warned)
+set.seed(12345L)
+msgs <- character()
+fitNA <- withCallingHandlers(
+  small_fit(seed = NA_integer_),
+  warning = function(w) {
+    msgs <<- c(msgs, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  }
+)
+expect_equal(length(msgs), 1L)
+expect_true(grepl("'seed = NA' is now 'seed = NULL'", msgs, fixed = TRUE))
+expect_true(grepl("removed in stan4bart 0.0-15", msgs, fixed = TRUE))
+# fits as NULL: set.seed() before the call reproduces the NULL fit
+set.seed(12345L)
+fitNull <- small_fit(seed = NULL)
+expect_identical(fitNA$bart_train, fitNull$bart_train)
+# the warning is once per session
+expect_silent(small_fit(seed = NA_integer_))

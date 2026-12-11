@@ -17,7 +17,7 @@ stan4bart <-
            cores = getOption("mc.cores", dbarts::defaultNumThreads(chains)),
            refresh = max(iter %/% 10L, 1L),
            offset_type = c("default", "fixef", "ranef", "bart", "parametric"),
-           seed = NA_integer_,
+           seed = NULL,
            keep_fits = TRUE,
            save_warmup = FALSE,
            store = c("fits", "trees"),
@@ -35,8 +35,11 @@ stan4bart <-
   call <- match.call(expand.dots = TRUE)
   # the default is NA where the cores cannot be counted, which runs one thread
   if (missing(cores) && length(cores) == 1L && is.na(cores)) cores <- 1L
-  # NULL is no seed, as NA is
-  if (is.null(seed)) seed <- NA_integer_
+  # NULL is no seed; NA, which 0.0-13 took for none, is read so for one release
+  if (length(seed) == 1L && is.na(seed) && !is.nan(seed)) {
+    warn_seed_na()
+    seed <- NULL
+  }
   store <- match.arg(store)
   bart_range <- resolve_bart_range(bart_range)
   mc <- match.call(expand.dots = FALSE)
@@ -815,4 +818,15 @@ term_offset <- function(frame) {
   if (length(positions) == 0L)
     return(NULL)
   Reduce(`+`, lapply(positions, function(i) as.double(frame[[i]])))
+}
+
+# 0.0-13 took seed = NA for no seed; NA is a missing value, so the fit reads it as
+# NULL for one release after saying so, once per session.
+seed_na_warned <- new.env(parent = emptyenv())
+warn_seed_na <- function() {
+  if (isTRUE(seed_na_warned$done)) return(invisible(NULL))
+  seed_na_warned$done <- TRUE
+  warning("'seed = NA' is now 'seed = NULL' on 'stan4bart'; the NA was read as NULL. ",
+          "NA is a missing value, and reading it as absent is removed in stan4bart 0.0-15.",
+          call. = FALSE)
 }

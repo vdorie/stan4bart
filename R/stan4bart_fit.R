@@ -825,7 +825,7 @@ stan4bart_fit <-
   if (verbose > 0L)
     cat("fitting ", chains, if (chains > 1L) " chains" else " chain", " on ", n_threads,
         if (n_threads > 1L) " threads" else " thread", "\n", sep = "")
-  if (!is.na(seed)) {
+  if (!is.null(seed)) {
     # a seeded fit leaves R's generator as it found it
     old_seed <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
     on.exit(if (is.null(old_seed)) rm(".Random.seed", envir = globalenv())
