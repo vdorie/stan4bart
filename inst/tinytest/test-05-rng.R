@@ -152,7 +152,7 @@ expect_error(
 small_fit <- function(...)
   stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2),
             df, verbose = -1L, warmup = 7, iter = 13,
-            bart_args = list(n.trees = 11), chains = 2, cores = 1, ...)
+            bart_range = "response", bart_args = list(n.trees = 11), chains = 2, cores = 1, ...)
 expect_null(formals(stan4bart)$seed)
 expect_silent(fitDefault <- small_fit())
 expect_silent(fitNull <- small_fit(seed = NULL))
