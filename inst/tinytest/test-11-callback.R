@@ -323,7 +323,9 @@ for (callback in list(function() 1, function(draw, extra) 1, function(a, b, c, d
 
 # A function of exactly three arguments is 0.0-13's form, deprecated: it is
 # passed the training fits, the test fits and the parametric values, whatever
-# the arguments' names, with one warning per fit.
+# the arguments' names, with one warning per fit. The model has random terms,
+# so where lme4 is not installed the fit also warns of that, which is not
+# counted.
 deprecated <- paste0("a callback of three arguments is deprecated; write it as function(draw), which ",
                      "reads draw$yhatTrain, draw$yhatTest and draw$parameters. Three arguments will be ",
                      "refused from stan4bart 0.0-15.")
@@ -333,7 +335,8 @@ for (callback in list(function(yhat.train, yhat.test, stan_pars) c(yhat.train[1:
                       function(a, b, ...) c(a[1:2], b[1:2], ..1))) {
   warnings <- character()
   three <- withCallingHandlers(fit_long(callback, cores = 1L), warning = function(cond) {
-    warnings <<- c(warnings, conditionMessage(cond))
+    if (!startsWith(conditionMessage(cond), "lme4 is not installed"))
+      warnings <<- c(warnings, conditionMessage(cond))
     invokeRestart("muffleWarning")
   })
   expect_identical(warnings, deprecated)
