@@ -216,5 +216,5 @@ local({
                    warmup = 100L, iter = 400L, seed = 1L, bart_args = list(n.trees = 20L))
   level <- colMeans(fit$stan[grepl("^b\\.", rownames(fit$stan)), , 1L])
   autocorrelation <- acf(level, lag.max = 1L, plot = FALSE)$acf[2L]
-  expect_true(autocorrelation < 0.5, info = sprintf("lag-1 autocorrelation %.3f", autocorrelation))
+  expect_true(autocorrelation < 0.3, info = sprintf("lag-1 autocorrelation %.3f", autocorrelation))
 })
