@@ -114,7 +114,7 @@ for (fit in list(fit_continuous, fit_binary)) {
 # The callback sees each chain's draws, the ones a fit keeps; keep_fits = FALSE
 # keeps the callback's results alone, the same results. Neither depends on the
 # thread count.
-callback <- function(yhat.train, yhat.test, stan_pars) c(yhat.train, stan_pars[["aux.1"]])
+callback <- function(draw) c(draw$yhatTrain, draw$parameters[["aux.1"]])
 kept <- fit_continuous(chains = 2L, cores = 2L, callback = callback)
 n <- nrow(df)
 expect_identical(unname(kept$callback[seq_len(n), , ]), unname(kept$bart_train))

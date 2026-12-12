@@ -119,8 +119,8 @@ out <- capture.output(print(summary(short)))
 expect_false(any(grepl("\\*|over 1", out)))
 expect_true(grepl(sprintf("sigma %.2f", short$mixing[["sigma"]]), grep("^R-hat: ", out, value = TRUE), fixed = TRUE))
 
-# the fit quantity is taken in the sampling loop: each draw's in-sample RMSE is
-# the unblocked computation on the whole block of expected values to rounding,
+# the fit quantity is taken in the sampling loop: each draw's in-sample RMSE,
+# weighted where the fit is, is the unblocked computation on the whole block of expected values to rounding,
 # in the order of the draws and chains, for a stored block and for kept trees,
 # with and without parametric parts, and for a binary response (probability
 # scale); its R-hat is the R-hat of that computation. Two draws that sit equally
@@ -130,14 +130,16 @@ unblocked_rmse <- function(fit) {
   ev <- extract(fit, "ev", combine_chains = FALSE)
   d <- dim(ev)
   y <- fit$y
+  w <- if (length(fit$weights) > 0L) fit$weights else rep(1, length(y))
   dropped <- attr(fit$frame, "na.action.all")
   if (inherits(dropped, "exclude")) {
-    y <- rep(NA_real_, nrow(fit$frame))
+    y <- w <- rep(NA_real_, nrow(fit$frame))
     y[-dropped] <- fit$y
+    w[-dropped] <- if (length(fit$weights) > 0L) fit$weights else 1
   }
   resid <- ev - y
   dim(resid) <- c(d[1L], d[2L] * d[3L])
-  sqrt(colMeans(resid^2, na.rm = TRUE))
+  sqrt(colSums(w * resid^2, na.rm = TRUE) / sum(w, na.rm = TRUE))
 }
 for (store in c("fits", "trees")) {
   for (form in list(y ~ x1 + bart(xb) + (1 | g), y ~ x1 + bart(xb), z ~ x1 + bart(xb) + (1 | g))) {
@@ -187,16 +189,30 @@ for (form in list(y ~ x1 + bart(xb), z ~ x1 + bart(xb), y ~ x1 + bart(xb) + (1 |
                info = deparse(form))
 }
 
-# the value is unweighted, whatever the weights: it is the RMSE of the expected
-# value's draws against the response, each row counting once
+# the value is weighted, sqrt(sum(w * r^2) / sum(w)) per draw, so a row of
+# weight 0 drops out: a row of weight 0 whose response is far off leaves it
+# where it is without the row, and precision weights weigh as in lm's sigma
 weighted <- d
 for (resp in c("y", "z")) {
-  # a probit fit takes only weights of 0 and 1, and a row of weight 0 counts
-  weighted$w <- if (resp == "y") rep(c(0.5, 2), length.out = n) else rep(c(0, 1, 1), length.out = n)
+  # a probit fit takes only weights of 0 and 1
+  weighted$w <- if (resp == "y") rep(c(0.5, 2, 0), length.out = n) else rep(c(0, 1, 1), length.out = n)
   fit <- do.call(fit_stan4bart, c(list(as.formula(paste(resp, "~ x1 + bart(xb) + (1 | g)"))),
                                   modifyList(args, list(data = weighted)), list(weights = weighted$w)))
   expect_equal(as.vector(fit$fit_rmse), unblocked_rmse(fit), tolerance = 1e-10, info = resp)
+  ev <- extract(fit, "ev", combine_chains = FALSE)
+  resid <- matrix(ev - fit$y, dim(ev)[1L])
+  # PRECONDITION: the weighted and unweighted values differ
+  expect_true(max(abs(as.vector(fit$fit_rmse) - sqrt(colMeans(resid^2)))) > 1e-3, info = resp)
 }
+held <- d
+held$y[1:6] <- 100
+held$w <- rep(c(0, 1), c(6L, n - 6L))
+fit <- do.call(fit_stan4bart, c(list(y ~ x1 + bart(xb) + (1 | g)), modifyList(args, list(data = held)),
+                                list(weights = held$w)))
+ev <- extract(fit, "ev", combine_chains = FALSE)
+resid <- matrix(ev - fit$y, dim(ev)[1L])[-(1:6), ]
+expect_equal(as.vector(fit$fit_rmse), sqrt(colMeans(resid^2)), tolerance = 1e-10)
+expect_true(all(fit$fit_rmse < 5))
 
 # a run shorter than the phase, which a callback or a progress line sets and the
 # stan4bart.chunk option sets for a test, leaves each draw's value in its place
@@ -205,12 +221,12 @@ chunked <- do.call(fit_stan4bart, c(list(form), args[names(args) != "cores"], li
 options(old_options)
 expect_identical(chunked$fit_rmse, dropped_warmup$fit_rmse)
 called <- do.call(fit_stan4bart, c(list(form), args[names(args) != "cores"],
-                                   list(chains = 2L, cores = 1L, callback = function(a, b, c) 0)))
+                                   list(chains = 2L, cores = 1L, callback = function(draw) 0)))
 expect_identical(called$fit_rmse, dropped_warmup$fit_rmse)
 
 # the cases the block replay could not take, which took the full block, and a
 # fit that keeps no draws: each is the unblocked computation, and a fit with
-# keep_fits = FALSE has its twin's values, checked on the fit alone
+# keep_fits = FALSE has its twin's values and checks
 off <- seq(-1, 1, length.out = n)
 for (type in c("default", "fixef", "ranef", "bart", "parametric")) {
   for (form in list(y ~ x1 + bart(xb) + (1 | g), z ~ x1 + bart(xb) + (1 | g))) {
@@ -220,8 +236,7 @@ for (type in c("default", "fixef", "ranef", "bart", "parametric")) {
     bare <- do.call(fit_stan4bart, c(list(form), args, list(offset = off, offset_type = type,
                                                            keep_fits = FALSE)))
     expect_identical(bare$fit_rmse, fit$fit_rmse, info = type)
-    expect_equal(names(bare$mixing), "fit", info = type)
-    expect_equal(bare$mixing[["fit"]], fit$mixing[["fit"]], info = type)
+    expect_identical(bare$mixing, fit$mixing, info = type)
   }
 }
 fit <- do.call(fit_stan4bart, c(list(y ~ x1 + bart(xb) + (1 | g)), args, list(store = "trees", offset = off,
@@ -259,12 +274,39 @@ test$g <- factor(rep(c("1", "99"), 10), levels = c(levels(factor(d$g)), "99"))
 with_test <- do.call(fit_stan4bart, c(list(y ~ x1 + bart(xb) + (1 | g)), args, list(test = test)))
 expect_identical(with_test$fit_rmse, fit$fit_rmse)
 
-# keep_fits = FALSE keeps no other draw, but is checked on the fit alone
+# keep_fits = FALSE keeps of the draws sigma's and the covariance factor's
+# alone, the kept fit's rows, and is checked as the kept fit is
 bare <- do.call(fit_stan4bart, c(list(y ~ x1 + bart(xb) + (1 | g)), args, list(keep_fits = FALSE)))
 expect_null(bare$stan)
 expect_null(bare$bart_train)
-expect_equal(names(bare$mixing), "fit")
+expect_identical(dimnames(bare$variance_pars)[[1L]], c("aux.1", "theta_L.1"))
+expect_identical(bare$variance_pars, fit$stan[c("aux.1", "theta_L.1"), , , drop = FALSE])
+expect_equal(names(bare$mixing), c("sigma", "g sd", "fit"))
+expect_identical(bare$mixing, fit$mixing)
 expect_identical(bare$fit_rmse, fit$fit_rmse)
-expect_equal(bare$mixing[["fit"]], fit$mixing[["fit"]])
 out <- capture.output(print(summary(bare)))
 expect_equal(grep("^R-hat: ", out, value = TRUE), format_mixing(bare$mixing)[1L])
+
+# so too with random slopes, whose covariance factor has three values, a
+# binary response, which has no sigma, and saved warmup draws, whose own are
+# kept; a binary fit with no grouping factor keeps none and checks the fit
+d$x2 <- rnorm(n)
+for (form in list(y ~ x1 + bart(xb) + (1 + x2 | g), z ~ x1 + bart(xb) + (1 | g), z ~ x1 + bart(xb))) {
+  info <- deparse(form)
+  pair <- lapply(c(TRUE, FALSE), function(keep_fits)
+    do.call(fit_stan4bart, c(list(form), modifyList(args, list(data = d)),
+                             list(keep_fits = keep_fits, save_warmup = TRUE))))
+  rows <- grep("^(aux\\.1|theta_L\\.)", dimnames(pair[[1L]]$stan)[[1L]], value = TRUE)
+  expect_identical(pair[[2L]]$mixing, pair[[1L]]$mixing, info = info)
+  expect_identical(pair[[2L]]$warmup$fit_rmse, pair[[1L]]$warmup$fit_rmse, info = info)
+  if (length(rows) == 0L) {
+    expect_null(pair[[2L]]$variance_pars, info = info)
+    expect_equal(names(pair[[2L]]$mixing), "fit", info = info)
+    next
+  }
+  expect_identical(pair[[2L]]$variance_pars, pair[[1L]]$stan[rows, , , drop = FALSE], info = info)
+  expect_identical(pair[[2L]]$warmup$variance_pars, pair[[1L]]$warmup$stan[rows, , , drop = FALSE],
+                   info = info)
+  expect_identical(extract(pair[[2L]], "Sigma", include_warmup = TRUE),
+                   extract(pair[[1L]], "Sigma", include_warmup = TRUE), info = info)
+}

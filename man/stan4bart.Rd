@@ -208,8 +208,12 @@ stan4bart(formula,
   same, except that a fit given \code{seed} leaves R's generator as it found
   it. See the Reproducibility section below.}
   \item{keep_fits}{Logical that, when false, prevents the sampler from
-  storing each draw. Intended to be used with \code{callback}. The fit's
-  in-sample error (see \dQuote{Mixing check}) is still taken for every draw.}
+  storing each draw. Intended to be used with \code{callback}. The fit still
+  keeps, for every draw, its in-sample error, \code{sigma} and the random
+  effects' covariance factor, so that it is checked as any other fit is (see
+  \dQuote{Mixing check}) and \code{extract} gives \code{sigma} and
+  \code{Sigma}. Each such value takes 8 bytes a draw, about 32 KB at 1000
+  draws in each of 4 chains.}
   \item{save_warmup}{Logical; when \code{FALSE} (the default) the warmup draws
   are not stored. In their place, per chain, the frozen sampler tuning (step
   size and diagonal inverse mass), a warmup-end position snapshot, and a
@@ -244,11 +248,9 @@ stan4bart(formula,
   \code{\link[=stan4bart-generics]{predict}} instead - those generics work
   unchanged under either setting. A \code{"fits"} fit retaining more than a
   gigabyte of per-draw blocks notes this alternative once per session.}
-  \item{callback}{A function called at each draw with three arguments, the
-  draw's training fits, test fits and parametric values, and with the chain
-  and iteration when it takes arguments of those names, or an external
-  pointer to a compiled callback written in C++. See the Callbacks section
-  below.}
+  \item{callback}{A function of one argument, called at each draw with the
+  draw, or an external pointer to a compiled callback written in C++. See the
+  Callbacks section below.}
   \item{n.callback.values}{The number of values a compiled callback writes at
   each draw: one positive whole number, required with a compiled callback
   and given with no other.}
@@ -635,23 +637,28 @@ stan4bart(formula,
   \subsection{Callbacks}{
     Callbacks can be used to avoid expensive memory allocation, aggregating
     results as the sampler proceeds instead of waiting until the end. A callback
-    function takes three arguments, in this order:
+    function takes one argument, the draw, a list with the same fields and
+    names as a compiled callback's draw (below):
     \itemize{
-      \item \code{yhat.train} - BART predictions of the expected value of the
+      \item \code{yhatTrain} - BART predictions of the expected value of the
       training data, conditioned on the parametric component's values
-      \item \code{yhat.test} - when applicable, the same values as above but
+      \item \code{yhatTest} - when applicable, the same values as above but
       for the test data; \code{NULL} otherwise
-      \item \code{stan_pars} - named vector of parametric-component samples,
+      \item \code{parameters} - named vector of parametric-component samples,
       including fixed and random effects and variance parameters
+      \item \code{chain} - the draw's chain number
+      \item \code{iteration} - the draw's iteration, counted from 1 at the
+      first warmup draw to \code{iter}
+      \item \code{isWarmup} - \code{TRUE} for a warmup draw
     }
-    A callback that also takes an argument named \code{chain} is passed the
-    draw's chain number, and one named \code{iteration} its iteration, counted
-    from 1 at the first warmup draw to \code{iter}, so that the warmup draws
-    are those at most \code{warmup}.
+    A function of exactly three arguments is read as in \pkg{stan4bart}
+    0.0-13, and passed \code{yhatTrain}, \code{yhatTest} and
+    \code{parameters} in that order, with a warning. This form is deprecated
+    and will be refused from 0.0-15.
 
     The callback is called on the main R thread at every draw, warmup
     included. It sees each chain's draws in order, with the chains' draws
-    interleaved, so a callback that keeps state for each chain takes
+    interleaved, so a callback that keeps state for each chain reads
     \code{chain}. The chains run on their threads for up to 100 iterations at
     a time, and the callback then reads those draws from storage. With
     \code{keep_fits = FALSE} fewer iterations run at a time when the fits are
@@ -674,13 +681,15 @@ stan4bart(formula,
     \code{stan4bart_callback}, declared in the header
     \file{stan4bart/callback.h}:
     \preformatted{int f(const stan4bart_draw& draw, stan4bart_draw_result& result)}
-    \code{draw} holds what an R callback is passed: \code{yhatTrain} and
-    \code{yhatTest}, the BART component's training and test fits,
-    \code{yhatTest} \code{NULL} without test rows; \code{parameters} and
-    \code{parameterNames}, the parametric values and their names; \code{chain}
-    and \code{iteration}, both counted from 1, the iteration from the first
-    warmup draw; \code{isWarmup}; and the lengths \code{numObservations},
-    \code{numTestObservations} and \code{numParameters}. The callback writes
+    \code{draw} holds what an R callback is passed, under the same names:
+    \code{yhatTrain} and \code{yhatTest}, the BART component's training and
+    test fits, \code{yhatTest} \code{NULL} without test rows;
+    \code{parameters}, the parametric values, with their names in
+    \code{parameterNames}; \code{chain} and \code{iteration}, both counted
+    from 1, the iteration from the first warmup draw; \code{isWarmup}, nonzero
+    for a warmup draw; and the lengths \code{numObservations},
+    \code{numTestObservations} and \code{numParameters}, which an R vector
+    carries itself. The callback writes
     its \code{result.length} values to \code{result.values} and returns 0. A
     negative value reports a failure, and positive values are reserved; any
     value other than 0 stops the fit with an error naming the chain, the
@@ -736,7 +745,8 @@ stan4bart(formula,
     response), for the standard deviations of each grouping factor's random
     effects, and for \code{fit}: each draw's in-sample root mean squared
     difference between the expected value and the response (on the probability
-    scale for a binary response). Fixed effects, individual group effects and
+    scale for a binary response), weighted by \code{weights} when given, so
+    that a row of weight 0 does not count. Fixed effects, individual group effects and
     trees are not checked. No warning is issued; \code{summary} prints all of
     them on one line, as values with no flag (see
     \code{\link{summary.stan4bartFit}} for how to read them). A single chain
@@ -746,8 +756,9 @@ stan4bart(formula,
     checked. \code{fit} is taken in the sampling loop, from each draw as it is
     made, and stored per draw as \code{fit_rmse}, so no block of fits is built
     when the fit ends, whatever the response, \code{store}, offset or missing
-    data, and a fit made with \code{keep_fits = FALSE}, which stores no other
-    draw, is checked on \code{fit} alone.
+    data. A fit made with \code{keep_fits = FALSE} keeps the draws of
+    \code{sigma} and of the random effects' covariance factor for the check,
+    and is checked as the same fit with its draws kept.
   }
 }
 \value{
@@ -801,8 +812,14 @@ stan4bart(formula,
   \item{\code{fit_rmse}}{iterations by chains matrix of each draw's in-sample
   root mean squared difference between the expected value and the response
   (on the probability scale for a binary response), over the rows the fit
-  used and unweighted, whatever \code{weights}; present also when
-  \code{keep_fits = FALSE}}
+  used, weighted by \code{weights}: the square root of the sum of the
+  weighted squared differences over the sum of the weights, so that a row of
+  weight 0 does not count; present also when \code{keep_fits = FALSE}}
+  \item{\code{variance_pars}}{present only when \code{keep_fits = FALSE}: the
+  draws of \code{sigma} (row \code{aux.1}) and of the random effects'
+  covariance factor (rows \code{theta_L.}), an array of parameters by
+  iterations by chains, from which \code{extract} gives \code{sigma} and
+  \code{Sigma}}
   \item{\code{warmup}}{a list of warmup samples, containing the same objects in
   the results subsection; present only when \code{save_warmup = TRUE}}
   \item{\code{adaptation}}{present when warmup was run and \code{save_warmup} is

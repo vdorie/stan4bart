@@ -638,9 +638,9 @@ stan4bart_fit <-
     stop("'keep_fits' must be TRUE or FALSE")
   if (!is.logical(save_warmup) || length(save_warmup) != 1L || is.na(save_warmup))
     stop("'save_warmup' must be TRUE or FALSE")
-  # the callback resolve_callback() checked: an R function or a compiled one
-  callback_chain <- isTRUE(callback$chain)
-  callback_iteration <- isTRUE(callback$iteration)
+  # the callback resolve_callback() checked: an R function, of the draw or of
+  # 0.0-13's three arguments, or a compiled one
+  callback_three <- isTRUE(callback$three)
   
   # dbarts spells the leaf prior 'leaf.prior'; dbartsSpec does not take the
   # old name, so it is refused here naming the new one rather than reported as
@@ -820,9 +820,10 @@ stan4bart_fit <-
   # draw, and a chain whose parametric step is made to fail
   control.common <- nlist(iter, warmup, verbose, refresh, is_binary = is_bernoulli,
                           offset, offset_type, response = as.double(object$y),
+                          weights = as.double(weights),
                           bart_offset_init, sigma_init, range_bart,
                           keep_fits, save_warmup, callback = callback$r,
-                          callbackEnv, callback_chain, callback_iteration,
+                          callbackEnv, callback_three,
                           compiled_callback = callback$compiled,
                           callback_length = callback$length,
                           chunk = test_option_count("stan4bart.chunk"),

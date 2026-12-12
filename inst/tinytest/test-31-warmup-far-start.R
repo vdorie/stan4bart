@@ -117,8 +117,8 @@ if (at_home()) local({
     sweep <- 0L
     # the callback runs after each iteration for every chain in turn, so its
     # first four calls are each chain's first iteration
-    record_first <- function(yhat_train, yhat_test, stan_pars) {
-      if (sweep < 4L) first <<- rbind(first, stan_pars[c("beta.1", "beta.2")] / coord_scale)
+    record_first <- function(draw) {
+      if (sweep < 4L) first <<- rbind(first, draw$parameters[c("beta.1", "beta.2")] / coord_scale)
       sweep <<- sweep + 1L
       NULL
     }
@@ -264,8 +264,9 @@ if (at_home()) local({
     level <- numeric(0)
     sweep <- 0L
     # the first four calls are each chain's first iteration, as above
-    record_first <- function(yhat_train, yhat_test, stan_pars) {
-      if (sweep < 4L) level <<- c(level, mean(stan_pars[startsWith(names(stan_pars), "b.")]))
+    record_first <- function(draw) {
+      pars <- draw$parameters
+      if (sweep < 4L) level <<- c(level, mean(pars[startsWith(names(pars), "b.")]))
       sweep <<- sweep + 1L
       NULL
     }

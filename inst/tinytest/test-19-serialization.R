@@ -296,9 +296,10 @@ local({
   expect_error(extract(old, "trees"), refit, fixed = TRUE)
 })
 
-# keep_fits = FALSE stores no draws, but the kept trees give the BART
-# component all the same, at the training rows as store = "trees" does; every
-# other type reads the draws, and each call says so
+# keep_fits = FALSE stores of the draws only sigma's and the covariance
+# factor's, but the kept trees give the BART component all the same, at the
+# training rows as store = "trees" does; every other type reads the draws, and
+# each call says so
 local({
   bare <- fit_kept(df, 2L, keep_fits = FALSE)
   trees <- fit_kept(df, 2L, store = "trees")
@@ -319,8 +320,11 @@ local({
     expect_error(predict(bare, type = type), unstored("predict", type), fixed = TRUE)
     expect_error(extract(bare, type), unstored("extract", type), fixed = TRUE)
   }
-  for (type in c("fixef", "sigma", "varcount", "stan"))
+  for (type in c("fixef", "ranef", "varcount", "stan"))
     expect_error(extract(bare, type), unstored("extract", type), fixed = TRUE)
+  for (type in c("sigma", "Sigma"))
+    expect_identical(extract(bare, type, combine_chains = FALSE),
+                     extract(trees, type, combine_chains = FALSE), info = type)
   for (type in c("ev", "ppd", "indiv.ranef"))
     expect_error(fitted(bare, type), unstored("fitted", type), fixed = TRUE)
   expect_error(fitted(bare), "fitted with type 'ev'", fixed = TRUE)

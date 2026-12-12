@@ -62,16 +62,17 @@ set_rhat <- function(result, name, rhat)
 
 # Named vector of the R-hats of a fit's checked quantities: "sigma" unless
 # the response is binary, "<factor> sd" (with the term appended for a factor
-# with several) per grouping factor, and "fit", the per-draw in-sample RMSE
-# the sampling loop took. keep_fits = FALSE keeps no parametric draws, so
-# only "fit" is checked.
+# with several) per grouping factor, and "fit", the per-draw weighted
+# in-sample RMSE the sampling loop took. A fit made with keep_fits = FALSE
+# keeps sigma's and the covariance factor's draws for it.
 fit_mixing <- function(object)
 {
   result <- numeric()
-  if (!is.null(object$stan) && !identical(object$family$family, "binomial"))
+  parameters <- as.character(dimnames(object$stan %ORifNULL% object$variance_pars)[[1L]])
+  if ("aux.1" %in% parameters)
     result["sigma"] <- split_rhat(extract(object, "sigma", combine_chains = FALSE))
 
-  if (!is.null(object$stan) && any(startsWith(dimnames(object$stan)[[1L]], "theta_L."))) {
+  if (any(startsWith(parameters, "theta_L."))) {
     Sigmas <- extract(object, "Sigma", combine_chains = FALSE)
     for (j in seq_along(Sigmas)) {
       Sigma <- Sigmas[[j]]

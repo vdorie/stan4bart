@@ -85,12 +85,18 @@
       \item A chain that fails stops the fit with an error naming the chain;
             where chains ran in parallel it used to warn and rerun every
             chain serially.
-      \item A \code{callback} sees each chain's draws in order, with the
-            chains' draws interleaved, where a serial fit ran chain 1 to the
-            end first. A callback that also takes arguments named
-            \code{chain} or \code{iteration} is passed the draw's chain number
-            and its iteration, counted from the first warmup draw; a callback
-            of three arguments runs as before.
+      \item A \code{callback} written in R now takes one argument, the
+            draw: a list of the training fits (\code{yhatTrain}), the test
+            fits or \code{NULL} (\code{yhatTest}), the named parametric
+            values (\code{parameters}), the chain number (\code{chain}), the
+            iteration counted from the first warmup draw (\code{iteration})
+            and whether the draw is a warmup draw (\code{isWarmup}), the names
+            a compiled callback reads. A function of exactly three arguments
+            is still passed the training fits, the test fits and the
+            parametric values, as in 0.0-13, with a warning that this form is
+            deprecated; it will be refused from 0.0-15. A callback sees each
+            chain's draws in order, with the chains' draws interleaved, where
+            a serial fit ran chain 1 to the end first.
     }
   }
   \subsection{NEW FEATURES}{
@@ -118,6 +124,15 @@
             \code{bart}'s prior instead, which the help recommends from the
             package authors' own simulations. Both are read inside the
             argument, as \code{stan4bart}'s priors are.
+      \item After each fit, the split rank-normalized R-hat is computed for
+            \code{sigma}, each grouping factor's standard deviations and the
+            fit, each draw's in-sample root mean squared error, weighted by
+            \code{weights}, which the fit keeps as \code{fit_rmse};
+            \code{summary()} prints them. A fit made with
+            \code{keep_fits = FALSE} keeps the draws of \code{sigma} and of
+            the random effects' covariance factor, about 32 KB each at 1000
+            draws in each of 4 chains, so it is checked the same way and
+            \code{extract()} gives \code{sigma} and \code{Sigma}.
       \item \code{store = "trees"} keeps the trees rather than the full matrix
             of BART fits, which shrinks large fit objects considerably;
             \code{extract}, \code{fitted} and \code{predict} work either way.
@@ -174,12 +189,9 @@
             where 0.0-13 stopped with "REAL() can only be applied to a
             'numeric'". A \code{yhat.train}, \code{yhat.test} or
             \code{stan_pars} that a callback keeps keeps its values; 0.0-13
-            overwrote them at the next draw. A \code{callback} of the wrong
-            number of arguments is refused without the call into
-            \code{stan4bart_fit}, which 0.0-13 named. A three-argument
-            \code{callback} with a formal named \code{chain} or
-            \code{iteration}, which 0.0-13 accepted, is now refused, since
-            those names ask for the chain and iteration.
+            overwrote them at the next draw. A \code{callback} that cannot
+            take the draw is refused without the call into
+            \code{stan4bart_fit}, which 0.0-13 named.
       \item \code{extract(type = "callback")} returns the results of the
             fit's \code{callback}. 0.0-13 said the fit had no callback
             function, or with kept trees stopped with "object of type

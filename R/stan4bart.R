@@ -442,6 +442,8 @@ package_samples <- function(chain_results, bart_var_names, store = "fits") {
   # future options allow saving one selectively.
   
   if (!is.null(chain_results[[1L]]$warmup)) {
+    # each draw's in-sample error is kept whether or not its fits are
+    n_warmup <- length(chain_results[[1L]]$warmup$fit_rmse)
     if (!is.null(chain_results[[1L]]$warmup$bart$train)) {
       n_warmup <- dim(chain_results[[1L]]$warmup$bart$train)[2L]
     }
@@ -575,6 +577,19 @@ package_samples <- function(chain_results, bart_var_names, store = "fits") {
                           dim = c(n_stan_pars, n_warmup, n_chains),
                           dimnames = list(parameters = stan_par_names, iterations = NULL, chain = chain_names))
     }
+  }
+
+  # keep_fits = FALSE keeps of the parametric draws the variance parameters
+  # alone: sigma and the covariance factor, in the stan block's layout
+  if (!is.null(chain_results[[1L]]$sample$variance_pars)) {
+    variance_names <- dimnames(chain_results[[1L]]$sample$variance_pars)[[1L]]
+    bind_variance <- function(phase, n_draws)
+      array(sapply(seq_len(n_chains), function(i_chains) chain_results[[i_chains]][[phase]]$variance_pars),
+            dim = c(length(variance_names), n_draws, n_chains),
+            dimnames = list(parameters = variance_names, iterations = NULL, chain = chain_names))
+    result$variance_pars <- bind_variance("sample", dim(chain_results[[1L]]$sample$variance_pars)[2L])
+    if (!is.na(n_warmup) && n_warmup > 0L)
+      warmup$variance_pars <- bind_variance("warmup", n_warmup)
   }
 
   if (!is.null(chain_results[[1L]]$sample$callback)) {
@@ -825,10 +840,12 @@ term_offset <- function(frame) {
 }
 
 # The callback as the fit takes it, checked before the model is built: NULL;
-# an R function, as 'r', passed the draw's three values and chain and
-# iteration by name where its formals name them, so that 0.0-13's
-# three-argument form runs; or the external pointer to a compiled callback,
-# as 'compiled', with the count of values it writes at each draw.
+# an R function, as 'r', called with the draw, a list of the fields of the
+# compiled callback's stan4bart_draw, or, where it takes exactly three
+# arguments as in 0.0-13, with the training fits, the test fits and the
+# parametric values, with a deprecation warning ('three'); or the external
+# pointer to a compiled callback, as 'compiled', with the count of values it
+# writes at each draw.
 resolve_callback <- function(callback, count)
 {
   if (is.null(callback)) {
@@ -852,11 +869,18 @@ resolve_callback <- function(callback, count)
   if (!is.null(count))
     stop("'n.callback.values' goes with a compiled callback alone; the results of a callback ",
          "written in R take the length of its first", call. = FALSE)
-  arg_names <- names(formals(callback))
-  if (length(setdiff(arg_names, c("chain", "iteration"))) != 3L)
-    stop("callback must take three arguments, the draw's training fits, test fits and ",
-         "parametric values, and may also take 'chain' and 'iteration'", call. = FALSE)
-  list(r = callback, chain = "chain" %in% arg_names, iteration = "iteration" %in% arg_names)
+  arguments <- formals(args(callback))
+  if (length(arguments) == 3L) {
+    warning("a callback of three arguments is deprecated; write it as function(draw), which ",
+            "reads draw$yhatTrain, draw$yhatTest and draw$parameters. Three arguments will be ",
+            "refused from stan4bart 0.0-15.", call. = FALSE)
+    return(list(r = callback, three = TRUE))
+  }
+  required <- vapply(arguments, function(x) identical(x, quote(expr = )), NA)
+  required <- required[names(arguments) != "..."]
+  if (length(arguments) == 0L || sum(required) > 1L)
+    stop("callback must take one argument, the draw", call. = FALSE)
+  list(r = callback, three = FALSE)
 }
 
 # 0.0-13 took seed = NA for no seed; NA is a missing value, so the fit reads it as

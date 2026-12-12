@@ -9,7 +9,9 @@ df <- with(testData, data.frame(x, g.1 = as.factor(g.1), g.2 = as.factor(g.2), y
 df.train <- df[1:80,]
 df.test  <- df[81:100,]
 
-callback <- function(yhat.train, yhat.test, stan_pars) {
+callback <- function(draw) {
+  yhat.test <- draw$yhatTest
+  stan_pars <- draw$parameters
   rho <- parent.frame()
   if (is.null(rho$fixef.ind)) {
     rho$fixef.ind <- which(grepl("^beta|gamma", names(stan_pars)))
@@ -125,7 +127,9 @@ ev <- indiv.fixef + indiv.ranef + indiv.bart
 expect_equal(unname(ev),
              unname(extract(fit, "ev", sample = "test", combine_chains = FALSE)))
 
-callback <- function(yhat.train, yhat.test, stan_pars) {
+callback <- function(draw) {
+  yhat.test <- draw$yhatTest
+  stan_pars <- draw$parameters
   rho <- parent.frame()
   if (is.null(rho$fixef.ind)) {
     rho$fixef.ind <- which(grepl("^beta|gamma", names(stan_pars)))
@@ -175,7 +179,7 @@ expect_equal(dimnames(fit$callback)[[4]], paste0("chain:", seq_len(2L)))
 expect_equal(names(dimnames(fit$callback)), c("indiv", "value", "iterations", "chain"))
 
 # extract() reads the callback's results whatever else the fit keeps
-simple <- function(yhat.train, yhat.test, stan_pars) mean(yhat.train)
+simple <- function(draw) mean(draw$yhatTrain)
 for (keep_fits in c(TRUE, FALSE)) for (keepTrees in c(TRUE, FALSE)) {
   fit <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2),
                    data = df.train, cores = 1, verbose = -1L, chains = 2, warmup = 7, iter = 13,
@@ -186,8 +190,9 @@ for (keep_fits in c(TRUE, FALSE)) for (keepTrees in c(TRUE, FALSE)) {
   expect_identical(c(extract(fit, "callback")), c(fit$callback), info = info)
 }
 
-# A callback that names chain and iteration is passed them. It sees each
-# chain's draws in order, warmup first, the iteration counted over the fit.
+# A callback is passed the draw, which holds its chain and iteration. It sees
+# each chain's draws in order, warmup first, the iteration counted over the
+# fit.
 # The sampling phase is longer than one run of a fit with a callback, 100
 # iterations, so its draws are read across a run's end, and at
 # keep_fits = FALSE from storage holding fewer draws than the phase.
@@ -196,10 +201,11 @@ fit_long <- function(callback, ..., chains = 2L, cores = 2L, warmup = 3L, verbos
             test = df.test, verbose = verbose, chains = chains, cores = cores, warmup = warmup,
             iter = 108L, bart_args = list(n.trees = 11L), seed = 1L, callback = callback, ...)
 seen <- new.env()
-indexed <- function(yhat.train, yhat.test, stan_pars, chain, iteration) {
-  seen$chain <- c(seen$chain, chain)
-  seen$iteration <- c(seen$iteration, iteration)
-  c(chain = chain, iteration = iteration, yhat.train[1:2], yhat.test[1:2], aux = stan_pars[["aux.1"]])
+indexed <- function(draw) {
+  seen$chain <- c(seen$chain, draw$chain)
+  seen$iteration <- c(seen$iteration, draw$iteration)
+  c(chain = draw$chain, iteration = draw$iteration, draw$yhatTrain[1:2], draw$yhatTest[1:2],
+    aux = draw$parameters[["aux.1"]])
 }
 calls <- function() {
   result <- split(seen$iteration, seen$chain)
@@ -260,9 +266,9 @@ local({
   big <- data.frame(x1 = runif(6000L), x2 = runif(6000L), z = rnorm(6000L))
   big$y <- sin(pi * big$x1) + big$x2 + 0.5 * big$z + rnorm(6000L, sd = 0.5)
   order_seen <- NULL
-  recorder <- function(yhat.train, yhat.test, stan_pars, chain) {
-    order_seen <<- c(order_seen, chain)
-    c(mean(yhat.train), yhat.test[1L], stan_pars[["aux.1"]])
+  recorder <- function(draw) {
+    order_seen <<- c(order_seen, draw$chain)
+    c(mean(draw$yhatTrain), draw$yhatTest[1L], draw$parameters[["aux.1"]])
   }
   fit_big <- function(keep_fits) {
     order_seen <<- NULL
@@ -279,51 +285,94 @@ local({
   expect_identical(not_kept$callback, kept$callback)
 })
 
-# chain and iteration go by name, wherever the callback puts them
-reordered <- function(iteration, yhat.train, yhat.test, stan_pars) iteration
-expect_identical(c(fit_long(reordered, chains = 1L, cores = 1L)$callback), as.double(4:108))
+# The draw holds the fields of the compiled callback's stan4bart_draw that an
+# R vector does not carry in its length or names: the BART fits, the test
+# fits or NULL without test rows, the named parametric values, the chain, the
+# iteration and whether it is a warmup draw.
+drawn <- NULL
+shape <- function(draw) {
+  if (is.null(drawn)) drawn <<- draw
+  c(draw$isWarmup, is.integer(draw$chain), is.integer(draw$iteration))
+}
+shaped <- fit_long(shape, chains = 1L, cores = 1L, save_warmup = TRUE)
+expect_identical(names(drawn), c("yhatTrain", "yhatTest", "parameters", "chain", "iteration", "isWarmup"))
+expect_identical(drawn$yhatTrain, shaped$warmup$bart_train[, 1L, 1L])
+expect_identical(unname(drawn$yhatTest), unname(shaped$warmup$bart_test[, 1L, 1L]))
+expect_identical(drawn$parameters, shaped$warmup$stan[, 1L, 1L])
+expect_identical(drawn[c("chain", "iteration", "isWarmup")], list(chain = 1L, iteration = 1L, isWarmup = TRUE))
+expect_identical(unname(shaped$warmup$callback[, , 1L]), matrix(1, 3L, 3L))
+expect_identical(unname(shaped$callback[, , 1L]), rbind(rep(0, 105L), 1, 1))
+drawn <- NULL
+invisible(stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z, data = df.train, verbose = -1L, chains = 1L,
+                    cores = 1L, warmup = 2L, iter = 3L, bart_args = list(n.trees = 5L), seed = 1L,
+                    callback = shape))
+expect_true("yhatTest" %in% names(drawn))
+expect_null(drawn$yhatTest)
 
-# a callback takes the draw's three values, with chain and iteration besides
-for (callback in list(function(yhat.train, yhat.test) 1,
-                      function(yhat.train, yhat.test, stan_pars, draw) 1,
-                      function(yhat.train, yhat.test, stan_pars, ...) 1))
-  expect_error(fit_long(callback), paste0("callback must take three arguments, the draw's training ",
-                                          "fits, test fits and parametric values, and may also take ",
-                                          "'chain' and 'iteration'"), fixed = TRUE)
+# A function that takes one argument is passed the draw by position, whatever
+# its name, with dots or further arguments that have defaults; one that cannot
+# take the draw alone is refused without an internal call.
+for (callback in list(function(x) x$iteration, function(...) ..1$iteration,
+                      function(draw, offset = 0) draw$iteration + offset))
+  expect_identical(c(fit_long(callback, chains = 1L, cores = 1L)$callback), as.double(4:108))
+for (callback in list(function() 1, function(draw, extra) 1, function(a, b, c, d) 1)) {
+  failure <- tryCatch(fit_long(callback), error = identity)
+  expect_identical(conditionMessage(failure), "callback must take one argument, the draw")
+  expect_null(conditionCall(failure))
+}
+
+# A function of exactly three arguments is 0.0-13's form, deprecated: it is
+# passed the training fits, the test fits and the parametric values, whatever
+# the arguments' names, with one warning per fit.
+deprecated <- paste0("a callback of three arguments is deprecated; write it as function(draw), which ",
+                     "reads draw$yhatTrain, draw$yhatTest and draw$parameters. Three arguments will be ",
+                     "refused from stan4bart 0.0-15.")
+in_draw <- fit_long(function(draw) c(draw$yhatTrain[1:2], draw$yhatTest[1:2], draw$parameters), cores = 1L)
+for (callback in list(function(yhat.train, yhat.test, stan_pars) c(yhat.train[1:2], yhat.test[1:2], stan_pars),
+                      function(a, b, chain) c(a[1:2], b[1:2], chain),
+                      function(a, b, ...) c(a[1:2], b[1:2], ..1))) {
+  warnings <- character()
+  three <- withCallingHandlers(fit_long(callback, cores = 1L), warning = function(cond) {
+    warnings <<- c(warnings, conditionMessage(cond))
+    invokeRestart("muffleWarning")
+  })
+  expect_identical(warnings, deprecated)
+  expect_identical(three$callback, in_draw$callback)
+}
 
 # Every result has the length of the first, so that none is written past the
 # space the first set; the error names the chain and iteration.
-grows <- function(yhat.train, yhat.test, stan_pars, chain, iteration)
-  if (chain == 2L && iteration == 50L) c(1, 2) else 1
+grows <- function(draw)
+  if (draw$chain == 2L && draw$iteration == 50L) c(1, 2) else 1
 failure <- tryCatch(fit_long(grows), error = identity)
 expect_inherits(failure, "error")
 expect_identical(failure$message,
                  paste("callback returned 2 values at chain 2, iteration 50, where its first result",
                        "had 1; every result must have the same length"))
 expect_null(failure$call)
-stops <- function(yhat.train, yhat.test, stan_pars, iteration) if (iteration < 5L) 1
+stops <- function(draw) if (draw$iteration < 5L) 1
 expect_error(fit_long(stops), "callback returned 0 values at chain 1, iteration 5, where its first result had 1",
              fixed = TRUE)
 # a callback returning NULL keeps nothing
-expect_null(fit_long(function(yhat.train, yhat.test, stan_pars) NULL)$callback)
+expect_null(fit_long(function(draw) NULL)$callback)
 # an integer or logical result is kept as numbers; anything else is refused
-counts <- fit_long(function(yhat.train, yhat.test, stan_pars) c(n = sum(yhat.train > 0), any(yhat.test > 0)),
+counts <- fit_long(function(draw) c(n = sum(draw$yhatTrain > 0), any(draw$yhatTest > 0)),
                    keep_fits = FALSE)
 expect_identical(typeof(counts$callback), "double")
 expect_identical(dimnames(counts$callback)[[1L]], c("n", ""))
-expect_error(fit_long(function(yhat.train, yhat.test, stan_pars) "a"),
+expect_error(fit_long(function(draw) "a"),
              "callback returned a character at chain 1, iteration 1; it must return a numeric vector or NULL",
              fixed = TRUE)
 
 # one length holds for the whole fit, warmup and sampling alike, and a first
 # NULL fixes it at none
-per_phase <- function(yhat.train, yhat.test, stan_pars, iteration) if (iteration <= 3L) 1 else c(1, 2)
+per_phase <- function(draw) if (draw$iteration <= 3L) 1 else c(1, 2)
 expect_error(fit_long(per_phase), "callback returned 2 values at chain 1, iteration 4, where its first result had 1",
              fixed = TRUE)
-null_first <- function(yhat.train, yhat.test, stan_pars, iteration) if (iteration > 1L) 1
+null_first <- function(draw) if (draw$iteration > 1L) 1
 expect_error(fit_long(null_first), "callback returned 1 value at chain 1, iteration 2, where its first result had 0",
              fixed = TRUE)
-expect_error(fit_long(function(yhat.train, yhat.test, stan_pars) factor("a")),
+expect_error(fit_long(function(draw) factor("a")),
              "callback returned a factor at chain 1, iteration 1; it must return a numeric vector or NULL",
              fixed = TRUE)
 
@@ -332,32 +381,23 @@ called <- FALSE
 failure <- tryCatch(
   {
     options(stan4bart.fail_chain = 2L)
-    fit_long(function(yhat.train, yhat.test, stan_pars) called <<- TRUE)
+    fit_long(function(draw) called <<- TRUE)
   }, error = identity, finally = options(stan4bart.fail_chain = NULL))
 expect_false(called)
 expect_true(startsWith(conditionMessage(failure), "chain 2: "))
 
-# a callback with three formals, one of them 'chain' or 'iteration', is refused
-# without an internal call
-failure <- tryCatch(fit_long(function(a, b, chain) 1), error = identity)
-expect_identical(conditionMessage(failure), paste0("callback must take three arguments, the draw's ",
-                 "training fits, test fits and parametric values, and may also take 'chain' and 'iteration'"))
-expect_null(conditionCall(failure))
-
 # what a callback keeps is not overwritten by a later draw
 first <- new.env()
-keeper <- function(yhat.train, yhat.test, stan_pars) {
-  if (is.null(first$train)) {
-    first$train <- yhat.train
-    first$test <- yhat.test
-    first$pars <- stan_pars
-  }
+keeper <- function(draw) {
+  if (is.null(first$draw)) first$draw <- draw
   NULL
 }
 kept <- fit_long(keeper, chains = 1L, cores = 1L, save_warmup = TRUE)
-expect_identical(unname(first$train), unname(kept$warmup$bart_train[, 1L, 1L]))
-expect_identical(unname(first$test), unname(kept$warmup$bart_test[, 1L, 1L]))
-common <- intersect(names(first$pars), rownames(kept$warmup$stan))
+expect_identical(unname(first$draw$yhatTrain), unname(kept$warmup$bart_train[, 1L, 1L]))
+expect_identical(unname(first$draw$yhatTest), unname(kept$warmup$bart_test[, 1L, 1L]))
+common <- intersect(names(first$draw$parameters), rownames(kept$warmup$stan))
 # PRECONDITION: the fit stores the parametric values the callback sees
 expect_true(length(common) > 2L)
-expect_identical(first$pars[common], kept$warmup$stan[common, 1L, 1L])
+expect_identical(first$draw$parameters[common], kept$warmup$stan[common, 1L, 1L])
+expect_identical(first$draw[c("chain", "iteration", "isWarmup")],
+                 list(chain = 1L, iteration = 1L, isWarmup = TRUE))

@@ -282,11 +282,14 @@ require_kept_trees <- function(object, what) {
   stop(what, " requires stan4bart to be called with `bart_args = list(keepTrees = TRUE)`", call. = FALSE)
 }
 
-# Stops where a fit made with keep_fits = FALSE, which stores no draws but its
-# callback's, is asked for a type other than those: the BART component alone
-# is replayed from the kept trees, at the rows asked for.
+# Stops where a fit made with keep_fits = FALSE, which stores of the draws
+# only the variance parameters and its callback's, is asked for a type other
+# than those: the BART component alone is replayed from the kept trees, at
+# the rows asked for.
 refuse_unstored_draws <- function(object, type, verb) {
-  if (!is.null(object$stan) || type == "callback") return(invisible(NULL))
+  if (!is.null(object$stan) || type == "callback" ||
+      (type %in% c("sigma", "Sigma") && !is.null(object$variance_pars)))
+    return(invisible(NULL))
   if (type != "indiv.bart")
     stop(verb, " with type '", type, "' reads the fit's draws, which keep_fits = FALSE does not store",
          call. = FALSE)
@@ -474,6 +477,11 @@ extract.stan4bartFit <-
   }
 
   sample <- match.arg(sample)
+  is_bernoulli <- object$family$family == "binomial"
+  if (type == "sigma" && is_bernoulli)
+    stop("cannot extract 'sigma': binary outcome model does not have a residual standard error parameter")
+  if (type == "Sigma" && length(object$reTrms$cnms) == 0L)
+    stop("cannot extract Sigma for model with no modeled parameters")
   refuse_unstored_draws(object, type, "extract")
 
   include_warmup_orig <- include_warmup
@@ -500,14 +508,12 @@ extract.stan4bartFit <-
     return(if (combine_chains) combine_chains_f(result) else result)
   }
   
-  is_bernoulli <- object$family$family == "binomial"
-  if (type == "sigma" && is_bernoulli)
-    stop("cannot extract 'sigma': binary outcome model does not have a residual standard error parameter")
   if (type == "k" && is.null(object$k))
     stop("cannot extract 'k': model was not fit with leaf sensitivity as a modeled parameter")
   
-  # none under keep_fits = FALSE
-  parameters <- as.character(dimnames(object$stan)[[1L]])
+  # keep_fits = FALSE keeps the variance parameters' draws alone
+  draws <- if (is.null(object$stan)) "variance_pars" else "stan"
+  parameters <- as.character(dimnames(object[[draws]])[[1L]])
   fixef_parameters <- grep("^(beta|gamma)\\.", parameters)
   ranef_parameters <- startsWith(parameters, "b.")
   Sigma_parameters <- startsWith(parameters, "theta_L.")
@@ -542,10 +548,7 @@ extract.stan4bartFit <-
     })
     names(result) <- names(object$reTrms$cnms)
   } else if (type == "Sigma") {
-    if (!any(Sigma_parameters))
-      stop("cannot extract Sigma for model with no modeled parameters")
-    
-    thetas <- get_samples(object$stan[Sigma_parameters,,,drop = FALSE],
+    thetas <- get_samples(object[[draws]][Sigma_parameters,,,drop = FALSE],
                           include_warmup, only_warmup)
     numRanefPerGroupingFactor <- unname(lengths(object$reTrms$cnms))
     nms <- names(object$reTrms$cnms)
@@ -559,7 +562,7 @@ extract.stan4bartFit <-
     names(result) <- names(Sigma[[1L]])
   } else if (type == "sigma") {
     # test that this exists is above
-    result <- get_samples(object$stan[sigma_parameters,,,drop = FALSE],
+    result <- get_samples(object[[draws]][sigma_parameters,,,drop = FALSE],
                           include_warmup, only_warmup)
     result <- matrix(result, dim(result)[2L], dim(result)[3L], dimnames = dimnames(result)[2L:3L])
   } else if (type %in% c("varcount", "k", "stan")) {

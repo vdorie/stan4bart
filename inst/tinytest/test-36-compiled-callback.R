@@ -25,12 +25,12 @@ test_callback <- function(kind) .Call(stan4bart:::C_stan4bart_testCallback, kind
 
 # the copy callback's values: what it reads from the draw, the value its
 # context points to, that the result's size is the header's, and the
-# parameters
-copy_draw <- function(yhat.train, yhat.test, stan_pars, chain, iteration)
-  unname(c(chain, iteration, iteration <= warmup, length(yhat.train), length(yhat.test),
-           length(stan_pars), yhat.train[1L], yhat.train[length(yhat.train)],
-           if (is.null(yhat.test)) NaN else yhat.test[1L], sum(nchar(names(stan_pars))), 42, 1,
-           stan_pars))
+# parameters; the R draw's warmup flag is checked against the iteration
+copy_draw <- function(draw)
+  with(draw, unname(c(chain, iteration, if (isWarmup == (iteration <= warmup)) isWarmup else NA,
+                      length(yhatTrain), length(yhatTest), length(parameters), yhatTrain[1L],
+                      yhatTrain[length(yhatTrain)], if (is.null(yhatTest)) NaN else yhatTest[1L],
+                      sum(nchar(names(parameters))), 42, 1, parameters)))
 num_values <- 12L
 context_value <- 11L
 
@@ -181,8 +181,8 @@ if (at_home() && requireNamespace("RcppXPtrUtils", quietly = TRUE)) {
     compiled <- fit_continuous(test = df[81:100, ], save_warmup = TRUE, cores = cores,
                                callback = callback, n.callback.values = 3L)
     in_r <- fit_continuous(test = df[81:100, ], save_warmup = TRUE, cores = cores,
-                           callback = function(yhat.train, yhat.test, stan_pars, iteration)
-                             c(yhat.train[1L], yhat.test[1L], iteration <= warmup))
+                           callback = function(draw)
+                             c(draw$yhatTrain[1L], draw$yhatTest[1L], draw$isWarmup))
     expect_identical(unname(compiled$callback), unname(in_r$callback))
     expect_identical(unname(compiled$warmup$callback), unname(in_r$warmup$callback))
   }
