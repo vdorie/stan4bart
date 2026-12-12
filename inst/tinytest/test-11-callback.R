@@ -326,8 +326,8 @@ for (callback in list(function() 1, function(draw, extra) 1, function(a, b, c, d
 # the arguments' names, with one warning per fit. The model has random terms,
 # so where lme4 is not installed the fit also warns of that, which is not
 # counted.
-deprecated <- paste0("a callback of three arguments is deprecated; write it as function(draw), which ",
-                     "reads draw$yhatTrain, draw$yhatTest and draw$parameters. Three arguments will be ",
+deprecated <- paste0("a callback of three arguments is deprecated; write it as function(draw) and ",
+                     "read draw$yhatTrain, draw$yhatTest and draw$parameters. Three arguments will be ",
                      "refused from stan4bart 0.0-15.")
 in_draw <- fit_long(function(draw) c(draw$yhatTrain[1:2], draw$yhatTest[1:2], draw$parameters), cores = 1L)
 for (callback in list(function(yhat.train, yhat.test, stan_pars) c(yhat.train[1:2], yhat.test[1:2], stan_pars),

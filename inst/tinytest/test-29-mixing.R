@@ -310,3 +310,16 @@ for (form in list(y ~ x1 + bart(xb) + (1 + x2 | g), z ~ x1 + bart(xb) + (1 | g),
   expect_identical(extract(pair[[2L]], "Sigma", include_warmup = TRUE),
                    extract(pair[[1L]], "Sigma", include_warmup = TRUE), info = info)
 }
+
+# with an R callback the fit holds a run of draws at a time, here past one
+# run of 100 in warmup and in sampling, and keeps each draw's own rows
+callback <- function(draw) draw$parameters[["aux.1"]]
+pair <- lapply(c(TRUE, FALSE), function(keep_fits)
+  do.call(fit_stan4bart, c(list(y ~ x1 + bart(xb) + (1 + x2 | g)), modifyList(args, list(data = d)),
+                           list(keep_fits = keep_fits, save_warmup = TRUE, callback = callback))))
+rows <- c("aux.1", "theta_L.1", "theta_L.2", "theta_L.3")
+expect_true(dim(pair[[2L]]$variance_pars)[2L] > 100L && dim(pair[[2L]]$warmup$variance_pars)[2L] > 100L)
+expect_identical(pair[[2L]]$variance_pars, pair[[1L]]$stan[rows, , , drop = FALSE])
+expect_identical(pair[[2L]]$warmup$variance_pars, pair[[1L]]$warmup$stan[rows, , , drop = FALSE])
+expect_identical(pair[[2L]]$mixing, pair[[1L]]$mixing)
+expect_identical(pair[[2L]]$callback, pair[[1L]]$callback)

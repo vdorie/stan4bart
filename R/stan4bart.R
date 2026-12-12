@@ -871,8 +871,8 @@ resolve_callback <- function(callback, count)
          "written in R take the length of its first", call. = FALSE)
   arguments <- formals(args(callback))
   if (length(arguments) == 3L) {
-    warning("a callback of three arguments is deprecated; write it as function(draw), which ",
-            "reads draw$yhatTrain, draw$yhatTest and draw$parameters. Three arguments will be ",
+    warning("a callback of three arguments is deprecated; write it as function(draw) and ",
+            "read draw$yhatTrain, draw$yhatTest and draw$parameters. Three arguments will be ",
             "refused from stan4bart 0.0-15.", call. = FALSE)
     return(list(r = callback, three = TRUE))
   }

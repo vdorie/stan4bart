@@ -164,10 +164,10 @@ namespace {
     /// The response the fit's in-sample error is taken against: the observed
     /// 0 or 1 of a binary fit, which its latents stand in for.
     std::vector<double> response;
-    /// The weights the in-sample error is taken under, empty for none, and
-    /// what the squared differences' weighted sum is divided by: the weights'
-    /// sum, or the rows without weights.
+    /// The weights the in-sample error is taken under, empty for none.
     std::vector<double> weights;
+    /// What the in-sample error's weighted sum of squared differences is
+    /// divided by: the weights' sum, or the number of rows without weights.
     double weightTotal;
     
     stan4bart::StanControl stanControl;
@@ -569,11 +569,11 @@ namespace {
     std::memcpy(REAL(result), chain.varianceParameters.data(),
                 chain.varianceParameters.size() * sizeof(double));
     SEXP dimNames = PROTECT(rc_newList(2));
-    rc_setDimNames(result, dimNames);
     SEXP rowNames = rc_newCharacter(numRows);
     SET_VECTOR_ELT(dimNames, 0, rowNames);
     for (std::size_t i = 0; i < numRows; ++i)
       SET_STRING_ELT(rowNames, i, Rf_mkChar(sampler.parameterNames[sampler.varianceRows[i]]));
+    rc_setDimNames(result, dimNames);
     UNPROTECT(2);
     return result;
   }
@@ -622,6 +622,24 @@ namespace {
   /// A callback's results over numIter iterations, shaped and named after its
   /// first, unprotected on return.
   SEXP allocateCallbackResults(SEXP firstResult, int numIter);
+
+  /// The positions of the draw list's fields. 0.0-13's deprecated form passes
+  /// the first DRAW_NUM_THREE_ARGUMENTS of them as its arguments.
+  enum DrawField {
+    DRAW_YHAT_TRAIN = 0,
+    DRAW_YHAT_TEST,
+    DRAW_PARAMETERS,
+    DRAW_CHAIN,
+    DRAW_ITERATION,
+    DRAW_IS_WARMUP,
+    DRAW_NUM_FIELDS,
+    DRAW_NUM_THREE_ARGUMENTS = DRAW_CHAIN
+  };
+
+  /// The draw list's names, indexed by DrawField: those of stan4bart_draw.
+  const char* const drawFieldNames[DRAW_NUM_FIELDS] = {
+    "yhatTrain", "yhatTest", "parameters", "chain", "iteration", "isWarmup"
+  };
 
   /// The user's callback call, built once per run, and the names it reuses.
   /// Each evaluation puts fresh values in the call's argument cells, since
@@ -741,9 +759,11 @@ extern "C" {
     }
     for (const std::string& name : sampler.chains[0].sampler->sample_writer.names)
       sampler.parameterNames.push_back(name.c_str());
+    static const char thetaPrefix[] = "theta_L.";
     for (std::size_t i = 0; i < sampler.parameterNames.size(); ++i) {
       const char* name = sampler.parameterNames[i];
-      if (std::strcmp(name, "aux.1") == 0 || std::strncmp(name, "theta_L.", 8) == 0)
+      if (std::strcmp(name, "aux.1") == 0 ||
+          std::strncmp(name, thetaPrefix, sizeof thetaPrefix - 1) == 0)
         sampler.varianceRows.push_back(i);
     }
     // only now that nothing above can refuse does the fit take the engine
@@ -1366,14 +1386,10 @@ SEXP buildCallbackCall(const Sampler& sampler, CallbackCall& result)
   for (std::size_t i = 0; i < sampler.parameterNames.size(); ++i)
     SET_STRING_ELT(result.parameterNames, i, Rf_mkChar(sampler.parameterNames[i]));
 
-  static const char* const drawFields[] = {
-    "yhatTrain", "yhatTest", "parameters", "chain", "iteration", "isWarmup"
-  };
-  const std::size_t numFields = sizeof drawFields / sizeof drawFields[0];
-  result.drawNames = rc_newCharacter(numFields);
+  result.drawNames = rc_newCharacter(DRAW_NUM_FIELDS);
   SET_VECTOR_ELT(holder, 2, result.drawNames);
-  for (std::size_t i = 0; i < numFields; ++i)
-    SET_STRING_ELT(result.drawNames, i, Rf_mkChar(drawFields[i]));
+  for (int i = 0; i < DRAW_NUM_FIELDS; ++i)
+    SET_STRING_ELT(result.drawNames, i, Rf_mkChar(drawFieldNames[i]));
 
   result.call = sampler.callbackTakesThree ?
     Rf_lang4(sampler.callback, R_NilValue, R_NilValue, R_NilValue) :
@@ -1392,29 +1408,31 @@ void evaluateCallback(Sampler& sampler, const CallbackCall& call, std::size_t ch
   const int iteration = static_cast<int>(fitIteration(sampler, static_cast<std::size_t>(iter)));
 
   // a list holding the draw's values, which the call protects once set
-  SEXP values = PROTECT(rc_newList(sampler.callbackTakesThree ? 3 : 6));
+  SEXP values = PROTECT(rc_newList(sampler.callbackTakesThree ? DRAW_NUM_THREE_ARGUMENTS
+                                                              : DRAW_NUM_FIELDS));
   SEXP train = rc_newReal(sampler.numObservations);
-  SET_VECTOR_ELT(values, 0, train);
+  SET_VECTOR_ELT(values, DRAW_YHAT_TRAIN, train);
   std::memcpy(REAL(train), chain.results.train + slot * sampler.numObservations,
               sampler.numObservations * sizeof(double));
   if (sampler.numTestObservations > 0) {
     SEXP test = rc_newReal(sampler.numTestObservations);
-    SET_VECTOR_ELT(values, 1, test);
+    SET_VECTOR_ELT(values, DRAW_YHAT_TEST, test);
     std::memcpy(REAL(test), chain.results.test + slot * sampler.numTestObservations,
                 sampler.numTestObservations * sizeof(double));
   }
   SEXP parameters = rc_newReal(Rf_xlength(call.parameterNames));
-  SET_VECTOR_ELT(values, 2, parameters);
+  SET_VECTOR_ELT(values, DRAW_PARAMETERS, parameters);
   chain.sampler->copyOutParameters(REAL(parameters), slot);
   rc_setNames(parameters, call.parameterNames);
 
   if (sampler.callbackTakesThree) {
     SEXP cell = call.arguments;
-    for (int i = 0; i < 3; ++i, cell = CDR(cell)) SETCAR(cell, VECTOR_ELT(values, i));
+    for (int i = 0; i < DRAW_NUM_THREE_ARGUMENTS; ++i, cell = CDR(cell))
+      SETCAR(cell, VECTOR_ELT(values, i));
   } else {
-    SET_VECTOR_ELT(values, 3, Rf_ScalarInteger(static_cast<int>(chainIndex + 1)));
-    SET_VECTOR_ELT(values, 4, Rf_ScalarInteger(iteration));
-    SET_VECTOR_ELT(values, 5, Rf_ScalarLogical(sampler.isWarmup));
+    SET_VECTOR_ELT(values, DRAW_CHAIN, Rf_ScalarInteger(static_cast<int>(chainIndex + 1)));
+    SET_VECTOR_ELT(values, DRAW_ITERATION, Rf_ScalarInteger(iteration));
+    SET_VECTOR_ELT(values, DRAW_IS_WARMUP, Rf_ScalarLogical(sampler.isWarmup));
     rc_setNames(values, call.drawNames);
     SETCAR(call.arguments, values);
   }

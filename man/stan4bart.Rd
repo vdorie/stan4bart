@@ -492,7 +492,7 @@ stan4bart(formula,
     \code{testFitParallelCutoff} are refused (the last routes a chain's test
     fit to threads beyond one per chain); \code{keepTrainingFits} and \code{keepFits} are refused because
     the fits are always kept, \code{store = "trees"} dropping them from the
-    fit and \code{keep_fits = FALSE} storing no draws; and \code{categoricalExhaustiveCap} and
+    fit and \code{keep_fits = FALSE} storing no fits; and \code{categoricalExhaustiveCap} and
     \code{sparseDensityThreshold} are refused because they belong to a
     grow-from-root scan and sparse designs, which \code{stan4bart} does not
     use. \code{control}, \code{data} and \code{parentEnv} are refused too:
