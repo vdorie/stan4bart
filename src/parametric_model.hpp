@@ -190,6 +190,7 @@ struct ParametricModel {
   ///        along z_gj -> z_gj - d_g w for every level j.
   struct LevelBlock {
     int block;           ///< the block's index
+    int b_off;           ///< the block's first standardized effect in z_b
     Eigen::VectorXd w;   ///< T^-1 v, which moves the block's b by -d_g v
     double omega;        ///< K |w|^2 = K v' Sigma^-1 v
     double a;            ///< sum_j w' z_j / omega
@@ -538,6 +539,7 @@ struct ParametricModel {
       if (has_level_direction[i] != 0) {
         LevelBlock& factor = result[g++];
         factor.block = i;
+        factor.b_off = bl.b_off;
         factor.w = bl.T.triangularView<Eigen::Lower>().solve(level_direction.segment(direction_mark, nc));
         factor.omega = static_cast<double>(bl.level_count) * factor.w.squaredNorm();
         double projection = 0.0;
@@ -560,13 +562,12 @@ struct ParametricModel {
   void lowerLevels(Eigen::VectorXd& par, const std::vector<LevelBlock>& factors,
                    const double* d) const {
     double* z_b_p = par.data() + off_z_b;
-    int b_mark = 0, i = 0;
     for (std::size_t g = 0; g < factors.size(); ++g) {
-      for (; i < factors[g].block; ++i) b_mark += p[i] * l[i];
-      const int nc = p[i];
-      for (int lev = 0; lev < l[i]; ++lev) {
-        double* z = z_b_p + b_mark + lev * nc;
-        for (int c = 0; c < nc; ++c) z[c] -= d[g] * factors[g].w[c];
+      const LevelBlock& factor = factors[g];
+      const int nc = p[factor.block];
+      for (int lev = 0; lev < l[factor.block]; ++lev) {
+        double* z = z_b_p + factor.b_off + lev * nc;
+        for (int c = 0; c < nc; ++c) z[c] -= d[g] * factor.w[c];
       }
     }
   }

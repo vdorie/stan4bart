@@ -302,8 +302,9 @@ struct WalnutsSampler::Impl {
   // the shift's split across their blocks; sized on first use.
   std::vector<ParametricModel::LevelBlock> level_factors;
   std::vector<double> level_split;
-  // Set by levelShift(), which moves the position: the next ridgeMove() or
-  // run() rebuilds the frozen sampler there, one rebuild for both moves.
+  // Set by levelShift(), which moves the position: the next rebuild, by a
+  // ridgeMove() that moves or else by run(), places the frozen sampler there,
+  // one rebuild for both moves.
   bool rebuild_pending = false;
 
   // WALNUTS holds its position privately, so the setter is a rebuild at
@@ -623,7 +624,7 @@ void WalnutsSampler::ridgeMove() {
     for (int j = 0; j < q_i; ++j) z[j] *= shrink;
     moved = true;
   }
-  if (!moved && !impl.rebuild_pending) return;
+  if (!moved) return;
 
 #ifndef NDEBUG
   {
@@ -707,7 +708,13 @@ void WalnutsSampler::levelShift(double shift) {
 
 WalnutsSampler::LevelMoveCheck WalnutsSampler::checkLevelMove(SEXP dataExpr, const double* position,
                                                               unsigned int seed, double shift) {
-  WalnutsSampler sampler(dataExpr, seed, 2.0, 1, 0.8, false);
+  // No warmup transition runs before freeze(), so the check runs under the
+  // adapter's initial tuning; the start these settings draw is then replaced.
+  const double initRadius = 2.0;
+  const int numWarmup = 1;
+  const double stepAcceptRateTarget = 0.8;
+  const bool saveRaw = false;
+  WalnutsSampler sampler(dataExpr, seed, initRadius, numWarmup, stepAcceptRateTarget, saveRaw);
   Impl& impl = *sampler.impl_;
   const int dim = impl.model.dim();
   sampler.sample_writer.resize(static_cast<size_t>(sampler.num_pars), 1);

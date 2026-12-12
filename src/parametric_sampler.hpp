@@ -72,9 +72,8 @@ struct ParametricSampler {
 
   /// \brief One slice draw of every random-effect block's scale along the
   ///        curve that holds the linear predictor fixed, then rebuild the
-  ///        frozen sampler at the moved position, when it moved or a
-  ///        levelShift() is pending. Valid only after freeze(); a no-op when
-  ///        the model carries no random-effect block and no shift is pending.
+  ///        frozen sampler at the moved position. Valid only after freeze();
+  ///        a no-op when the model carries no random-effect block.
   virtual void ridgeMove() = 0;
 
   /// \brief The Gaussian factor, at the current position, on the amount S by
@@ -91,9 +90,10 @@ struct ParametricSampler {
   ///        from the chain's generator), lowers each block's level by its
   ///        part, raises the offset by \p shift so that the linear predictor
   ///        plus offset is unchanged, and marks the frozen sampler for a
-  ///        rebuild at the moved position, which the next ridgeMove() or
-  ///        run() performs. Valid only after freeze() and directly after a
-  ///        levelFactor() that returned true with finite values.
+  ///        rebuild at the moved position, which a ridgeMove() that moves, or
+  ///        else the next run(), performs. Valid only after freeze() and
+  ///        directly after a levelFactor() that returned true with finite
+  ///        values.
   virtual void levelShift(double shift) = 0;
 
   /// \brief Freeze adaptation (Stan: disengage_adaptation; WALNUTS: hand off
