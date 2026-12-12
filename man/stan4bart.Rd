@@ -506,10 +506,11 @@ stan4bart(formula,
     deviation; the option \code{stan4bart.level_move} (default \code{TRUE})
     switches the exact move that draws, once per sampling iteration, the level
     the BART component shares with the intercepts of every random-effect term
-    whose design holds a constant, moving the one and the others by the same
-    amount in opposite directions; the option \code{stan4bart.save_raw_parameters} (default
-    \code{FALSE}), when \code{TRUE}, keeps the raw unconstrained rows of the
-    stored parametric draw and its placeholder diagnostic rows.
+    whose design holds a constant, moving the BART component by an amount and
+    those intercepts, together, by the same amount in the opposite direction;
+    the option \code{stan4bart.save_raw_parameters} (default \code{FALSE}),
+    when \code{TRUE}, keeps the raw unconstrained rows of the stored
+    parametric draw and its placeholder diagnostic rows.
 
     Until 0.0-13 these entries were given as one list, \code{stan_args}. It is
     deprecated and used as the arguments: each entry named \code{prior},
