@@ -7,9 +7,9 @@
 #       states, and the linear predictor not at all;
 #   (2) the move: the sampler's factor is the blocks' combined, its split sums
 #       to the shift and has the conditional it claims, and the frozen sampler
-#       continues from the moved position;
-#   (3) the fit: the move runs from the first sampling draw and not in warmup,
-#       and changes nothing where it cannot run.
+#       continues from the moved position with the offset raised by the shift;
+#   (3) the fit: the move runs from the first sampling draw and on every one
+#       after, not in warmup, and changes nothing where it cannot run.
 
 level_factor <- function(d, par, shift) .Call(stan4bart:::C_stan4bart_level_factor, d, par, shift)
 level_move_check <- function(d, par, seed, shift)
@@ -113,9 +113,12 @@ for (case in c("continuous", "binary")) {
                                                                   case, change, expected))
   expect_identical(check$moved, level_factor(d, par, check$split)$moved, info = case)
   # the frozen sampler continues from the moved position under the moved
-  # target: its next transition is a fresh sampler's from there
+  # target: its next transition is a fresh sampler's from there, and that
+  # target is the data's with the offset raised by the shift
   expect_identical(check$`next`, check$reference, info = case)
   expect_identical(check$next_log_density, check$reference_log_density, info = case)
+  gap <- check$next_log_density - log_density(raise_offset(d, shift), check$`next`)
+  expect_true(abs(gap) <= tolerance, info = sprintf("%s offset after the move: %.3g", case, gap))
 }
 
 # The split given the shift: each block's part is normal with mean
@@ -168,7 +171,7 @@ expect_true(any(fits$on$bart_train[, 1L, ] != fits$off$bart_train[, 1L, ]))
 
 # Where the move cannot run the switch changes nothing: no random effects, a
 # block with no level direction, a user offset that replaces a part of the
-# model, and a leaf the BART sampler does not move.
+# model, and a leaf the BART sampler does not move (linear or gp).
 offset <- rnorm(n)
 unmoved <- list(
   no_ranef = function() small_fit(y ~ bart(x1 + x2) + x),
@@ -180,6 +183,10 @@ unmoved <- list(
   linear_leaf = function()
     stan4bart(y ~ bart(x1 + x2) + x + (1 | g1), df, verbose = -1L, warmup = 7L, iter = 13L,
               bart_args = list(n.trees = 11L, leaf.prior = linear(columns = "x1")),
+              seed = 12345L, chains = 2L, cores = 1L),
+  gp_leaf = function()
+    stan4bart(y ~ bart(x1 + x2) + x + (1 | g1), df, verbose = -1L, warmup = 7L, iter = 13L,
+              bart_args = list(n.trees = 11L, leaf.prior = gp(columns = "x1")),
               seed = 12345L, chains = 2L, cores = 1L))
 offset_fit <- function(type)
   stan4bart(y ~ bart(x1 + x2) + x + (1 | g1), df, offset = offset, offset_type = type,
@@ -197,3 +204,17 @@ expect_true(any(with_level_move(TRUE, offset_fit("default"))$bart_train !=
 
 expect_error(with_level_move("yes", small_fit(y ~ bart(x1 + x2) + x + (1 | g1))),
              "'stan4bart.level_move' must be TRUE or FALSE")
+
+# The move runs on every sampling iteration, not only the first: the
+# intercepts' mean, which the two blocks alone trade only slowly (lag-1
+# autocorrelation near 0.97 with the move off), mixes.
+local({
+  set.seed(38)
+  df <- data.frame(g = factor(sample(10L, n, TRUE)), x = rnorm(n), x1 = runif(n), x2 = runif(n))
+  df$y <- with(df, sin(3 * x1) + x2 + 0.5 * x + rnorm(10L)[g] + rnorm(n, sd = 0.1))
+  fit <- stan4bart(y ~ bart(x1 + x2) + x + (1 | g), df, verbose = -1L, chains = 1L, cores = 1L,
+                   warmup = 100L, iter = 400L, seed = 1L, bart_args = list(n.trees = 20L))
+  level <- colMeans(fit$stan[grepl("^b\\.", rownames(fit$stan)), , 1L])
+  autocorrelation <- acf(level, lag.max = 1L, plot = FALSE)$acf[2L]
+  expect_true(autocorrelation < 0.5, info = sprintf("lag-1 autocorrelation %.3f", autocorrelation))
+})
