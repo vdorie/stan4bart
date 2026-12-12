@@ -87,7 +87,9 @@ expect_identical(c(short$callback[, , 2L]), as.double(rbind(2, 6:10, 0)))
 
 # A callback that returns nonzero, a negative failure or a positive value the
 # header reserves, or throws stops the fit with one error naming the chain and
-# the iteration, at either thread count.
+# the iteration, at either thread count, and no warning. The model has random
+# terms, so where lme4 is not installed the fit warns of that: that one warning
+# is not counted.
 expected <- c(
   negative = "chain 2: the compiled callback returned -1 at iteration 10",
   positive = "chain 2: the compiled callback returned 3 at iteration 10 (positive values are reserved)",
@@ -98,7 +100,8 @@ for (cores in 1:2) for (kind in names(expected)) {
     tryCatch(fit_continuous(cores = cores, callback = test_callback(kind), n.callback.values = 1L),
              error = identity),
     warning = function(w) {
-      num_warnings <<- num_warnings + 1L
+      if (!startsWith(conditionMessage(w), "lme4 is not installed"))
+        num_warnings <<- num_warnings + 1L
       invokeRestart("muffleWarning")
     })
   # a fit that returns fails these rather than stopping the file
