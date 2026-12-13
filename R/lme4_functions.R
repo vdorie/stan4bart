@@ -29,7 +29,7 @@ glFormula <- function(formula, data = NULL, subset, weights,
     na.action, offset, contrasts = NULL,
     start, mustart, etastart, 
     control = glmerControl(), verbose = FALSE,
-    response_refusal = "response variable must be a vector", ...) 
+    response_refusal = "response variable must be a vector", ...)
 {
     control <- control$checkControl
     mf <- mc <- match.call()
