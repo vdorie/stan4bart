@@ -54,7 +54,9 @@ MAX_OVER <- 5L
 Z_BAR <- 4
 J <- 20L
 # fits run at once; the plan's two, or what the machine takes (cores less one)
-FITS_AT_ONCE <- as.integer(Sys.getenv("BENCH_LEVEL_FITS", "2"))
+FITS_AT_ONCE <- suppressWarnings(as.integer(Sys.getenv("BENCH_LEVEL_FITS", "2")))
+if (is.na(FITS_AT_ONCE) || FITS_AT_ONCE < 1L)
+  stop("BENCH_LEVEL_FITS must be a positive whole number", call. = FALSE)
 H <- 10L
 
 split_rhat <- stan4bart:::split_rhat

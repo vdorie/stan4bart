@@ -19,8 +19,9 @@ df$y <- with(df, sin(3 * x1) + x2 + 0.5 * x + rnorm(6L)[g] + rnorm(n, sd = 0.3))
 # values recorded on the build before this rule, as the first fit of a process
 # (which is why this block comes first), and checked where draws are exactly
 # reproducible (dbarts' reference build, arm64 macOS), as test-reproducibility.R
-# does. Under the test runner the last bit of a draw moves, so the tolerance is
-# 1e-12; any change to the draws is far larger.
+# does. The draws are compared as their 17-digit text: R's parser does not read
+# some 17-digit literals back to the double that printed them, so a numeric
+# literal would differ by one bit.
 if (at_home() && identical(dbarts:::buildInfo()$mode, "reference") &&
     identical(Sys.info()[["sysname"]], "Darwin") && identical(R.version$arch, "aarch64")) {
   pinned <- function(fit) {
@@ -30,13 +31,12 @@ if (at_home() && identical(dbarts:::buildInfo()$mode, "reference") &&
   }
   fit <- stan4bart(y ~ bart(x1 + x2) + (1 | g) + 0 + x, df, verbose = -1L, chains = 1L, cores = 1L,
                    warmup = 10L, iter = 20L, seed = 3L, bart_args = list(n.trees = 5L))
-  expect_equal(unname(pinned(fit)),
-               c(0.46544878443113991, 0.098709113458500086, 1.0072588654268644,
-                 0.46544878443114024, 0.96273133969077551, 1.3087237745684408,
-                 0.82116900918725966, 1.5353318881321836, 0.83560432025708087,
-                 1.5797696837096251, 0.50041936309953383, 0.57126949237718117,
-                 0.32859359848592717, 0.47965121211064715),
-               tolerance = 1e-12)
+  expect_identical(sprintf("%.17g", unname(pinned(fit))),
+                   c("0.46544878443113991", "0.098709113458500086", "1.0072588654268644",
+                     "0.46544878443114024", "0.96273133969077551", "1.3087237745684408",
+                     "0.82116900918725966", "1.5353318881321836", "0.83560432025708087",
+                     "1.5797696837096251", "0.50041936309953383", "0.57126949237718117",
+                     "0.32859359848592717", "0.47965121211064715"))
 }
 
 fit_with <- function(fixed, keep = FALSE, ...) {
@@ -126,10 +126,46 @@ if (at_home()) local({
     expect_equal(extract(a, "indiv.bart"), extract(b, "indiv.bart"), tolerance = 0)
   })
 
+  # the user's contrasts reach the design built for new rows and for the rows
+  # a fit excluded: '0 + f + x' under contr.sum predicts and fits as 'f + x'
+  local({
+    op <- options(contrasts = c("contr.sum", "contr.poly"))
+    on.exit(options(op))
+    a <- suppressMessages(fit_with("0 + f + x", keep = TRUE))
+    b <- fit_with("f + x", keep = TRUE)
+    options(op)
+    expect_identical(names_of(a), c("f1", "f2", "x"))
+    expect_equal(predict(a, df[1:10, ], type = "ev"), predict(b, df[1:10, ], type = "ev"),
+                 tolerance = 0)
+
+    dn <- df
+    dn$x[c(3L, 8L)] <- NA
+    fit_na <- function(fixed)
+      stan4bart(as.formula(paste("y ~ bart(x1 + x2) + (1 | g) +", fixed)), dn, verbose = -1L,
+                chains = 1L, cores = 1L, warmup = 20L, iter = 40L, seed = 1L,
+                na.action = na.exclude, bart_args = list(n.trees = 5L))
+    options(contrasts = c("contr.sum", "contr.poly"))
+    a <- suppressMessages(fit_na("0 + f + x"))
+    b <- fit_na("f + x")
+    options(op)
+    expect_equal(fitted(a), fitted(b), tolerance = 0)
+  })
+
+  # a fixed part of just 0 has no columns to code: no message, no columns
+  reset_session()
+  m <- messages_of(stan4bart(y ~ bart(x1 + x2) + (1 | g) + 0, df, verbose = -1L, chains = 1L,
+                             cores = 1L, warmup = 20L, iter = 40L, seed = 1L,
+                             bart_args = list(n.trees = 5L)))
+  expect_equal(length(m$messages), 0L)
+  expect_equal(dim(m$value$X), c(n, 0L))
+
   # predict with new rows uses the same design
   suppressMessages({
     a <- fit_with("0 + f", keep = TRUE)
-    expect_equal(dim(predict(a, df[1:10, ], type = "ev")), c(10L, 20L))
+    reset_session()
+    p <- messages_of(predict(a, df[1:10, ], type = "ev"))
+    expect_equal(dim(p$value), c(10L, 20L))
+    expect_equal(length(p$messages), 0L)
   })
 })
 

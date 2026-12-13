@@ -1595,7 +1595,8 @@ fixed_model_matrix <- function(formula, frame, contrasts = NULL, announce = FALS
 {
   X <- model.matrix(formula, frame, contrasts)
   tt <- terms(formula, data = frame)
-  if (attr(tt, "intercept") == 1L)
+  # no intercept to add, or no columns to code (a fixed part of just 0)
+  if (attr(tt, "intercept") == 1L || length(attr(tt, "term.labels")) == 0L)
     return(X)
   attr(tt, "intercept") <- 1L
   X1 <- model.matrix(tt, frame, contrasts)
