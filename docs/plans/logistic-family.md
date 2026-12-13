@@ -299,8 +299,10 @@ tuning change is planned; a failure there reopens tuning for logit alone, with p
   - a fit with group intercepts under logit takes the level move where dbarts' version supports it (its first
     sampling draw differs from the option-off fit's at the same seed) and runs without it otherwise.
 - test-reproducibility.R: the logit fit is appended LAST in the file, so replaying it adds its values and leaves
-  every earlier expected value as it stands; the diff of the file is additions only, which is the gate that
-  probit and gaussian draws did not move (M7).
+  every earlier value as it stands; every pin, the three earlier ones re-recorded, is compared as its
+  `sprintf("%.17g")` text with `expect_identical`, as test-38-level-rank.R does, which is the gate that probit and
+  gaussian draws did not move to the last bit (M7). A tolerance of 1e-12 let a reordered gaussian arithmetic
+  through, and a number written in the file differs from the draw by up to an ulp as R parses it.
 - test-22-binary-weight-mask.R and test-02-binary.R run each case under both links where the case is about the
   binary response rather than probit.
 
@@ -404,7 +406,7 @@ Tiers from dbarts docs/plans/README.md, "Process by risk".
   level-shift-capi merged on dbarts main; until then `drawSharedLevelShift` is not on dbarts main at all, and
   S1's fallback on DBARTS_UNSUPPORTED or an absent member covers it (L7).
 - S1, stan4bart, engine tier: sections 2 and 3, sites 1 to 11, and the S1 tests. Gates: the full tinytest suite
-  (`NOT_CRAN=true`, at_home), test-reproducibility.R on dbarts' reference build with its diff additions only,
+  (`NOT_CRAN=true`, at_home), test-reproducibility.R on dbarts' reference build with its earlier pins' text unchanged,
   every draw of one probit binary_multilevel fit and one gaussian continuous_nc2 fit `identical()` to the
   pre-change build's at the same seed (bitwise, so compare-posterior.R need not run), the logit FD gradient,
   stan4bart's lint workflow as CI runs it, R CMD check in CI. Mutants for the reviewer: g_eta's sign flipped

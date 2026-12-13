@@ -129,6 +129,6 @@ jobs:
               stop("dbarts reports mode ", dbarts:::buildInfo()$mode, ", not reference")
             results <- tinytest::run_test_file("inst/tinytest/test-reproducibility.R")
             print(results)
-            if (length(results) != 3L || !all(as.data.frame(results)$result))
+            if (length(results) != 4L || !all(as.data.frame(results)$result))
               stop(length(results), " snapshot results ran, ", sum(!as.data.frame(results)$result),
-                   " failed; expected 3 to run and pass")'
+                   " failed; expected 4 to run and pass")'
