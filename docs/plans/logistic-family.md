@@ -1,6 +1,7 @@
 # logistic-family
 
-Status: PLANNED 2026-12-13; blind critique next. Board item bartc-stan4bart-route-family (dbarts board vdorie/1),
+Status: PLANNED 2026-12-13; revised 2026-12-13 from its blind critique (dbarts scratch/s4bfam-crit/report.md:
+H1, H2, M1 to M7, L1 to L7 all taken). Board item bartc-stan4bart-route-family (dbarts board vdorie/1),
 ruled dec-B925 ("(c)", 2026-12-12, with the close-out's correction C42). Not built.
 
 agent: one opus implementer for S0 (dbarts) and S1 (stan4bart), effort high; one opus reviewer who runs mutants
@@ -11,7 +12,8 @@ which has no stream to keep. dbarts S0 is NEUTRAL: no existing path calls the sh
 sampler.
 window: after stan4bart's level-rank (with level-move under it) lands on main, and after dbarts'
 level-shift-capi lands on dbarts main; before the joint 1.0-0 release.
-budget: dbarts about 40 lines of engine code and 60 of tests; stan4bart about 150 lines of R, 80 of C++, 250 of
+budget: dbarts under 40 lines of engine code (the predicate in `sharedLevelShiftApplies` and its comment) and 60
+of tests; stan4bart about 150 lines of R, 80 of C++, 250 of
 tests and harness; bartCause about 20 lines and its tests.
 
 ## Goal
@@ -120,7 +122,9 @@ Lemma. If kernels K_1, ..., K_m act on x alone, read no omega, and each leaves p
 K_m followed by D leaves pi(x, omega | y) invariant. Proof: if (x, omega) ~ pi then x ~ pi(x | y); after the
 kernels x' ~ pi(x | y), since they ignore the input omega; omega' ~ pi(omega | x') makes (x', omega') ~ pi.
 
-So K_W K_C D preserves pi, and with K_L, K_R and K_T each preserving pi, the iteration does. This is van Dyk and
+So K_W K_C D preserves pi, and with K_L, K_R and K_T each preserving pi, the iteration does. K_C runs between
+K_W and D, so van Dyk and Jiao's "immediately" does not hold literally; the lemma covers the gap (both kernels
+ignore omega), and with it their trimming step. This is van Dyk and
 Jiao (2015), Section 3.1: a step with reduced conditioning (here, theta given f with omega marginalized) run by
 MH (here, WALNUTS) is proper when it is "followed immediately by a direct draw from the complete conditional of
 the reduced quantities"; their Sampler Fragment 6 (Section 3.3) is the two-step case, an MH step on psi_1 given
@@ -137,11 +141,21 @@ hook reading nothing of omega under logit (no latents channel requested, `handOf
 second by dbarts.h's stated order, which `Chain::runSweeps`' comment also states. Warmup adapts and is
 discarded; invariance is claimed for the sampling phase, as for probit.
 
+Every place a stale omega could be read was checked by the critique in dbarts main and level-rank: the hook
+(level move, ridge move, WALNUTS, `setOffset`, where `LogisticResponse::setOffset` only rebuilds the working
+response from the held omega, which D rewrites); K_C (`logLikelihoodAtScaledFits` reads y, weights, trials and
+offset, never omega); D's skipped inactive rows (weight 0 in the composite weights); the draw callback (recorded
+sweeps only); `coldStart`'s omega of 1/4 (D runs first in every sweep and in `growForestFromRootSweeps`);
+`restoreLatents`; the compiled callback (`stan4bart_draw` carries no latents). K_C's place before D is dbarts'
+own contract (collapsed-scale-move.md), not dbarts.h's; the SBC with k sampled (H1) is what exercises it.
+
 Published or ours: the construction is published (van Dyk and Park 2008's framework; van Dyk and Jiao 2015,
 Sections 3.1 and 3.3; the identity of Polson, Scott and Windle 2013). The instance, BART's engine with WALNUTS and
-a logit likelihood, is ours, and so is S0's extension of the level move (whose proof is ours and refereed). Call
-C1 below: no referee round for the alternation; one referee for S0's added paragraph. The blind critique checks
-the mapping above against the code.
+a logit likelihood, is ours, and so is S0's extension of the level move (whose proof is ours and refereed). What
+is ours in the alternation is facts about code (no kernel between K_W and D reads omega), which tests and the SBC
+pin, not new mathematics. S0's paragraph is argued on the omega-marginal: the orbit holds every eta_i, so the
+Bernoulli likelihood is flat along it and the conditional of the shift is the same product of priors as for
+probit, with no PG term. Call C1: no referee round for the alternation; one referee for S0's paragraph.
 
 Papers, in dbarts scratch/papers: vandyk_jiao-2015.pdf (JCGS 24, 301-327; arXiv 1309.3217; read Sections 2.3
 to 3.3), polson_scott_windle-2013.pdf (read Theorem 1), vandyk_park-2008.pdf (JASA 103, 790-796, DOI
@@ -150,45 +164,69 @@ trimming).
 
 ## 2. The surface
 
-`family = NULL` (follow the response) joins `stan4bart()`'s formals after `data`, where rstanarm's `stan_glmer`
-has it (call C4). Accepted, resolved by one function (`resolve_family`), all to a stats family object on the fit:
+`family = NULL` (follow the response) joins `stan4bart()`'s formals after `data`, where `stan_glmer`, `glmer` and
+`brm` have it (call C4). One function, `resolve_family`, reads it.
+
+**Read as written.** dbarts does not export its family constructors (`gaussian`, `fixed`, `chisq`, ...), so
+`gaussian(sigma = fixed(1))` evaluated as an ordinary argument stops with base R's "unused argument". So
+`resolve_family` takes the argument unevaluated (`substitute`, walked back through a wrapper's dots by
+`recover_forwarded_argument`, as the prior arguments are) and evaluates it as dbarts' own `resolveFamily` does: in
+an environment where the exported vocabulary, `dbarts::dbartsFamilies` and `dbarts::dbartsPriors`, resolves bare
+constructor names and everything else falls through to the caller's frame. A `gaussian` call is read as dbarts'
+when it names `sigma` and as stats' otherwise (so `gaussian(link = "log")` reaches the link refusal); `binomial`
+is stats'. A variable holding a string or a family object resolves in the caller's frame. Result, a stats family
+object on the fit:
 
 | written | fits |
 | --- | --- |
-| NULL (default) | `binomial("probit")` on a 0/1 response, else `gaussian()` (today's rule) |
-| `binomial`, `binomial()`, `"binomial"`, `binomial("logit")`, `"logistic"` | binomial, logit link |
-| `binomial("probit")`, `"probit"` | binomial, probit link |
-| `gaussian`, `gaussian()`, `"gaussian"`, dbarts' `gaussian()` with sigma not fixed | gaussian, identity link |
+| NULL (default) | `binomial("probit")` on a 0/1, logical or two-level factor response, else `gaussian()` |
+| `binomial`, `binomial()`, `"binomial"`, `binomial("logit")`, `"logistic"`, `logistic()` | binomial, logit link |
+| `binomial("probit")`, `"probit"`, `probit()` | binomial, probit link |
+| `gaussian`, `gaussian()`, `"gaussian"`, `gaussian(link = "identity")` | gaussian, identity link |
 
-A string is matched as dbarts and glm match one (glm's `get(family, mode = "function")` for "binomial" and
-"gaussian"; "probit" and "logistic" as dbarts' tokens). Refused, each before any fit, in words like base R's:
+A two-level factor response is coded as glm codes it, its first level 0 (call C11); a logical one as 0/1, as
+today. Under the default it is fit by probit, as dbarts' `bart()` fits it; under binomial by the link given. A
+factor of more than two levels under binomial is refused as a response that is not 0/1.
 
-- a family it cannot fit ("nbinom", "ordinal", "student", "multinomial", poisson(), Gamma(), quasibinomial(), ...):
-  `stan4bart cannot fit family "nbinom"; use gaussian, binomial (link "logit" or "probit"), "probit" or
+Refused, each before any fit, in words like base R's:
+
+- a value that is not a family (a positional `subset` under C4, a number, a data frame): glm's own words,
+  `'family' not recognized`
+- a family it cannot fit ("nbinom", "ordinal", "student", "multinomial", poisson(), Gamma(), quasibinomial(),
+  ...): `stan4bart cannot fit family "nbinom"; use gaussian, binomial (link "logit" or "probit"), "probit" or
   "logistic"`
-- another link: `stan4bart fits binomial with link "logit" or "probit", not "cloglog"`
-- a gaussian with a fixed sigma: `stan4bart draws the residual standard deviation, so it cannot hold it fixed;
-  use family = gaussian`
-- binomial on a response that is not 0/1, a two-column cbind(successes, failures) response included:
-  `family binomial needs a response of 0 and 1` (call C5)
+- another link: `stan4bart fits binomial with link "logit" or "probit", not "cloglog"`, and `stan4bart fits
+  gaussian with link "identity", not "log"`
+- a dbarts gaussian with a fixed sigma or with a residual prior (call C12): `stan4bart draws the residual
+  standard deviation under prior_aux; use family = gaussian and set its prior with prior_aux`
+- binomial on a response that is not 0/1 or a two-level factor, a two-column cbind(successes, failures) response
+  included: `family binomial needs a response of 0 and 1` (call C5)
 - gaussian on a 0/1 response is fit, as glm and rstanarm fit it (a linear probability model).
 
+A constant 0/1 response is fit under an explicit binomial and, under the default, goes gaussian as today
+(`unique(y)` has one value); both pinned in a test (L3).
+
 `bart_args = list(family = ...)` keeps its refusal; its reason becomes "use stan4bart's own 'family' argument".
-`print` and `summary` show `family: binomial [logit]` as rstanarm prints it (call C6). Weights under binomial keep
-today's binary rule, 0 or 1 (call C7). The help's description says "linear, probit and logistic models".
+`print` and `summary` show rstanarm's form for every family, `family: binomial [logit]`, `family: binomial
+[probit]`, `family: gaussian [identity]` (call C6). Weights under binomial keep today's binary rule, 0 or 1 (call
+C7). The help's description says "linear, probit and logistic models".
 
 bartCause (S3): on the stan4bart route `bartc` passes the response's family and `args.trt`'s family through as
-written; stan4bart's own refusal reaches the user for a family it cannot fit. A two-level "ordinal" (the
-response's or `args.trt`'s) is translated to `binomial("probit")` before stan4bart sees it (call C8: dbarts fits
-two-level ordinal as exactly its probit model). The "not an argument of stan4bart" warning for `family` goes,
-since `family` becomes a stan4bart formal; test-43-family-outcome-only.R's pin of it is replaced by pins of the
-fit's family. The weights message in `bartc` that says "fit by probit BART" names the binary fit instead.
+written (unevaluated, so stan4bart reads them in dbarts' vocabulary); stan4bart's own refusal reaches the user for
+a family it cannot fit. A two-level "ordinal" (the response's or `args.trt`'s) is translated to
+`binomial("probit")` before stan4bart sees it (call C8: bartCause's categoryResponse.R already states that a
+two-level ordinal is fit as the probit model on every route). The "not an argument of stan4bart" warning for
+`family` goes, since `family` becomes a stan4bart formal; test-43-family-outcome-only.R's pin of it is replaced by
+pins of the fit's family. The weights message in `bartc` that says "fit by probit BART" names the binary fit
+instead. `treatmentDraws` and the response draws read stan4bart's `extract` and `predict` defaults, so site 9's
+change needs no edit there.
 
 ## 3. The probit assumptions to change
 
 Each site by symbol; "link" means the fit's `family$link`.
 
-1. `stan4bart()` in R/stan4bart.R: the family choice; becomes `resolve_family(family, y)`.
+1. `stan4bart()` in R/stan4bart.R: the family choice becomes `resolve_family`, reading the argument as written
+   (section 2); the response coding of a two-level factor (C11) sits beside it, before `y` is made double.
 2. `stan4bart_fit()` in R/stan4bart_fit.R: the check "'link' must be 'probit' if family is 'binomial'" goes; the
    prior comments ("since we use latent variables, this is essentially a gaussian/identity problem") are
    restated: the coefficient prior's scale is not adjusted by link under either link. Under logit that is
@@ -215,7 +253,7 @@ Each site by symbol; "link" means the fit's `family$link`.
    regression did not converge" say "regression" with the link named ("a logistic regression").
 9. `extract.stan4bartFit` (types "ev" and "ppd"), `fitted_bart_streamed` and `predict.stan4bartFit`: `pnorm`
    becomes `object$family$linkinv`, which is `pnorm` for every probit fit, so their values do not move.
-10. `print.stan4bartFit`, `print.summary.stan4bartFit`: the link (call C6).
+10. `print.stan4bartFit`, `print.summary.stan4bartFit`: rstanarm's `family [link]` form (call C6).
 11. `refuse_bart_args`'s family reason; man/stan4bart.Rd (description, `family`, the `weights` and start
     paragraphs that say probit); NEWS.md.
 
@@ -230,8 +268,8 @@ a rejection state through sampling. That probe is not run (the seeded mass only)
 under logit: the BART offset starts at the logit regression's own part (site 8), on the logit scale, and the first
 warmup transition (unit metric, `unit_first_transition`) sees the Bernoulli likelihood itself rather than latents
 drawn around the start, so the start trap walnuts.md records for probit does not arise; the gradient in eta is
-bounded by the weights. No tuning change is planned. The check (S2): the stuck-chain census and the far start,
-below; a failure there reopens tuning for logit alone, with probit's settings kept.
+bounded by the weights. That is an argument, not a run; the stuck-chain census and the far start (S2) test it. No
+tuning change is planned; a failure there reopens tuning for logit alone, with probit's settings kept.
 
 ## 4. Gates
 
@@ -239,18 +277,30 @@ below; a failure there reopens tuning for logit alone, with probit's settings ke
 
 - test-17-gradient.R: the logit block against central finite differences at random positions, every block shape
   the file covers, with and without 0/1 weights, and at |eta| up to 40 (the overflow-safe forms).
-- A new test-39-logit-family.R: each spelling in the table resolves to its family and link; each refusal by its
-  message; `print` shows the link; the BART sampler's family is "logistic" (read off the fit's sampler model);
-  `extract(type = "ev")`, `fitted` and `predict` equal plogis of the linear predictor's draws; the stored
-  in-sample RMSE equals the one recomputed in R with plogis; the start's coefficients equal glm's logit
-  coefficients on the start's rows (as test-25-initial_fit.R pins probit's); a row of weight 0 leaves the log
-  density and its gradient unchanged whatever its y (through the logdensity entry); a logit fit on data whose
-  forest has no signal gives coefficient posterior means within 3 posterior sds of glmer's logit estimates (a
-  coarse pin on the target); a fit with group intercepts under logit takes the level move where dbarts' version
-  supports it (its first sampling draw differs from the option-off fit's at the same seed) and runs without it
-  otherwise.
-- test-reproducibility.R: unchanged for every existing fit (the gate that probit and gaussian draws are bitwise);
-  one logit fit added, its values recorded on the reference build by replaying the whole file.
+- A new test-39-logit-family.R:
+  - each spelling in section 2's table resolves to its family and link, `probit()` and `logistic()` in dbarts'
+    vocabulary included, and through a wrapper that forwards `family` in its dots;
+  - each refusal by its message: `'family' not recognized` for a positional data frame or number;
+    `stan4bart(..., family = gaussian(sigma = fixed(1)))` and `family = gaussian(sigma = chisq(3, 0.9))` reach
+    the `prior_aux` refusal, not an R error about an unused argument; `gaussian("log")`, `binomial("cloglog")`,
+    "nbinom", "ordinal", poisson(); binomial on a continuous, a cbind and a three-level factor response;
+  - a two-level factor response: coded with its first level 0, probit under the default, logit under binomial;
+    a constant 0/1 response under binomial fits binomial and under the default fits gaussian (L3);
+  - `print` and `summary` show `[link]` for each family;
+  - the BART sampler's family is "logistic" (read off the fit's sampler model);
+  - `extract(type = "ev")`, `fitted` and `predict` equal plogis of the linear predictor's draws; the stored
+    in-sample RMSE equals the one recomputed in R with plogis;
+  - the start's coefficients equal glm's logit coefficients on the start's rows (as test-25-initial_fit.R pins
+    probit's);
+  - a row of weight 0 leaves the log density and its gradient unchanged whatever its y (through the logdensity
+    entry);
+  - a logit fit on data whose forest has no signal gives coefficient posterior means within 3 posterior sds of
+    glmer's logit estimates (a coarse pin on the target);
+  - a fit with group intercepts under logit takes the level move where dbarts' version supports it (its first
+    sampling draw differs from the option-off fit's at the same seed) and runs without it otherwise.
+- test-reproducibility.R: the logit fit is appended LAST in the file, so replaying it adds its values and leaves
+  every earlier expected value as it stands; the diff of the file is additions only, which is the gate that
+  probit and gaussian draws did not move (M7).
 - test-22-binary-weight-mask.R and test-02-binary.R run each case under both links where the case is about the
   binary response rather than probit.
 
@@ -263,27 +313,46 @@ below; a failure there reopens tuning for logit alone, with probit's settings ke
   to sd 1. The priors stated explicitly in both (normal(0, 2.5) autoscaled coefficients, decov(1, 1, 1, 1)); the
   builder confirms from rstanarm's bernoulli.stan that its decov takes dispersion 1 for a Bernoulli model, as
   `ParametricModel::buildFactors` does, before the run (a mismatch stops the run). rstanarm 4 chains of 10000
-  kept; stan4bart 4 chains of 10000 kept at 4 seeds. Pass rule, the house's equivalence band (walnuts-warmup's
-  rng section, compare-posterior.R): every summary's mean within 4 sqrt(mcse_1^2 + mcse_2^2), every posterior sd
-  ratio in [0.8, 1.25]; summaries: each beta, each group sd, the intercepts' means, lp__ excluded (constants
-  differ). Exercises the new likelihood and gradient under WALNUTS, not the alternation.
+  kept; stan4bart 4 chains of 10000 kept at 4 seeds. Pass rule (M3), one 4-sigma rule for both moments: every
+  summary's posterior mean within 4 sqrt(mcse_mean_1^2 + mcse_mean_2^2) and every posterior sd within
+  4 sqrt(mcse_sd_1^2 + mcse_sd_2^2) (posterior package's `mcse_mean` and `mcse_sd`); summaries: each beta, each
+  group sd, the intercepts' means; lp__ excluded (constants differ). This isolates the likelihood code under
+  WALNUTS, not the alternation, so a tight band costs nothing.
 - The joint, by simulation-based calibration (Talts et al. 2018, Theorem 1 and Algorithm 1; Modrak et al. 2023
-  for the data log-likelihood as a test quantity). Generator: x and groups fixed; k fixed at 2 (bart_args
-  `k = 2`) so no hyperprior enters; f at the training rows from `dbarts::samplePriorPredictive` on the spec
-  stan4bart builds (family "logistic", n.trees 20), checked first against the spec's leaf scale (the sd of f
-  over prior draws); beta, the group sd and the intercepts from stan4bart's prior; y ~ Bernoulli(plogis(f +
-  eta)). Fit: one chain, warmup 500, 1000 kept, thinned to L = 99 draws (ranks in 0..99), n 100, 10 groups, one
-  fixed covariate. Test quantities: beta, the log group sd, two intercepts, the
-  intercepts' mean, f at two rows, the mean of f, and the Bernoulli log-likelihood of y. N = 1000 replicates per
-  arm; arms logit and probit (probit is the harness's control: it is the established sampler, so a probit
-  failure is a harness defect). Pass rule: per quantity a chi-square test of the ranks in 20 bins, every p above
-  0.001 / 18 (Bonferroni over 9 quantities and 2 arms at family-wise 0.1 percent), and the histograms with Talts'
-  99 percent binomial bands kept in the record. Power, stated with the result: before the run the builder
-  simulates ranks under a posterior shifted by a fraction of its sd, and under one scaled by a factor, and
-  reports the smallest shift and scale the rule detects at N = 1000 nine times in ten.
+  for the data log-likelihood as a test quantity), run after S0 and S1, with the level move on as a default fit
+  takes it (H1).
+  - Generator: x and groups fixed; the forest and k from `dbarts::samplePriorPredictive` on the spec stan4bart
+    builds (family "logistic", n.trees 20, the default leaf prior with k sampled: chi, df 1.5, scale 2, as
+    dbartsSpec gives it), which draws the hyperparameters that carry a prior; checked first against the spec
+    (the sd of f over prior draws); beta, the group sd and the intercepts from stan4bart's prior;
+    y ~ Bernoulli(plogis(f + eta)). With k sampled, dbarts' collapsed rescale move (K_C) fires, which it does not
+    at a fixed k (`forestScaleOrbitApplies` needs `updateK`).
+  - Fit: one chain, warmup 500; the kept draws thinned to L = 99 at a spacing set by each replicate's minimum
+    bulk ESS over the test quantities, the run lengthened until that minimum exceeds 99 (M1; Talts et al. thin to
+    the effective sample size). n 100, 10 groups, one fixed covariate.
+  - Test quantities: beta, the log group sd, log k, two intercepts, the intercepts' mean, f at two rows, the
+    mean of f, and the Bernoulli log-likelihood of y (11).
+  - Arms: logit, and probit as a second arm. A failure in the probit arm is investigated, not presumed a harness
+    defect: no SBC record of the probit sampler exists.
+  - Pass rule: per quantity a chi-square test of the ranks in 20 bins, every p above 0.001 / 22 (Bonferroni over
+    11 quantities and 2 arms at family-wise 0.1 percent), the histograms with Talts' 99 percent binomial bands
+    kept in the record.
+  - Power, run by the critique for ideal independent draws at L 99, N 1000, 20 bins, alpha 0.001/18: a shift of
+    0.10, 0.15, 0.20, 0.25 posterior sd is detected 1, 14, 60, 95 percent of the time; a scale of 0.85, 0.90,
+    1.10, 1.20, 74, 11, 0.5, 84 percent (slightly less at this rule's 0.001/22). A posterior 10 percent too wide
+    nearly always passes. Stated with the result.
+  - Mutants, each built in the builder's own library, each run at the logit arm's size and each required to
+    fail: (i) dbarts' `drawAugmentation` skipped on every other sweep (the trees read omega drawn before the
+    WALNUTS step moved eta: section 1's decisive failure); (ii) the hook handing the parametric part the fit of
+    the draw before last (a stale forest); (iii) the BART half run as probit under a logit parametric step. A
+    passing mutant blocks the run: the arm is enlarged, n to 400 first and then N to 2000, until it fails, and its
+    effect size (the shift or scale it produces in the failing quantity) is reported. Mutant (i) still passing
+    at n 400 and N 2000 triggers call C10's reference route. A mutant that only scales the gradient is not one:
+    the leapfrog stays reversible and volume preserving, so the sampler stays exact.
 - A long reference run for later builds: a binary_multilevel_logit tier added to record-posterior-baselines.R
   and compare-posterior.R, recorded at the tier's reference seeds as the probit tier is, a MANIFEST row. It is a
-  drift gate for later changes, not a correctness check; the two above are.
+  drift gate for later changes, not a correctness check (a chain from the sampler under test measures
+  self-consistency only); the two above are the correctness checks.
 
 ### Mixing, start and time (S2)
 
@@ -291,19 +360,29 @@ below; a failure there reopens tuning for logit alone, with probit's settings ke
   when its sampling-phase step size is under a tenth of the median chain's or its lp__ bulk ESS is under 10.
   Pass: 0 of 128 (the one-sided 95 percent upper bound on the rate is then 3 / 128, 2.3 percent, against the 15
   percent the probe gave). Probit run beside it on the same build as the control. The thresholds are the
-  project's own.
+  project's own. This is the run behind section 3's argued claim that the start trap does not arise (L5).
 - Far start: test-31-warmup-far-start.R's design (init_r 30, n 200) at 20 fits per link; pass: logit's count
   of fits ending more than 4 standard errors off is at most probit's on the same build plus 2 (walnuts.md
-  recorded 4 of 20 for probit; the margin of 2 is the project's own).
+  recorded 4 of 20 for probit). A weak gate, and the margin of 2 is the project's own (L6).
 - The level bar: bench-level.R gains a "binary-logit" cell (the binary cell's design, plogis in place of pnorm),
   100 fits on, 100 off, against re-scale-mixing's bar (intercepts' mean, split R-hat over 1.01 in at most 5 of
-  100 fits) and its decision rule. The on arm needs S0. This is the dec-B925 flip condition: logit within the
-  bar, as probit is. Also reported per summary: the median over the fits of bulk ESS per kept draw, logit against
-  probit (call C9 sets when a gap goes to the maintainer).
+  100 fits) and its decision rule. The on arm needs S0. A gate.
+- The flip condition, reported and not gated (call C9; memory intervals-over-hyperparameter-mixing): what users
+  estimate, at equal wall time.
+  - On the bench-level cells (logit and probit, each fit to data drawn under its own link): ESS per second of the
+    mean of f and of f at five rows (the 5, 25, 50, 75 and 95 percent points of the true probability).
+  - bartc's ATE on the stan4bart route (`group.by` with `use.ranef = TRUE`): a semi-synthetic binary outcome on
+    the IHDP covariates the repository's ihdp/ study loads (`loadIHDPData`, the sites as groups), y drawn under
+    each link from a known f and site effects, 50 replicates per link; ESS per second of the ATE, and the
+    coverage and width of its 95 percent interval and of f's at the five rows against the known truth.
+  - Trigger: a logit ESS per second under 0.75 of probit's for any of these, or a coverage outside the binomial
+    95 percent range around 95 percent at 50 replicates, goes to the maintainer with the numbers. 0.75 is the
+    project's own trigger to report, not a published standard (Polson, Scott and Windle 2013 compare samplers by
+    ESS and ESS per second with no threshold).
 - Time: bench-perf.R's binary_multilevel fit under logit against probit on the x86 timing box, quiet, per
-  iteration wall and ESS per second of the intercepts' mean and lp__. Reported, not gated; a per-iteration ratio
-  over 2 goes to the maintainer with the profile (the PG draws against the truncated normals, and the logit block
-  against the Gaussian one).
+  iteration wall and the ESS per second above. Reported, not gated; a per-iteration ratio over 2 goes to the
+  maintainer with the profile (the PG draws against the truncated normals, and the logit block against the
+  Gaussian one).
 
 ## 5. Slices
 
@@ -311,99 +390,117 @@ Tiers from dbarts docs/plans/README.md, "Process by risk".
 
 - S0, dbarts, engine tier (changes draws for a hook that calls the move on a logistic sampler; none exists).
   `drawSharedLevelShift` accepts a logistic response (`LogisticResponse`, binary or binomial counts), one mean
-  forest of constant or monotone leaves, as for probit; the header's support sentence and level-shift-capi's C10
-  say so. Proof: a paragraph added to the level-shift proof (dbarts scratch/level-proof/proof.md, revision 3) for
-  the PG term, which reads eta_i only, and for the held omega, whose conditional reads eta_i only; one referee.
-  Gates: tests/cpp: the move on a logistic sampler with weights and a mask, f + offset unchanged on every row,
-  the working response equal to kappa / omega - offset at the held omega after the move, the log-likelihood at
-  f + o unchanged, an empty leaf at 0; the status table's "logistic answers -1" row becomes a move; test-capi.R's
-  compiled consumer adds a logistic sampler; sanitizers on tests/cpp; the full suite; snapshots. Mutants: the
-  move skips the working-response rebuild (stale y_w by S on every row); the move answers unsupported for
-  logistic again (stan4bart's on/off test and the level bar's ran-check catch it); the move rebuilds with
-  probit's transform. Requires level-shift-capi merged on dbarts main.
+  forest of constant or monotone leaves, as for probit: the predicate in `sharedLevelShiftApplies` and its
+  comment, under 40 lines; the header's support sentence and level-shift-capi's C10 say so. Proof: a paragraph
+  added to the level-shift proof (dbarts scratch/level-proof/proof.md, revision 3), argued on the
+  omega-marginal (section 1); one referee. Gates: tests/cpp: the move on a logistic sampler with weights and a
+  mask, f + offset unchanged on every row, the working response equal to kappa / omega - offset at the held omega
+  after the move, the log-likelihood at f + o unchanged, an empty leaf at 0; the status table's "logistic answers
+  -1" row becomes a move; test-capi.R's compiled consumer adds a logistic sampler; sanitizers on tests/cpp; the
+  full suite; snapshots. Mutants: the move skips the working-response rebuild (stale y_w by S on every row): only
+  the tests/cpp pin catches it, since stan4bart's later `setOffset` and D both rewrite the working response, so
+  no distributional gate can (L4); the move answers unsupported for logistic again (stan4bart's on/off test and
+  the level bar's ran-check catch it); the move rebuilds with probit's transform (tests/cpp). Requires
+  level-shift-capi merged on dbarts main; until then `drawSharedLevelShift` is not on dbarts main at all, and
+  S1's fallback on DBARTS_UNSUPPORTED or an absent member covers it (L7).
 - S1, stan4bart, engine tier: sections 2 and 3, sites 1 to 11, and the S1 tests. Gates: the full tinytest suite
-  (`NOT_CRAN=true`, at_home), test-reproducibility.R on dbarts' reference build, every draw of one probit
-  and one gaussian binary_multilevel and continuous_nc2 fit `identical()` to the pre-change build's at the same
-  seed (bitwise, so compare-posterior.R need not run), the logit FD gradient,
+  (`NOT_CRAN=true`, at_home), test-reproducibility.R on dbarts' reference build with its diff additions only,
+  every draw of one probit binary_multilevel fit and one gaussian continuous_nc2 fit `identical()` to the
+  pre-change build's at the same seed (bitwise, so compare-posterior.R need not run), the logit FD gradient,
   stan4bart's lint workflow as CI runs it, R CMD check in CI. Mutants for the reviewer: g_eta's sign flipped
   (test-17); weights dropped from the logit block (test-17's weighted case, test-39's weight-0 row); the latents
   channel requested and handed to the parametric response under logit (test-39's no-signal pin; the SBC run);
   `Rf_pnorm5` kept in `inSampleRmse` under logit (test-39's RMSE pin); `pnorm` kept in `predict` (test-39); the
   start fit with probit under logit (test-39's start pin); `bart_family` "probit" under logit (test-39's family
-  read); the gaussian branch's arithmetic reordered (test-reproducibility).
-- S2, stan4bart, gate-only slice (the R-surface tier's review): the rstanarm comparison script, the SBC harness
-  (benchmarks/R/sbc-binary.R, both links), the logit tier in the baselines (a recorded file and MANIFEST row),
-  bench-level.R's logit cell, the stuck-chain census and far-start runs, the timing row; results recorded in this
-  plan's Landing section. Mutants that prove the SBC harness discriminates, each built in the builder's own
-  library and each required to fail it: dbarts' `drawAugmentation` skipped on every other sweep (the trees then
-  read omega drawn before the WALNUTS step moved eta: the decisive failure of section 1); the hook handing the
-  parametric part the fit of the draw before last (conditioning on a stale forest); the BART half run as probit
-  under a logit parametric step. A mutant that only scales the gradient is not one: the leapfrog stays
-  reversible and volume preserving, so the sampler stays exact.
-- S3, bartCause, R-surface tier: the pass-through and the "ordinal" translation for the response and
-  `args.trt`, the warning's removal, test-43 rewritten to pin each family's fit on both routes (group.by and
+  read); the gaussian branch's arithmetic reordered (test-reproducibility); `resolve_family` evaluating the
+  argument rather than reading it as written (test-39's fixed-sigma case); the factor coded with its last level
+  0 (test-39).
+- S2, stan4bart, gate-only slice (the R-surface tier's review), after S0 and S1 (H1: the SBC runs with the level
+  move on): the rstanarm comparison script, the SBC harness (benchmarks/R/sbc-binary.R, both arms, its mutants
+  and any enlargement they force), the logit tier in the baselines (a recorded file and MANIFEST row),
+  bench-level.R's logit cell, the stuck-chain census and far-start runs, the C9 report (f and bartc's ATE at
+  equal time), the timing row; results recorded in this plan's Landing section.
+- S3, bartCause, R-surface tier: the pass-through (unevaluated) and the "ordinal" translation for the response
+  and `args.trt`, the warning's removal, test-43 rewritten to pin each family's fit on both routes (group.by and
   parametric) and a refused family's stan4bart error (`gaussian(sigma = fixed(1))` included, which must reach
-  stan4bart's fixed-sigma refusal and not an R error about an unused argument), the weights message,
-  DESCRIPTION's stan4bart floor, NEWS.
-  Gates: the bartCause test files touched, then its full suite in CI. Lands after S1 merges into stan4bart main.
+  stan4bart's refusal and not an R error about an unused argument), the weights message, DESCRIPTION's stan4bart
+  floor, NEWS. Gates: the bartCause test files touched, then its full suite in CI. Lands after S1 merges into
+  stan4bart main.
 
-Order: S0 and S1 build in parallel (S1's tests take the move off where dbarts answers UNSUPPORTED); S2 after S1;
-the level bar's on arm after S0. stan4bart's feature merges once, after S2's records; bartCause after that.
+Order: S0 and S1 build in parallel (S1's tests take the move off where dbarts answers UNSUPPORTED); S2 after both;
+stan4bart's feature merges once, after S2's records; bartCause after that.
 
 ## Left out
 
-- A binomial count response (cbind(successes, failures)) and count weights under logit, which dbarts' logistic
-  model supports: a later item if wanted (calls C5, C7).
+- A binomial count response (cbind(successes, failures)) under either link, and count weights: refused now and
+  filed as a later board item (calls C5, C7).
 - Other links (cloglog, cauchit) and families (poisson, negative binomial, Student-t residuals, ordinal).
 - Switching probit to the marginal construction (its draws would move; no evidence it is needed).
-- An omega-conditioned reference sampler (alternative (b)) built as a test-only route (call C10).
+- The omega-conditioned reference sampler (alternative (b)), unless C10's rule triggers it.
 - mvbart, which fits gaussian outcomes only.
 
 ## Cost
 
-Agent hours: S0 3 (build 2, review 1) plus 1 for the referee; S1 7 (build 5, review 1.5, fix round 0.5); S2 4
-(build and runs 3, review 1); S3 1.5; the blind critique of this plan 0.5. About 17 agent hours.
-Core-hours: SBC 2 arms x 1000 fits at about 2 s, about 1.2; the rstanarm comparison about 0.5; the level bar's
-logit cell 200 fits of 4 chains at about 5 s wall, about 1.1; the stuck-chain census and far start about 0.3;
-baselines at the reference seeds about 0.5; suites and snapshots on three repositories about 1; timing on the
-x86 box about 0.3. About 5 core-hours, none of it before S1 is built.
+Agent hours: S0 3 (build 2, review 1) plus 1 for the referee; S1 8 (build 6, reading the family as written, the
+factor coding and the new refusals included; review 1.5; fix round 0.5); S2 5 (build and runs 4, the C9 report
+included; review 1); S3 1.5; the critique and this revision 1. About 19.5 agent hours; 3 more if C10 triggers.
+Core-hours: SBC, two arms of 1000 fits with k sampled and thinning by ESS, about 3.5; its three mutants at the
+logit arm's size, about 3.5; an n 400 arm if a mutant forces it, about 4 more; the rstanarm comparison about
+0.5; the level bar's logit cell (200 fits of 4 chains at about 5 s wall) about 1.1; the C9 report about 0.8; the
+stuck-chain census and far start about 0.3; baselines at the reference seeds about 0.5; suites and snapshots on
+three repositories about 1; timing on the x86 box about 0.3. About 11.5 core-hours, about 15.5 with the enlarged
+arm; none of it before S1 is built.
 
 ## Calls
 
+The maintainer is away; dec-B925 (c) covers the feature. The detail calls below are taken now by recommendation
+and recorded for his ratification, not held. C4, C5, C6, C8, C11 and C12 change what a user sees: surface calls
+for his ratification.
+
 - C1. The alternation is a published construction (van Dyk and Jiao 2015, Sections 3.1 and 3.3), so no
-  two-referee proof round; the blind critique checks the mapping. S0's extension of the refereed level-move
+  two-referee proof round; the blind critique checked the mapping. S0's extension of the refereed level-move
   proof gets one referee. Alternative: the full two-referee round for the alternation too (about 2 agent hours).
-- C2. The marginal (Bernoulli-logit) parametric step, alternative (a) above. Alternatives (b) and (c).
-- C3. S0 widens dbarts' level move to logistic. Alternative: ship logit without the move, the bar's off arm
-  deciding (the probit cell passed off at 3 of 100); the move then differs by link, which the help would say.
-- C4 (maintainer). `family` sits after `data`, as in `stan_glmer(formula, data, family, ...)`; a call that gave
-  `subset` third by position would then pass it as the family and be refused. Alternative: last among the
-  formals, which moves no position. (No family keeps probit for a 0/1 response, as dec-B925 rules; `binomial`
-  gives logit, as glm does: not calls.)
-- C5 (maintainer). A cbind response, or any response not 0/1, is refused under binomial. Alternative: fit
-  binomial counts under logit through dbarts' trials, with a parametric binomial likelihood (about 40 more lines
-  and tests); probit would still refuse them.
-- C6 (maintainer). print shows `family: binomial [logit]` (rstanarm's form), so a probit fit's print changes
-  from "binomial" to "binomial [probit]". Alternative: print the link only for logit.
-- C7. Binomial weights stay 0 or 1 under both links. Alternative: whole-number counts under logit, which dbarts
-  takes.
-- C8. A two-level "ordinal" becomes `binomial("probit")`, the model dbarts fits for it. Alternative:
-  `binomial()` (logit), which reads "the binomial family" in the ruling literally but changes the model.
-- C9. "Mixes about as well" (the flip condition) is read as: the level bar passes in the logit cell, and the
-  median bulk ESS per draw under logit is at least 0.75 of probit's for every reported summary; a summary under
-  that goes to the maintainer with the numbers. 0.75 is the project's own figure, not a published one.
-  Alternative: the bar alone.
-- C10. No omega-conditioned reference sampler; the rstanarm check and SBC cover the two halves and the joint.
-  Alternative: build (b) as a test-only route and compare long runs (about 3 agent hours, 0.5 core-hour).
-- C11. A factor response under binomial is refused with the 0/1 message rather than coded as glm codes it
-  (bartCause codes its own before calling). Alternative: code a two-level factor as glm does.
+- C2. The marginal (Bernoulli-logit) parametric step, alternative (a). Alternatives (b) and (c).
+- C3. S0 widens dbarts' level move to logistic, so the move behaves alike for both binary links. Alternative:
+  ship logit without the move, the bar's off arm deciding (the probit cell passed off at 3 of 100).
+- C4 (surface, for ratification). `family` sits after `data`, as in `stan_glmer`, `glmer` and `brm`; a value
+  that is not a family, such as a `subset` passed third by position, stops with glm's `'family' not
+  recognized`. Alternative: last among the formals, which moves no position.
+- C5 (surface, for ratification). A count response (cbind, or a response not 0/1) is refused under both links
+  now; binomial counts are filed as a later board item. Alternative: counts under logit only, through dbarts'
+  trials, which would make a cbind response's meaning depend on the link (dbarts' probit takes no counts).
+- C6 (surface, for ratification). print and summary show rstanarm's form for every family: `binomial [logit]`,
+  `binomial [probit]`, `gaussian [identity]`; once logit exists a bare "binomial" is ambiguous. Alternative:
+  print the link only for logit.
+- C7. Binomial weights stay 0 or 1 under both links: one meaning per family, the same on every route.
+  Alternative: whole-number counts under logit, which dbarts takes.
+- C8 (surface, for ratification). A two-level "ordinal" becomes `binomial("probit")`, the model dbarts and
+  bartCause fit for it on every other route. Alternative: `binomial()` (logit), which reads "the binomial family"
+  in the ruling literally but changes the model.
+- C9. "Mixes about as well" (dec-B925's flip condition) is reported, not gated: ESS per second of the mean of f,
+  of f at five rows and of bartc's ATE on the stan4bart route, with interval coverage and width against a known
+  truth, at equal wall time; logit under 0.75 of probit's, or coverage outside its binomial range, goes to the
+  maintainer. 0.75 is the project's own trigger to report. The level bar stays a gate. Alternative: gate on the
+  ratio.
+- C10. No omega-conditioned reference route, provided every SBC mutant fails at the size the run reaches (n 100,
+  enlarged to n 400 and N 2000 where a mutant passes). If mutant (i) still passes there, build (b) as a
+  test-only route and compare long runs against it (about 3 agent hours, 0.5 core-hour). The rule is fixed now,
+  before any run.
+- C11 (surface, for ratification). A two-level factor response is coded as glm codes it, its first level 0:
+  probit under the default, as dbarts' `bart()` fits it, logit under binomial. Today the default path stops with
+  a dbarts internal message, so no existing fit moves. Alternative: refuse it with the 0/1 message.
+- C12 (surface, for ratification). A dbarts gaussian carrying a residual specification, `gaussian(sigma =
+  fixed(1))` or a residual prior such as `gaussian(sigma = chisq(3, 0.9))`, is refused, pointing to `prior_aux`,
+  since stan4bart draws the residual sd under its own prior. Alternative: map a dbarts residual prior onto
+  `prior_aux` (no exact map exists for chisq onto rstanarm's priors).
 
 ## Verification
 
 - S1: `R CMD INSTALL --preclean .` against a dbarts library of known mode; `NOT_CRAN=true
-  tinytest::test_package("stan4bart", at_home = TRUE)` all pass; test-reproducibility.R passes unchanged except
-  the added logit fit; the two `identical()` draw checks TRUE.
-- S2: each script's verdict line and its recorded file, named in Landing with the sha and the library.
+  tinytest::test_package("stan4bart", at_home = TRUE)` all pass; test-reproducibility.R passes, its diff
+  additions only; the two `identical()` draw checks TRUE.
+- S2: each script's verdict line and its recorded file, named in Landing with the sha and the library; each SBC
+  mutant's failing quantity and p, and the size it failed at.
 - S0: `cd tests/cpp && make && ./test_bartcore` with the new cases; the full dbarts suite; snapshots; sanitizer
   build of tests/cpp.
 - S3: bartCause's touched test files pass against the stan4bart built from S1.
