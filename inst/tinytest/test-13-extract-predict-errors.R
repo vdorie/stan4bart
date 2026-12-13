@@ -160,17 +160,3 @@ expect_equal(extract(fit.full), extract(fit.full, type = "ev"))
 expect_equal(extract(fit.full, type = extract_types), extract(fit.full, type = "ev"))
 expect_equal(fitted(fit.full), fitted(fit.full, type = "ev"))
 expect_equal(fitted(fit.full, type = fitted_types), fitted(fit.full, type = "ev"))
-
-# The kept trees' replay names a test column that carried no missing values in
-# training by its name, not by the place dbarts counts it at, from 0.
-fit.trees <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 | g.2), df,
-                       cores = 1, verbose = -1L, chains = 1, warmup = 2, iter = 4, store = "trees",
-                       bart_args = list(n.trees = 3))
-x.test <- as.matrix(fit.trees$bartData@x)
-x.test[3L, "X2"] <- NA
-failure <- tryCatch(stan4bart:::predict_bart_chains(fit.trees, x.test), error = identity)
-expect_inherits(failure, "error")
-expect_true(startsWith(
-  if (inherits(failure, "error")) conditionMessage(failure) else "",
-  "test predictors have missing values in 'X2', which carried none in training: "))
-expect_true(inherits(failure, "error") && is.null(conditionCall(failure)))

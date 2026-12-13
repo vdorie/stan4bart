@@ -339,23 +339,8 @@ prediction_threads <- function(n_chains) {
 # order, on the original response scale, on prediction_threads() threads.
 predict_bart_chains <- function(object, X) {
   sampler <- getBartSampler(object)
-  # dbarts names a column that carried no missing values in training by its
-  # place counting from 0; the user is told its name
-  pattern <- "test column ([0-9]+) \\(counted from 0\\) has missing values"
-  tryCatch(
-    .Call(C_stan4bart_predictBART, sampler$getPointer(), X,
-          prediction_threads(sampler$control@n.chains)),
-    error = function(e) {
-      message <- conditionMessage(e)
-      if (!grepl(pattern, message)) stop(e)
-      index <- as.integer(sub(paste0(".*", pattern, ".*"), "\\1", message)) + 1L
-      name <- colnames(X)[index]
-      stop("test predictors have missing values in ",
-           if (is.null(name)) paste("column", index) else paste0("'", name, "'"),
-           ", which carried none in training: a split rule learns a route for NA ",
-           "only on a column that had missing values when the trees were grown, ",
-           "so these rows have no route to take", call. = FALSE)
-    })
+  .Call(C_stan4bart_predictBART, sampler$getPointer(), X,
+        prediction_threads(sampler$control@n.chains))
 }
 
 # The sampling run's draw x chain counts, read off whichever per-draw BART
