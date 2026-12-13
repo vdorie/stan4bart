@@ -1284,8 +1284,9 @@ bool recordedTypeMatches(SEXP typeExpr, SEXP argsExpr, std::string& recorded)
   return matches;
 }
 
-// stan4bart_makeCallbackPointer's pointer holds the function's address and the context;
-// cppXPtr's holds nothing, and has R_NilValue for a context.
+/// The context held by a pointer from stan4bart_makeCallbackPointer, which holds the
+/// function's address and the context; cppXPtr's holds nothing, and has R_NilValue for a
+/// context.
 SEXP heldCallbackContext(SEXP pointerExpr)
 {
   SEXP heldExpr = R_ExternalPtrProtected(pointerExpr);
@@ -1293,7 +1294,7 @@ SEXP heldCallbackContext(SEXP pointerExpr)
     R_NilValue;
 }
 
-// What expr is, in the words of an R user and with its article.
+/// What \p expr is, in the words of an R user and with its article.
 const char* describeType(SEXP expr)
 {
   switch (TYPEOF(expr)) {
