@@ -1,6 +1,7 @@
 stan4bart <- 
   function(formula,
            data = NULL,
+           family = NULL,
            subset,
            weights,
            na.action = dbarts::na.keepPredictors,
@@ -71,6 +72,12 @@ stan4bart <-
     if (!missing(adapt_delta)) list(adapt_delta = adapt_delta),
     if (!missing(init_r)) list(init_r = init_r))
   parametric <- resolve_parametric_args(parametric_exprs, parametric_values)
+  # the family, read as written in the same way; NULL follows the response
+  family_asked <- if (!missing(family)) {
+    found <- recover_forwarded_argument(mc[["family"]], caller)
+    if (is_dots_reference(found$expr)) found$expr <- substitute(family)
+    resolve_family(found$expr, found$env)
+  }
   if (!is.null(data)) {
     data <- as.data.frame(data)
     data <- drop_redundant_dims(data)
@@ -80,6 +87,9 @@ stan4bart <-
   gl_call$control <- make_glmerControl()
   gl_call$data <- data
   gl_call$na.action <- na.action
+  # a response of two columns, successes and failures, is a count
+  if (identical(family_asked$family, "binomial"))
+    gl_call$response_refusal <- not_binary_response
   
   if (identical(na.action, stats::na.pass) || identical(na.action, "na.pass"))
     stop("na.action of 'na.pass' not allowed")
@@ -94,22 +104,26 @@ stan4bart <-
   if (!has_outcome_variable(formula))
     stop("bart model requires a response variable")
   
+  # one column, which glFormula has checked
   y <- model.response(glmod$fr)
-  if (is.matrix(y)) {
-    if (ncol(y) != 1L) stop("response variable must be a vector")
-    y <- as.vector(y)
-  }
+  if (is.matrix(y)) y <- as.vector(y)
+  # a two-level factor is coded as glm codes it, its first level 0
+  if (is.factor(y) && nlevels(y) == 2L) y <- y != levels(y)[1L]
   y <- as.double(y)
   # The rows the model keeps: the frame's, less those dropped for a missing
   # value in any component. The response, the designs and the forest's data
   # hold these rows, so the weights and the offset are cut to them as well.
   rows_kept <- setdiff(seq_len(nrow(glmod$fr)), attr(glmod$fr, "na.action.all"))
   y <- y[rows_kept]
-  if (length(y) > 0L) {
+  if (length(y) == 0L)
+    stop("response required to fit bart model")
+  if (!is.null(family_asked)) {
+    if (family_asked$family == "binomial" && !all(y == 0 | y == 1))
+      stop(not_binary_response, call. = FALSE)
+    family <- family_asked
+  } else {
     u.y <- unique(y)
     family <- if (length(u.y) == 2L && all(sort(u.y) == c(0, 1))) binomial(link = "probit") else gaussian()
-  } else {
-    stop("response required to fit bart model")
   }
   
   is_bernoulli <- family$family == "binomial"
@@ -120,6 +134,9 @@ stan4bart <-
   # the parametric sampler and the forest then read the same numbers.
   offset <- as.double(model.offset(glmod$fr)[rows_kept] %ORifNULL% double(0))
   weights <- as.double(validate_weights(as.vector(model.weights(glmod$fr))[rows_kept]))
+  # a binary fit's weights keep a row or hold it out, under either link:
+  # dbarts' logistic model would read other values as counts
+  if (is_bernoulli) refuse_weight_values(weights, TRUE, "the weights")
   offset_type <- match.arg(offset_type)
   
   # The default is recorded by name: a function carries its package's source,

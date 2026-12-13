@@ -342,8 +342,6 @@ stan4bart_fit <-
   
   if (family$family == "gaussian" && family$link != "identity")
     stop("'link' must be 'identity' if family is 'gaussian'") 
-  if (family$family == "binomial" && family$link != "probit")
-    stop("'link' must be 'probit' if family is 'binomial'") 
   
   
   # stan_args is the resolved parametric arguments (resolve_parametric_args),
@@ -388,9 +386,10 @@ stan4bart_fit <-
     name = "prior",
     nvars = nvars.fixef,
     default_scale = 2.5,
-    # link = family$link,
-    # stan4bart: since we use latent variables, this is essentially a
-    # gaussian/identity problem
+    # The coefficients' prior scale is not adjusted by the link under either
+    # binary link: under logit that is rstanarm's own default, which adjusts
+    # only probit's, and under probit it is the scale stan4bart has always
+    # taken.
     link = "identity", 
     ok_dists = ok_dists
   )
@@ -413,9 +412,7 @@ stan4bart_fit <-
     name = "prior_intercept",
     nvars = 1,
     default_scale = 2.5,
-    # link = family$link,
-    # stan4bart: since we use latent variables, this is essentially a
-    # gaussian/identity problem
+    # not adjusted by the link, as the coefficients' scale is not
     link = "identity",
     ok_dists = ok_intercept_dists
   )
@@ -667,7 +664,7 @@ stan4bart_fit <-
             keepTrainingFits = keep_fits_reason,
             keepFits = keep_fits_reason,
             n.threads = "stan4bart runs each chain on one thread; 'cores' sets how many chains run at once",
-            family = "stan4bart takes the BART family from the response",
+            family = "use stan4bart's own 'family' argument",
             control = "stan4bart builds the BART control itself; give its settings as bart_args entries",
             data = "stan4bart builds the BART data from the formula and 'data'",
             parentEnv = "stan4bart resolves the BART formula where it was called"))
@@ -722,8 +719,9 @@ stan4bart_fit <-
   # the forest with setSigma every sweep, so a continuous response's family
   # fixes the residual variance at 1 (family = gaussian(sigma = fixed(1))),
   # dbarts's one home for that prior, and can carry neither a residual prior
-  # nor a residual distribution nor a variance forest of its own; the
-  # response family otherwise follows stan4bart's own 'family' argument.
+  # nor a residual distribution nor a variance forest of its own; a binary
+  # response takes dbarts' family of its link, and with it dbarts' leaf
+  # scale for that link.
   # dbartsSpec spells the creation-time estimate 'sigest'; 'sigma' is its
   # 0.9-x spelling on dbarts, so both names are reserved.
   reserved <- intersect(names(bart_args), c("sigma", "sigest", "resid.prior", "resid.dist", "variance"))
@@ -739,14 +737,14 @@ stan4bart_fit <-
     stop("bart_args cannot set 'forests'; stan4bart wires a single BART forest, ",
          "not dbarts's multi-forest interface", call. = FALSE)
 
-  bart_family <- if (is_continuous) "gaussian" else "probit"
+  bart_family <- if (is_continuous) "gaussian" else if (family$link == "logit") "logistic" else "probit"
 
   # the prior arguments are looked up where the user wrote them
   spec_call <- quote(dbarts::dbartsSpec(data = data.bart, control = control.bart,
                                         parentEnv = bart_env))
   spec_call[["family"]] <- bart_family
-  # The unit-variance fix rides the family object now; the probit family's
-  # latent scale is already fixed and takes no residual prior of its own.
+  # The unit-variance fix rides the family object now; the binary families'
+  # scale is already fixed and takes no residual prior of its own.
   if (is_continuous) spec_call[["family"]] <- quote(gaussian(sigma = fixed(1)))
   # a name both take went to the control above, and dbartsSpec refuses it twice
   for (name in intersect(names(bart_args),
@@ -828,7 +826,9 @@ stan4bart_fit <-
 
   # chunk and fail_chain are for tests: a run length, which cannot move a
   # draw, and a chain whose parametric step is made to fail
-  control.common <- nlist(iter, warmup, verbose, refresh, is_binary = is_bernoulli,
+  # the response's link for the C++: 0 identity, 1 probit, 2 logit
+  link_code <- match(family$link, c("identity", "probit", "logit")) - 1L
+  control.common <- nlist(iter, warmup, verbose, refresh, link = link_code,
                           offset, offset_type, response = as.double(object$y),
                           weights = as.double(weights),
                           bart_offset_init, sigma_init, range_bart,

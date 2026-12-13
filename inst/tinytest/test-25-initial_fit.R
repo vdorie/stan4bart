@@ -912,6 +912,46 @@ local({
   expect_identical(observe(start_of(separated0, verbose = 0L))$printed, character())
 })
 
+# a logit fit starts from the same fits with the logit link
+binary_logit0 <- stan4bart(binary, d, family = binomial, weights = a, offset = o, iter = 0L)
+binary_logit_plain0 <- stan4bart(yb ~ x + s + bart(u + v), d, family = binomial, weights = a, offset = o,
+                                 iter = 0L)
+if (has_lme4) local({
+  control <- lme4::glmerControl(check.conv.grad = "ignore", check.conv.singular = "ignore",
+                                check.conv.hess = "ignore")
+  oracle <- lme4::glmer(yb ~ x + s + (1 | g), d[rows_b, ], family = binomial, offset = o,
+                        control = control)
+  intercept <- lme4::fixef(oracle)[[1L]] + mean(d$x) * lme4::fixef(oracle)[["x"]] +
+    mean(d$s) * lme4::fixef(oracle)[["s"]]
+  seen <- observe(start_of(binary_logit0, verbose = 1L))
+  expect_true(max(abs(seen$value[rows_b] -
+                      (predict(oracle, type = "link") - d$o[rows_b] - intercept))) < 1e-4)
+  expect_identical(c(seen$warned, seen$printed), character())
+  # PRECONDITION: the probit start is far from it
+  expect_true(max(abs(seen$value - start_of(binary0))) > 0.3)
+})
+local({
+  fit <- suppressWarnings(glm.fit(cbind(1, d$x, d$s)[rows_b, ], d$yb[rows_b],
+                                  offset = d$o[rows_b], family = binomial()))
+  own <- (d$x - mean(d$x)) * fit$coefficients[[2L]] + (d$s - mean(d$s)) * fit$coefficients[[3L]]
+  expect_true(fit$converged && max(abs(fit$coefficients)) < 5)
+  seen <- observe(start_of(binary_logit_plain0))
+  expect_true(max(abs(seen$value - own)) < 1e-10)
+  seen <- without_lme4(observe(start_of(binary_logit0)))
+  expect_true(max(abs(seen$value - own)) < 1e-10)
+  expect_identical(seen$warned, sub("probit", "logistic", lme4_words))
+  # PRECONDITION: the probit regression's start is far from it
+  expect_true(max(abs(own - start_of(binary_plain0))) > 0.3)
+
+  separated <- d
+  separated$yb <- as.double(separated$x > 0)
+  separated0 <- stan4bart(yb ~ x + s + bart(u + v), separated, family = binomial, iter = 0L)
+  seen <- observe(start_of(separated0, verbose = 1L))
+  expect_identical(seen$value, numeric(n))
+  expect_identical(seen$printed, paste0("the initial logistic regression did not converge or fits a ",
+                                        "probability of 0 or 1, so the fit starts from zero"))
+})
+
 # what stan4bart() hands the chains is that start
 local({
   start <- start_of(binary_plain0)

@@ -241,6 +241,23 @@
 
 ## New features
 
+* `stan4bart()` takes a `family` argument, after `data` as in `glmer()` and
+  `stan_glmer()`: `gaussian`, or `binomial` with the `"logit"` or the
+  `"probit"` link, also spelled `"logistic"` and `"probit"` (or `logistic()`
+  and `probit()`) as dbarts spells them. The default, `NULL`, follows the
+  response as before: probit for a 0/1 response, gaussian otherwise. A logit
+  fit draws the BART component with dbarts' logistic model and the parametric
+  component under the Bernoulli-logit likelihood; `extract()`, `fitted()` and
+  `predict()` report its probabilities by `plogis`. A family or link it cannot
+  fit is refused, naming those it takes, as is a binomial family on a response
+  that is not 0 and 1 (counts given as `cbind(successes, failures)` included)
+  and a gaussian family carrying its own residual prior, whose place is
+  `prior_aux`. A two-level factor response is coded as `glm()` codes it, its
+  first level 0; it was refused before. `print()` and `summary()` show the
+  family with its link, as `binomial [logit]`. A call that passed `subset` as
+  the third argument by position now passes it as `family`, which is refused;
+  name it. Gaussian and probit fits draw as before.
+
 * `callback` takes a compiled C++ function, as an external pointer built in
   the session that fits by `RcppXPtrUtils::cppXPtr()` or by the header's
   `stan4bart_makeCallbackPointer()`, with the number of values it writes at
@@ -420,7 +437,7 @@
 * `stan4bart()` now refuses, by name, a `bart_args` entry that it sets itself
   or that could not apply: the counts and thinning (`n.samples`, `n.burn`,
   `n.chains`, `n.thin`), the seed (`seed`, `rngSeed`), the BART family
-  (`family`, which follows the response), the thread and the
+  (`family`, which is `stan4bart()`'s own argument), the thread and the
   sampler's state (`n.threads`, `updateState`), its printing (`verbose`,
   `printEvery`, `printCutoffs`), the control, data and environment it builds
   (`control`, `data`, `parentEnv`), and the fit, cutoff and sparse-layout

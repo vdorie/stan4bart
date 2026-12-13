@@ -792,7 +792,7 @@ extract.stan4bartFit <-
   }
 
   if (type %in% c("ev", "ppd") && is_bernoulli)
-    result <- pnorm(result)
+    result <- inverse_link(object$family)(result)
   if (type %in% "ppd") {
     weights <- if (sample == "test") {
       # the test frame holds every row, and under na.omit the sample only the
@@ -973,7 +973,7 @@ fitted_bart_streamed <- function(object, type, sample, sample_new_levels) {
       ev_b <- ev_b + fitted_random(object, reTrms_b, FALSE, sample_new_levels)
     }
     if (!is.null(ev_offset)) ev_b <- ev_b + ev_offset[idx]
-    if (type == "ev" && is_bernoulli) ev_b <- pnorm(ev_b)
+    if (type == "ev" && is_bernoulli) ev_b <- inverse_link(object$family)(ev_b)
     result[idx] <- rowMeans(matrix(ev_b, length(idx), M))
     start <- start + block
   }
@@ -1313,7 +1313,7 @@ predict.stan4bartFit <-
                    indiv.bart  = indiv.bart)
   
   if (type %in% c("ev", "ppd") && is_bernoulli)
-    result <- pnorm(result)
+    result <- inverse_link(object$family)(result)
   if (type %in% "ppd")
     result <- draw_ppd(object, result, weights)
   
@@ -1361,7 +1361,7 @@ print.stan4bartFit <- function(x, ...)
 {
   cat("stan4bart model fit\n")
   cat("formula: ", paste(deparse(x$formula), collapse = " "), "\n", sep = "")
-  cat("family:  ", x$family$family, "\n", sep = "")
+  cat("family:  ", family_label(x$family), "\n", sep = "")
   if (!is.null(x$stan)) {
     dims <- dim(x$stan)
     cat(dims[3L], " chains, ", dims[2L], " samples per chain\n", sep = "")
@@ -1377,7 +1377,7 @@ summary.stan4bartFit <- function(object, ...)
   warn_if_leapfrog_high(object)
 
   result <- list(call = object$call, formula = object$formula,
-                 family = object$family$family,
+                 family = family_label(object$family),
                  dim = if (!is.null(object$stan)) dim(object$stan)[2L:3L] else NULL,
                  adaptation = object$adaptation[intersect(
                    c("step_size", "mean_leapfrog", "mean_leapfrog_warmup"),

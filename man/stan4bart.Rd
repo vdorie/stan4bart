@@ -4,7 +4,7 @@
 
 \title{Semiparametric Models Using a Gradient-Based Sampler and BART}
 \description{
-  This function fits semi-parametric linear and probit models that have a
+  This function fits semi-parametric linear, probit and logistic models that have a
   non-parametric, BART component and one or more of a parametric fixed
   effect (unmodeled coefficients), or a parametric random effect
   (modeled coefficients). If
@@ -14,14 +14,16 @@
   \deqn{Y \mid b \sim \mathrm{N}\left(f(X^b) + X^f\beta + Zb, \sigma^2\right) \\
   b \sim \mathrm{N}(0, \Sigma_b)}{Y | b ~ N(f(X^b) + X^f beta + Zb, sigma^2)
   b ~ N(0, Sigma_b) }
-  \item For binary response variables:
-  \deqn{P(Y = 1 \mid b) = \Phi\left(f(X^b) + X^f\beta + Zb\right) \\
-  b \sim \mathrm{N}(0, \Sigma_b)}{P(Y = 1 | b) = \Phi(f(X^b) + X^f\beta + Zb)
+  \item For binary response variables, with \eqn{g} the normal distribution
+  function (probit) or the logistic one (logit):
+  \deqn{P(Y = 1 \mid b) = g\left(f(X^b) + X^f\beta + Zb\right) \\
+  b \sim \mathrm{N}(0, \Sigma_b)}{P(Y = 1 | b) = g(f(X^b) + X^f beta + Zb)
   b ~ N(0, Sigma_b) }
 }}
 \usage{
 stan4bart(formula,
           data = NULL,
+          family = NULL,
           subset,
           weights,
           na.action = dbarts::na.keepPredictors,
@@ -68,6 +70,24 @@ stan4bart(formula,
   component and is refused, naming the columns: no tree can split on them.}
   \item{data}{an optional data frame containing the variables in the formula.
   Its use is strongly encouraged.}
+  \item{family}{the response family: \code{gaussian}, or \code{binomial} with
+  the \code{"logit"} or the \code{"probit"} link, given as in
+  \code{\link{glm}}: \code{binomial}, \code{binomial()},
+  \code{binomial(link = "probit")} or \code{"gaussian"}. \code{"logistic"}
+  and \code{"probit"}, and \code{logistic()} and \code{probit()}, are
+  binomial with those links, as \code{\link[dbarts]{bart}} spells them; the
+  argument is read as written, so these need nothing attached. With
+  \code{NULL}, the default, the family follows the response: binomial with the
+  probit link for a response of 0 and 1, a logical one or a factor of two
+  levels, and gaussian otherwise. Under
+  binomial the response must be one of those; a factor's first level is 0, as
+  in \code{glm}. A gaussian family fits a response of 0 and 1 as a linear
+  probability model. Other families and links, binomial counts given as
+  \code{cbind(successes, failures)}, and a gaussian family with a residual
+  prior of its own, such as \code{gaussian(sigma = fixed(1))}, are refused:
+  the residual standard deviation's prior is \code{prior_aux}. A logit fit
+  takes \code{\link[dbarts]{bart}}'s logistic model for its BART component,
+  with that model's leaf prior scale.}
   \item{subset, weights, na.action, offset, contrasts}{optional components
   adjusting the constructed model matrices and otherwise changing the linear
   predictor. \code{na.action} cannot be \code{"na.pass"}. See
@@ -103,7 +123,7 @@ stan4bart(formula,
   for \code{bart_range} reads the rows complete in the BART predictors.
   \code{weights} and \code{offset} are used as double precision numbers
   whatever type they are given in. For a binary
-  response, \code{weights} follow \code{\link[dbarts]{dbarts}}'s probit rule:
+  response, under either link, \code{weights} follow \code{\link[dbarts]{dbarts}}'s probit rule:
   weights identically 1 are treated as absent, weights that are all 0 and 1
   name the rows in the data set, which the BART component's engine reads as
   its active rows (a 0 row leaves both components' likelihoods but keeps its
@@ -153,7 +173,7 @@ stan4bart(formula,
   and one where the range is the response's own because the initial fit is
   not defined on the data, because the fitted range has no width, or because
   it was wider than the response's own; see \code{bart_range}. For a binary
-  response: one where the initial probit regression did not converge, or
+  response: one where the initial probit or logistic regression did not converge, or
   fits a probability of 0 or 1, and the fit starts from zero. That
   \pkg{lme4} is not installed, and that an initial fit failed, are warnings
   and do not depend on \code{verbose}.}
@@ -285,6 +305,7 @@ stan4bart(formula,
   a wrapper's \code{...}, it is read where the wrapper's caller wrote it, so a
   local variable there is found, as it is for \code{prior_aux},
   \code{prior_covariance} and \code{bart_args}. For a binary response
+  under the logit link the scales are \code{rstanarm}'s; under the probit link
   \code{stan4bart} does not apply \code{rstanarm}'s probit factor
   (\code{dnorm(0) / dlogis(0) = 1.596}): the \code{normal}, \code{student_t}
   and \code{cauchy} priors read their scales with the identity link, as
@@ -567,9 +588,10 @@ stan4bart(formula,
     are \emph{not} accepted: the parametric component draws the residual
     standard deviation and the BART component conditions on it, so the forest
     holds its own error scale fixed and has no residual model to configure.
-    Neither is \code{family}, whatever its value: the BART family follows the
-    response (\code{"gaussian"} or \code{"probit"}), and the remaining
-    \code{dbarts} families are not wired into the two-block sampler.
+    Neither is \code{family}, whatever its value: the BART family follows
+    \code{stan4bart}'s own \code{family} argument (\code{"gaussian"},
+    \code{"probit"} or \code{"logistic"}), and the remaining \code{dbarts}
+    families are not wired into the two-block sampler.
   }
   \subsection{The initial fit and lme4}{
     Before sampling, the model is fitted once without its BART component: for
@@ -583,7 +605,8 @@ stan4bart(formula,
 
     lme4 is a suggested package. Without it, a continuous model with random
     terms takes the response's own range and a binary one starts from a probit
-    regression on its fixed effects alone, each with a warning. The fit is then
+    or logistic regression, by its link, on its fixed effects alone, each with
+    a warning. The fit is then
     not the one obtained with lme4 installed, including under a fixed seed;
     results can also differ between versions of lme4. What that costs was
     measured on simulated data of 500 rows with a random intercept on groups

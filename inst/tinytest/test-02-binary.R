@@ -12,23 +12,25 @@ df <- with(testData, data.frame(x, g.1, g.2, y, z))
 rm(testData)
 
 
-# extract matches fitted in causal setting model
+# extract matches fitted in causal setting model, under either link
 df.train <- df
 
-fit <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2), df.train,
-                 cores = 2, verbose = -1L, chains = 3, warmup = 7, iter = 13,
-                 bart_args = list(n.trees = 11),
-                 treatment = z)
+for (family in list(binomial("probit"), binomial("logit"))) {
+  fit <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2), df.train,
+                   family = family,
+                   cores = 2, verbose = -1L, chains = 3, warmup = 7, iter = 13,
+                   bart_args = list(n.trees = 11),
+                   treatment = z)
 
+  samples.ev.train <- extract(fit)
+  samples.ev.test  <- extract(fit, sample = "test")
 
-samples.ev.train <- extract(fit)
-samples.ev.test  <- extract(fit, sample = "test")
+  fitted.ev.train <- apply(samples.ev.train, 1, mean)
+  fitted.ev.test  <- apply(samples.ev.test,  1, mean)
 
-fitted.ev.train <- apply(samples.ev.train, 1, mean)
-fitted.ev.test  <- apply(samples.ev.test,  1, mean)
-
-expect_equal(fitted.ev.train, fitted(fit, "ev", "train"))
-expect_equal(fitted.ev.test,  fitted(fit, "ev", "test"))
+  expect_equal(fitted.ev.train, fitted(fit, "ev", "train"), info = family$link)
+  expect_equal(fitted.ev.test,  fitted(fit, "ev", "test"), info = family$link)
+}
 
 # nonlinearities are estimated well
 if (at_home() && requireNamespace("lme4", quietly = TRUE)) {
@@ -73,48 +75,51 @@ if (at_home() && requireNamespace("lme4", quietly = TRUE)) {
   expect_true(stan4bart_dev <= 1.35 * base_bart_dev)
 }
 
-# predict matches supplied data
+# predict matches supplied data, under either link
 df.train <- df[seq_len(floor(0.8 * nrow(df))),]
 df.test  <- df[seq.int(floor(0.8 * nrow(df)) + 1L, nrow(df)),]
 
-fit <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2),
-                 df.train,
-                 test = df.test,
-                 cores = 1, verbose = -1L, chains = 3, warmup = 7, iter = 13,
-                 bart_args = list(n.trees = 11, keepTrees = TRUE))
+for (family in list(binomial("probit"), binomial("logit"))) {
+  fit <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2),
+                   df.train,
+                   family = family,
+                   test = df.test,
+                   cores = 1, verbose = -1L, chains = 3, warmup = 7, iter = 13,
+                   bart_args = list(n.trees = 11, keepTrees = TRUE))
 
-samples.pred <- predict(fit, df.train, type = "indiv.bart")
-samples.ev   <- extract(fit, "indiv.bart", "train")
-expect_equal(samples.pred, samples.ev)
+  samples.pred <- predict(fit, df.train, type = "indiv.bart")
+  samples.ev   <- extract(fit, "indiv.bart", "train")
+  expect_equal(samples.pred, samples.ev, info = family$link)
 
-samples.pred <- predict(fit, df.train, type = "indiv.fixef")
-samples.ev   <- extract(fit, "indiv.fixef", "train")
-expect_equal(samples.pred, samples.ev)
+  samples.pred <- predict(fit, df.train, type = "indiv.fixef")
+  samples.ev   <- extract(fit, "indiv.fixef", "train")
+  expect_equal(samples.pred, samples.ev, info = family$link)
 
-samples.pred <- predict(fit, df.train, type = "indiv.ranef")
-samples.ev   <- extract(fit, "indiv.ranef", "train")
-expect_equal(samples.pred, samples.ev)
+  samples.pred <- predict(fit, df.train, type = "indiv.ranef")
+  samples.ev   <- extract(fit, "indiv.ranef", "train")
+  expect_equal(samples.pred, samples.ev, info = family$link)
 
-samples.pred <- predict(fit, df.train, type = "ev")
-samples.ev   <- extract(fit, "ev", "train")
-expect_equal(samples.pred, samples.ev)
+  samples.pred <- predict(fit, df.train, type = "ev")
+  samples.ev   <- extract(fit, "ev", "train")
+  expect_equal(samples.pred, samples.ev, info = family$link)
 
 
-samples.pred <- predict(fit, df.test, type = "indiv.bart")
-samples.ev   <- extract(fit, "indiv.bart", "test")
-expect_equal(samples.pred, samples.ev)
+  samples.pred <- predict(fit, df.test, type = "indiv.bart")
+  samples.ev   <- extract(fit, "indiv.bart", "test")
+  expect_equal(samples.pred, samples.ev, info = family$link)
 
-samples.pred <- predict(fit, df.test, type = "indiv.fixef")
-samples.ev   <- extract(fit, "indiv.fixef", "test")
-expect_equal(samples.pred, samples.ev)
+  samples.pred <- predict(fit, df.test, type = "indiv.fixef")
+  samples.ev   <- extract(fit, "indiv.fixef", "test")
+  expect_equal(samples.pred, samples.ev, info = family$link)
 
-samples.pred <- predict(fit, df.test, type = "indiv.ranef")
-samples.ev   <- extract(fit, "indiv.ranef", "test")
-expect_equal(samples.pred, samples.ev)
+  samples.pred <- predict(fit, df.test, type = "indiv.ranef")
+  samples.ev   <- extract(fit, "indiv.ranef", "test")
+  expect_equal(samples.pred, samples.ev, info = family$link)
 
-samples.pred <- predict(fit, df.test, type = "ev")
-samples.ev   <- extract(fit, "ev", "test")
-expect_equal(samples.pred, samples.ev)
+  samples.pred <- predict(fit, df.test, type = "ev")
+  samples.ev   <- extract(fit, "ev", "test")
+  expect_equal(samples.pred, samples.ev, info = family$link)
+}
 
 # ppd has approximately right amount of noise
 if (at_home()) {

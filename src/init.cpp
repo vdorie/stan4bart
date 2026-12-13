@@ -25,7 +25,7 @@ using std::snprintf;
 #include <vector>
 
 #define R_NO_REMAP_RMATH
-#include <Rmath.h> // Rf_pnorm5
+#include <Rmath.h> // Rf_pnorm5, Rf_plogis
 #include <rc/util.h>
 #include <rc/bounds.h>
 
@@ -81,6 +81,14 @@ namespace {
     OFFSET_PARAMETRIC
   };
   
+  /// The response's link, as the control's 'link' codes it: identity for a
+  /// continuous response, probit or logit for a binary one.
+  enum ResponseLink {
+    LINK_IDENTITY = 0,
+    LINK_PROBIT,
+    LINK_LOGIT
+  };
+
   const char* const userOffsetTypeNames[] = {
     "default",
     "fixef",
@@ -166,7 +174,7 @@ namespace {
     int defaultIter;
     int verbose;
     int refresh;
-    bool responseIsBinary;
+    ResponseLink link;
     const double* userOffset;
     UserOffsetType offsetType;
     /// The response the fit's in-sample error is taken against: the observed
@@ -231,7 +239,8 @@ namespace {
     std::size_t storageLength;
     
     Sampler() :
-      userOffset(NULL), offsetType(OFFSET_DEFAULT), weightTotal(0.0), bartSampler(NULL),
+      link(LINK_IDENTITY), userOffset(NULL), offsetType(OFFSET_DEFAULT), weightTotal(0.0),
+      bartSampler(NULL),
       numObservations(0), numTestObservations(0), numPredictors(0),
       bartThin(1), kIsSampled(false), keepTrees(false), keepFits(true),
       callback(R_NilValue), callbackEnv(R_NilValue), callbackTakesThree(false),
@@ -240,6 +249,9 @@ namespace {
       failChain(SIZE_MAX), isWarmup(true), chunkBase(0), storageLength(1)
     {
     }
+    /// Whether the response is 0 or 1, which has no residual standard
+    /// deviation.
+    bool responseIsBinary() const { return link != LINK_IDENTITY; }
     /// Whether the user's offset stands in for the BART part of the expected
     /// value.
     bool offsetReplacesBart() const {
@@ -327,8 +339,11 @@ namespace {
   }
 
   /// Hands a BART draw to the chain's parametric part: fit, the draw less the
-  /// offset it was drawn under, becomes its offset, and a binary response's
-  /// latents its response. latents is NULL off a binary response.
+  /// offset it was drawn under, becomes its offset, and a probit response's
+  /// latents its response. latents is NULL off a probit response: a logit
+  /// one's parametric part reads the observed 0 or 1, and nothing of the
+  /// forest's Polya-Gamma latents, which each sweep draws afresh before its
+  /// trees.
   void handOff(const Sampler& sampler, ParametricChain& chain, const double* fit,
                const double* latents)
   {
@@ -426,6 +441,24 @@ namespace {
     }
   }
 
+  /// The sweep hook of levelMoveSupported: asks the first chain's first sweep
+  /// for the shared level move at a flat factor and keeps the status it
+  /// answers in \p context, an int; DBARTS_UNSUPPORTED where the view has no
+  /// such member.
+  int probeLevelMove(void* context, dbarts_chain_view* view, std::size_t sweepIndex,
+                     int /* isBurnIn */) noexcept
+  {
+    if (view->chainIndex != 0 || sweepIndex != 0) return 0;
+    int& status(*static_cast<int*>(context));
+    if (!DBARTS_HAS_FIELD(dbarts_chain_view, view, drawSharedLevelShift)) {
+      status = DBARTS_UNSUPPORTED;
+      return 0;
+    }
+    double shift;
+    status = view->drawSharedLevelShift(view, 0.0, 0.0, &shift);
+    return 0;
+  }
+
   /// The sweep hook. Before the first sweep of each iteration's n.thin it
   /// takes the chain's parametric step, which in sampling starts with the
   /// shared level move and the scale's ridge move, and puts the BART chain
@@ -470,7 +503,7 @@ namespace {
 
       // read from the row just written, so before the writer moves on
       setBartOffset(sampler, chain);
-      if (!sampler.responseIsBinary && view->setSigma(view, parametric.getSigma()) < 0)
+      if (!sampler.responseIsBinary() && view->setSigma(view, parametric.getSigma()) < 0)
         return recordFailure(chain, "the parametric part drew a residual standard deviation "
                                 "that is not finite and positive");
       parametric.sample_writer.increment();
@@ -490,7 +523,7 @@ namespace {
   /// was drawn under, which is the expected value on the linear predictor's
   /// scale but for a user offset that replaces the BART part: the parametric
   /// mean and that offset then. A binary fit's expected value is the
-  /// probability.
+  /// probability, by the inverse of its link.
   double inSampleRmse(const Sampler& sampler, const ParametricChain& chain, const double* train) noexcept
   {
     const std::size_t n = sampler.numObservations;
@@ -500,7 +533,8 @@ namespace {
     double sum = 0.0;
     for (std::size_t j = 0; j < n; ++j) {
       double expected = replacesBart ? chain.bartOffset[j] + sampler.userOffset[j] : train[j];
-      if (sampler.responseIsBinary) expected = Rf_pnorm5(expected, 0.0, 1.0, 1, 0);
+      if (sampler.link == LINK_PROBIT) expected = Rf_pnorm5(expected, 0.0, 1.0, 1, 0);
+      else if (sampler.link == LINK_LOGIT) expected = Rf_plogis(expected, 0.0, 1.0, 1, 0);
       const double difference = expected - response[j];
       const double weight = weights != NULL ? weights[j] : 1.0;
       sum += weight * difference * difference;
@@ -562,8 +596,8 @@ namespace {
   /// the fit keeps no draws, the parametric draw's variance parameters; hands
   /// it to the chain's parametric part and then calls the user's compiled
   /// callback, if any, on it. This runs on dbarts' worker threads, where
-  /// nothing may call R but Rf_pnorm5 (in inSampleRmse), which allocates
-  /// nothing and signals nothing at standard deviation 1.
+  /// nothing may call R but Rf_pnorm5 and Rf_plogis (in inSampleRmse), which
+  /// allocate nothing and signal nothing at scale 1.
   int recordDraw(void* context, const dbarts_draw* draw) noexcept
   {
     Sampler& sampler(*static_cast<Sampler*>(context));
@@ -802,11 +836,13 @@ extern "C" {
       Rf_error("internal error: the response has " SIZE_T_SPECIFIER " values for " SIZE_T_SPECIFIER " rows",
                sampler.response.size(), n);
 
-    // Both families draw the parametric conditional with WALNUTS over the
-    // hand-derived target: binary is the same model with actual_aux == 1 and
-    // the aux dimension absent, conditioned on the probit latents each draw
-    // hands over. Each chain's generator is seeded from the fit's seed and
-    // the chain's index (chainSeed).
+    // Every family draws the parametric conditional with WALNUTS over the
+    // hand-derived target. Probit is the Gaussian model with actual_aux == 1
+    // and the aux dimension absent, conditioned on the latents each draw
+    // hands over; logit has no aux dimension either and conditions on the
+    // observed response under the Bernoulli-logit likelihood. Each chain's
+    // generator is seeded from the fit's seed and the chain's index
+    // (chainSeed).
     sampler.chains.resize(numChains);
     for (std::size_t c = 0; c < numChains; ++c) {
       ParametricChain& chain(sampler.chains[c]);
@@ -862,7 +898,7 @@ extern "C" {
     // The response range is fixed before creation, on the R side, and shared
     // by every chain: no offset set here or in a sweep re-derives it.
     dbarts_sampler_setOffset(bartSampler, initialOffset, false);
-    if (!sampler.responseIsBinary)
+    if (!sampler.responseIsBinary())
       dbarts_sampler_setSigma(bartSampler, sigma_init);
 
     dbarts_sampler_sampleTreesFromPrior(bartSampler);
@@ -875,7 +911,7 @@ extern "C" {
     // hand-off; the draw is recorded into a one-draw list and dropped.
     unsigned int channels = DBARTS_DRAW_TRAIN | DBARTS_DRAW_VARCOUNT;
     if (sampler.numTestObservations > 0) channels |= DBARTS_DRAW_TEST;
-    if (sampler.responseIsBinary) channels |= DBARTS_DRAW_LATENTS;
+    if (sampler.link == LINK_PROBIT) channels |= DBARTS_DRAW_LATENTS;
     dbarts_sampler_setDrawCallback(bartSampler, recordDraw, &sampler, channels);
     PROTECT(allocateChainResults(sampler, 1));
     for (ParametricChain& chain : sampler.chains) chain.fitRmse.assign(1, 0.0);
@@ -1207,6 +1243,24 @@ extern "C" {
     return result;
   }
 
+  /// Test-only: whether the BART sampler \p bartSamplerExpr takes the shared
+  /// level move (drawSharedLevel), TRUE where it answers DBARTS_OK and FALSE
+  /// where it answers DBARTS_UNSUPPORTED. Runs one draw with the move asked
+  /// at a flat factor, with no level lowered to match, so the sampler is one
+  /// built for the question and dropped after it.
+  static SEXP levelMoveSupported(SEXP bartSamplerExpr)
+  {
+    dbarts_sampler* bartSampler = bartSamplerFromExpression(bartSamplerExpr, "levelMoveSupported");
+    int status = DBARTS_INVALID_ARGUMENT;
+    if (dbarts_sampler_setSweepHook(bartSampler, probeLevelMove, &status) == 0)
+      Rf_error("internal error: the BART sampler takes no sweep hook");
+    dbarts_sampler_run(bartSampler, 0, 1, NULL);
+    dbarts_sampler_setSweepHook(bartSampler, NULL, NULL);
+    if (status != DBARTS_OK && status != DBARTS_UNSUPPORTED)
+      Rf_error("internal error: the shared level move answered %d", status);
+    return Rf_ScalarLogical(status == DBARTS_OK);
+  }
+
   /// Raises stan4bart()'s refusal of \p pointerExpr, its callback, where it
   /// is not a compiled callback this stan4bart can call; returns NULL
   /// otherwise.
@@ -1234,8 +1288,9 @@ void initializeSamplerFromExpression(Sampler& sampler, SEXP commonControlExpr)
   sampler.refresh = rc_getInt(rc_getListElement(commonControlExpr, "refresh"), "refresh",
     RC_VALUE | RC_GEQ, 0,
     RC_NA | RC_YES, RC_END);
-  sampler.responseIsBinary = rc_getBool(rc_getListElement(commonControlExpr, "is_binary"), "responseIsBinary",
-    RC_NA | RC_NO, RC_END);
+  sampler.link = static_cast<ResponseLink>(rc_getInt(rc_getListElement(commonControlExpr, "link"), "link",
+    RC_VALUE | RC_GEQ, static_cast<int>(LINK_IDENTITY), RC_VALUE | RC_LEQ, static_cast<int>(LINK_LOGIT),
+    RC_END));
   
   SEXP offsetExpr = rc_getListElement(commonControlExpr, "offset");
   sampler.userOffset = offsetExpr == R_NilValue || rc_getLength(offsetExpr) == 0 || !Rf_isReal(offsetExpr) ? NULL : REAL(offsetExpr);
@@ -1732,6 +1787,7 @@ static R_CallMethodDef R_callMethods[] = {
   DEF_FUNC("stan4bart_level_factor", stan4bart_level_factor, 3),
   DEF_FUNC("stan4bart_level_move_check", stan4bart_level_move_check, 4),
   DEF_FUNC("stan4bart_ridge_move_check", stan4bart_ridge_move_check, 3),
+  DEF_FUNC("stan4bart_level_move_supported", levelMoveSupported, 1),
   {NULL, NULL, 0}
 };
 

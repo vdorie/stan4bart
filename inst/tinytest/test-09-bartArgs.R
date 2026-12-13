@@ -143,11 +143,11 @@ for (reserved in c("sigma", "resid.prior", "resid.dist", "variance"))
 expect_error(fitWith(list(n.trees = 3, node.prior = quote(normal(2)))),
              "'node.prior' is now 'leaf.prior'")
 
-# the response family follows the response, not bart_args, whatever the value,
-# the one the response implies included
+# the response family is stan4bart's own argument, not a bart_args entry,
+# whatever the value, the one the response implies included
 for (fam in list("logistic", "gaussian", quote(gaussian())))
   expect_error(fitWith(list(n.trees = 3, family = fam)),
-               "bart_args cannot set 'family'; stan4bart takes the BART family from the response",
+               "bart_args cannot set 'family'; use stan4bart's own 'family' argument",
                fixed = TRUE)
 
 # a caller's own variable that happens to be named for a dbarts prior is only
@@ -195,7 +195,7 @@ s4bRefusals <- c(
   printEvery = "stan4bart prints its own progress; see its 'verbose' argument",
   printCutoffs = "stan4bart prints its own progress; see its 'verbose' argument",
   n.threads = "stan4bart runs each chain on one thread; 'cores' sets how many chains run at once",
-  family = "stan4bart takes the BART family from the response",
+  family = "use stan4bart's own 'family' argument",
   control = "stan4bart builds the BART control itself; give its settings as bart_args entries",
   data = "stan4bart builds the BART data from the formula and 'data'",
   parentEnv = "stan4bart resolves the BART formula where it was called",

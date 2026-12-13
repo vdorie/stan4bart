@@ -24,10 +24,12 @@
 keeps_predictors <- function(na.action)
   identical(na.action, dbarts::na.keepPredictors) || identical(na.action, "na.keepPredictors")
 
+# 'response_refusal' is the message for a response of more than one column.
 glFormula <- function(formula, data = NULL, subset, weights, 
     na.action, offset, contrasts = NULL,
     start, mustart, etastart, 
-    control = glmerControl(), verbose = FALSE, ...) 
+    control = glmerControl(), verbose = FALSE,
+    response_refusal = "response variable must be a vector", ...) 
 {
     control <- control$checkControl
     mf <- mc <- match.call()
@@ -61,6 +63,7 @@ glFormula <- function(formula, data = NULL, subset, weights,
     mf$formula <- fr.form
     fr <- eval(mf, parent.frame())
     fr <- factorize(fr.form, fr, char.only = TRUE)
+    if (NCOL(model.response(fr)) != 1L) stop(response_refusal, call. = FALSE)
     attr(fr, "formula") <- formula
     attr(fr, "offset") <- mf$offset
     if (!missing(start) && is.list(start)) {

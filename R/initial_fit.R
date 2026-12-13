@@ -371,13 +371,13 @@ bart_range_route <- function(object, bart_range, verbose = 0L, fitter = range_fi
 }
 
 # The initial fit of a binary response y on the fixed columns X with an
-# offset, all on the rows in: a probit regression, or with 'reTrms' a probit
-# mixed model by lme4, built from the parsed pieces and optimized in the two
-# stages glmer runs. 'usable' is FALSE where the regression reports, as
+# offset, all on the rows in: a regression with the fit's link, or with
+# 'reTrms' a mixed model by lme4, built from the parsed pieces and optimized in
+# the two stages glmer runs. 'usable' is FALSE where the regression reports, as
 # glm.fit does, that it did not converge or fitted a probability of 0 or 1.
-binary_fit <- function(y, offset, X, reTrms = NULL)
+binary_fit <- function(y, offset, X, reTrms = NULL, link = "probit")
 {
-  family <- binomial(link = "probit")
+  family <- binomial(link = link)
   if (is.null(reTrms)) {
     fit <- glm.fit(X, y, offset = offset, family = family)
     eps <- 10 * .Machine$double.eps
@@ -429,11 +429,12 @@ checked_initial_fit <- function(fit, n_fixed, n_random)
 }
 
 # The values a binary fit's first sweep starts from: the model's own part of a
-# probit fit of the response on the model's own columns, on the scale of the
-# linear predictor. The fit reads the rows the 0/1 weights select. It is a
+# fit of the response on the model's own columns with the fit's link, on the
+# scale of the linear predictor. The fit reads the rows the 0/1 weights select. It is a
 # mixed model where the model has random terms and lme4 is used, and else a
 # regression on the fixed columns. Where no fit is to be had the start is zero.
-binary_start <- function(object, verbose = 0L, fitter = binary_fit)
+binary_start <- function(object, verbose = 0L,
+                         fitter = function(...) binary_fit(..., link = object$family$link))
 {
   rows <- initial_fit_rows(object)
   rows_in <- rows$rows_in
@@ -451,8 +452,8 @@ binary_start <- function(object, verbose = 0L, fitter = binary_fit)
               "install lme4 to start from them", call. = FALSE)
       return(own)
     }
-    warning("lme4 is not installed, so the binary fit starts from a probit regression on ",
-            "the fixed effects alone; install lme4 to start from the mixed model",
+    warning("lme4 is not installed, so the binary fit starts from a ", regression_name(object$family),
+            " on the fixed effects alone; install lme4 to start from the mixed model",
             call. = FALSE)
   }
   columns <- range_fixed_block(object, rows_in, rows$w, forest = FALSE)
@@ -466,13 +467,18 @@ binary_start <- function(object, verbose = 0L, fitter = binary_fit)
             "); the fit starts from zero", call. = FALSE)
   } else if (!isTRUE(fit$usable)) {
     if (isTRUE(as.integer(verbose) > 0L))
-      cat("the initial probit regression did not converge or fits a probability of 0 or 1, ",
-          "so the fit starts from zero\n", sep = "")
+      cat("the initial ", regression_name(object$family),
+          " did not converge or fits a probability of 0 or 1, so the fit starts from zero\n", sep = "")
   } else {
     own <- initial_fit_own(object, columns, fit, rows$offset_type)
   }
   own
 }
+
+# "probit regression" or "logistic regression", the start of a binary fit with
+# the family's link.
+regression_name <- function(family)
+  if (identical(family$link, "logit")) "logistic regression" else "probit regression"
 
 # A response whose range, as dbarts derives it, is the pair exactly: the lower
 # end on the first row of positive weight and the upper on every other row.
