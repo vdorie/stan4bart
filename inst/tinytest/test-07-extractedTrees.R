@@ -77,3 +77,32 @@ for (chainNum in c(4L, 0L, -1L))
   expect_error(extract(fit, "trees", chainNums = chainNum), "'chainNums' must be in [1, 3]", fixed = TRUE)
 expect_error(extract(fit, "trees", chainNums = NA), "'chainNums' contains missing values", fixed = TRUE)
 
+
+# A split on an ordered factor comes through as dbarts reports it: directions,
+# one letter a level, and a value counted from 1, so as.integer(x) <= value
+# sends the rows left.
+set.seed(8L)
+df.ordered <- df
+df.ordered$size <- factor(sample(c("small", "medium", "large", "huge"), nrow(df), replace = TRUE),
+                          levels = c("small", "medium", "large", "huge"), ordered = TRUE)
+df.ordered$y <- df.ordered$y + 5 * as.integer(df.ordered$size)
+fit.ordered <- stan4bart(y ~ bart(size + X1) + X4 + (1 | g.2), df.ordered,
+                         cores = 1, verbose = -1L, chains = 1L, warmup = 0L, iter = 4L,
+                         bart_args = list(n.trees = 4L, keepTrees = TRUE))
+ordered.trees <- extract(fit.ordered, "trees")
+bart.names <- colnames(fit.ordered$bartData@x)
+roots <- which(ordered.trees$var > 0L & ordered.trees$n == nrow(df.ordered))
+roots <- roots[bart.names[ordered.trees$var[roots]] == "size"]
+expect_true(length(roots) > 0L)
+expect_true("directions" %in% colnames(ordered.trees))
+for (row in roots) {
+  expect_identical(nchar(ordered.trees$directions[row]), nlevels(df.ordered$size))
+  expect_identical(
+    sum(as.integer(df.ordered$size) <= ordered.trees$value[row]),
+    ordered.trees$n[row + 1L]
+  )
+  expect_identical(
+    strsplit(ordered.trees$directions[row], "")[[1L]] == "L",
+    seq_len(nlevels(df.ordered$size)) <= ordered.trees$value[row]
+  )
+}
