@@ -134,6 +134,7 @@ ParametricModel buildParametricModel(SEXP dataExpr) {
   pm.t = getIntElt(dataExpr, "t");
   pm.q = getIntElt(dataExpr, "q");
   pm.is_binary   = getIntElt(dataExpr, "is_binary") != 0;
+  pm.is_logit    = getIntElt(dataExpr, "is_logit") != 0;
   pm.has_weights = getIntElt(dataExpr, "has_weights") != 0;
 
   pm.X = getEigenMat(dataExpr, "X");
@@ -277,7 +278,7 @@ struct WalnutsSampler::Impl {
 
   // WALNUTS caches the log density and its gradient at its current position
   // from one transition to the next. This package moves the target between
-  // transitions - the BART fit becomes the parametric offset, and for binary
+  // transitions - the BART fit becomes the parametric offset, and for probit
   // responses the latents become the response - so that cache goes stale on
   // every sweep and the next transition would score its initial state under
   // the previous sweep's target. Set here, cleared by one refresh at the top
@@ -531,8 +532,9 @@ void WalnutsSampler::run(bool isWarmup) {
 /// they were. That holds for every reachable block shape - several
 /// random-effect terms (each block has its own tau and its own z_b segment,
 /// and the moves are separate conditionals), correlated slopes under the decov
-/// structure, and the binary family, whose latents enter only as the response
-/// of that same invariant likelihood. re_scale and dispersion never enter the
+/// structure, and the binary families, whose likelihood (the logit one, or the
+/// Gaussian one at the probit latents) reads the effects only through the
+/// linear predictor too. re_scale and dispersion never enter the
 /// conditional: they multiply tau_i and z_b in one product.
 ///
 /// THE CONDITIONAL. Sample along the curve as a Gibbs step in the chart that

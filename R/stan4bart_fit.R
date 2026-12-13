@@ -525,6 +525,7 @@ stan4bart_fit <-
     #link,                                  # hard-coded in model
     has_intercept,
     is_binary = is_bernoulli,
+    is_logit = identical(family$link, "logit"),
     prior_dist,
     prior_mean,
     prior_scale,

@@ -29,7 +29,7 @@ C_grad <- function(d, par) .Call(stan4bart:::C_stan4bart_logdensity_grad, d, par
 # NULL). Z columns follow make_b's convention: block bi, level j (0-based), coef
 # c -> col boff[bi] + j*nc + c, so the hand functor's make_b and this Z agree.
 build_stan_data <- function(N, X, y, blocks, is_binary,
-                            weights = NULL,
+                            weights = NULL, is_logit = FALSE, offset = numeric(N),
                             prior_dist = 1L, prior_scale = NULL, prior_df = NULL,
                             prior_mean = NULL, coef_coordinate_scale = NULL,
                             prior_dist_for_aux = 3L, prior_scale_for_aux = 1.0,
@@ -78,12 +78,12 @@ build_stan_data <- function(N, X, y, blocks, is_binary,
   list(
     N = as.integer(N), K = as.integer(K), X = X,
     len_y = as.integer(N), lb_y = -Inf, ub_y = Inf, y = as.numeric(y),
-    has_intercept = 0L, is_binary = as.integer(is_binary),
+    has_intercept = 0L, is_binary = as.integer(is_binary), is_logit = as.integer(is_logit),
     prior_dist = as.integer(prior_dist), prior_dist_for_intercept = 0L,
     prior_dist_for_aux = as.integer(prior_dist_for_aux),
     has_weights = as.integer(has_weights),
     weights = if (has_weights) as.numeric(weights) else numeric(0),
-    offset_ = numeric(N),
+    offset_ = as.numeric(offset),
     prior_scale = as.numeric(prior_scale), prior_scale_for_intercept = 1.0,
     prior_scale_for_aux = as.numeric(prior_scale_for_aux),
     prior_mean = as.numeric(prior_mean), prior_mean_for_intercept = 0.0,
@@ -138,6 +138,9 @@ make_fixtures <- function() {
   X <- matrix(rnorm(N * 2L), N, 2L)
   yc <- rnorm(N, 0, 2)               # continuous response
   yl <- rnorm(N)                     # probit latents (binary)
+  yb <- rbinom(N, 1L, 0.4)           # observed 0 or 1 (logit)
+  mask <- rbinom(N, 1L, 0.8)         # 0/1 weights of a binary fit
+  far <- 40 * sample(c(-1, 1), N, TRUE)  # an offset that puts |eta| near 40
   wts <- runif(N, 0.4, 2.5)
   g1 <- sample.int(6L, N, replace = TRUE)   # 6 levels
   g2 <- sample.int(4L, N, replace = TRUE)   # 4 levels
@@ -181,7 +184,16 @@ make_fixtures <- function() {
                                                                  prior_scale_for_aux = 1.2,
                                                                  prior_df_for_aux = 4.0)),
     # no group effects: given the latents the target is Gaussian
-    binary_fe   = list(is_binary = TRUE,  data = build_stan_data(N, X, yl, list(), TRUE))
+    binary_fe   = list(is_binary = TRUE,  data = build_stan_data(N, X, yl, list(), TRUE)),
+    # the Bernoulli-logit likelihood on the observed response
+    logit       = list(is_binary = TRUE,  data = build_stan_data(N, X, yb, list(nc2, nc1b), TRUE,
+                                                                 is_logit = TRUE)),
+    logit_nc3   = list(is_binary = TRUE,  data = build_stan_data(N, X, yb, list(nc3), TRUE, is_logit = TRUE)),
+    logit_fe    = list(is_binary = TRUE,  data = build_stan_data(N, X, yb, list(), TRUE, is_logit = TRUE)),
+    logit_weighted = list(is_binary = TRUE, data = build_stan_data(N, X, yb, list(nc2, nc1b), TRUE,
+                                                                    is_logit = TRUE, weights = mask)),
+    logit_far   = list(is_binary = TRUE,  data = build_stan_data(N, X, yb, list(nc2), TRUE, is_logit = TRUE,
+                                                                 weights = mask, offset = far))
   )
 }
 
@@ -222,6 +234,54 @@ local({
 
 # The Stan log_prob cross-check that formerly ran here was removed with the
 # Stan machinery (C4); see the header comment above.
+
+# The logit likelihood itself: the log density less its value with every
+# weight 0, which leaves the prior alone, is sum_i w_i (y_i eta_i -
+# log(1 + exp(eta_i))), eta the offset plus X beta plus Z b, at positions with
+# |eta| near 40. Its gradient less the prior's is X' and Z' of w (y -
+# plogis(eta)). A row of weight 0 changes neither, whatever its y.
+local({
+  for (nm in c("logit", "logit_far", "logit_fe")) {
+    d <- fixtures[[nm]]$data
+    weights <- if (d$has_weights == 1L) d$weights else rep(1, d$N)
+    prior_only <- d
+    prior_only$has_weights <- 1L
+    prior_only$weights <- double(d$N)
+    for (pt in 1:3) {
+      par <- gen_point(d, 3L * pt)
+      at <- C_grad(d, par)
+      constrained <- C_grad(prior_only, par)
+      # X beta + Z b, as the level move's entry reports it
+      eta <- d$offset_ + .Call(stan4bart:::C_stan4bart_level_factor, d, par,
+                               double(sum(d$has_level_direction)))$mean
+      expect_true(max(abs(eta)) > 30 || nm != "logit_far", info = nm)
+      likelihood <- sum(weights * (d$y * eta - ifelse(eta > 0, eta + log1p(exp(-eta)), log1p(exp(eta)))))
+      expect_equal(at$value - constrained$value, likelihood, tolerance = 1e-12, scale = max(1, abs(likelihood)),
+                   info = paste(nm, pt))
+      score <- weights * (d$y - plogis(eta))
+      expected <- c(as.vector(crossprod(d$X, score)) * d$prior_scale)
+      expect_equal((at$gradient - constrained$gradient)[seq_len(d$K)], expected, tolerance = 1e-10,
+                   info = paste(nm, pt))
+    }
+  }
+  # a held-out row's y does not reach the target
+  d <- fixtures[["logit_weighted"]]$data
+  held <- which(d$weights == 0)
+  flipped <- d
+  flipped$y[held] <- 1 - flipped$y[held]
+  expect_true(length(held) > 0L)
+  for (pt in 1:3) {
+    par <- gen_point(d, 7L * pt)
+    expect_identical(C_grad(flipped, par), C_grad(d, par))
+  }
+  flipped <- d
+  flipped$y[-held][1L] <- 1 - flipped$y[-held][1L]
+  par <- gen_point(d, 7L)
+  expect_false(identical(C_grad(flipped, par)$value, C_grad(d, par)$value))
+  # the logit likelihood is a binary one's
+  d$is_binary <- 0L
+  expect_error(C_grad(d, c(par, 0)), "a logistic response must be binary")
+})
 
 # ---- (b) INITIAL POSITION --------------------------------------------------
 # A chain starts with every coordinate drawn within init_r of zero, then the

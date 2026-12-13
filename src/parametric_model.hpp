@@ -3,7 +3,13 @@
 
 /// \file parametric_model.hpp
 /// \brief Hand-derived log-posterior and reverse-mode gradient for the
-///        parametric conditional of stan4bart's Gaussian linear mixed model.
+///        parametric conditional of stan4bart's Gaussian linear mixed model,
+///        and of its logistic one.
+///
+/// A logistic fit (is_logit) replaces the Gaussian likelihood by the
+/// Bernoulli-logit one, sum_i w_i [y_i eta_i - log(1 + exp(eta_i))], with the
+/// forest's fit in the offset and y the observed 0 or 1; it has no aux
+/// dimension, as a probit fit, whose latents stand in for y, has none.
 ///
 /// This is the WALNUTS target that replaces the autodiff'd continuous.stan
 /// model. It reproduces continuous.stan's log-density (including its quirks:
@@ -90,7 +96,11 @@ inline bool solveCFt(double t, double df, double& z) {
 struct ParametricModel {
   // --- dimensions ---
   int N = 0, K = 0, q = 0, t = 0;
+  /// \brief A binary response: no residual sd, so no aux dimension.
   bool is_binary = false;
+  /// \brief The Bernoulli-logit likelihood on the observed 0 or 1 in place of
+  ///        the Gaussian one; requires is_binary.
+  bool is_logit = false;
   bool has_weights = false;
 
   /// \brief When false (the storage default), eval() emits and
@@ -246,6 +256,8 @@ struct ParametricModel {
       throw std::invalid_argument(
           "parametric_model: unsupported beta prior_dist (only none/normal/"
           "student_t/cauchy are implemented under WALNUTS)");
+    if (is_logit && !is_binary)
+      throw std::invalid_argument("parametric_model: a logistic response must be binary");
     if (!is_binary &&
         prior_dist_for_aux != 0 && prior_dist_for_aux != 1 &&
         prior_dist_for_aux != 2 && prior_dist_for_aux != 3)
@@ -717,12 +729,31 @@ struct ParametricModel {
       }
     }
 
-    // --- Gaussian likelihood; g_eta = lambda * (w .* r) ---
-    const double lambda = 1.0 / (actual_aux * actual_aux);
     g_eta_.resize(N);
     Eigen::VectorXd& g_eta = g_eta_;
-    double S = 0.0;  // sum_i w_i r_i^2
-    {
+    double S = 0.0;  // sum_i w_i r_i^2, Gaussian only
+    if (is_logit) {
+      // --- Bernoulli-logit likelihood; g_eta = w .* (y - plogis(eta)) ---
+      // log(1 + exp(eta)) and plogis(eta) are formed from exp(-|eta|), which
+      // cannot overflow.
+      const double* __restrict yp = y_.data();
+      const double* __restrict etap = eta_.data();
+      double* __restrict getap = g_eta_.data();
+      const double* __restrict wp = has_weights ? weights.data() : nullptr;
+      double sum = 0.0;
+      for (int i = 0; i < N; ++i) {
+        const double e = etap[i];
+        const double z = std::exp(-std::fabs(e));
+        const double log1pExp = (e > 0.0 ? e : 0.0) + std::log1p(z);
+        const double probability = e > 0.0 ? 1.0 / (1.0 + z) : z / (1.0 + z);
+        const double w = has_weights ? wp[i] : 1.0;
+        sum += w * (yp[i] * e - log1pExp);
+        getap[i] = w * (yp[i] - probability);
+      }
+      logp += sum;
+    } else {
+      // --- Gaussian likelihood; g_eta = lambda * (w .* r) ---
+      const double lambda = 1.0 / (actual_aux * actual_aux);
       const double* __restrict yp = y_.data();
       const double* __restrict etap = eta_.data();
       double* __restrict getap = g_eta_.data();
@@ -733,8 +764,8 @@ struct ParametricModel {
         S += w * r * r;
         getap[i] = lambda * w * r;
       }
+      logp += -N * std::log(actual_aux) - 0.5 * lambda * S;
     }
-    logp += -N * std::log(actual_aux) - 0.5 * lambda * S;
 
     // --- backprop eta -> beta, b ---
     // g_beta = X^T g_eta into reused storage (same GEMV, no per-call temporary)
