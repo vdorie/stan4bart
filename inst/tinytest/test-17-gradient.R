@@ -304,7 +304,9 @@ local({
     eta <- d$offset_ + as.vector(d$X %*% (d$coef_coordinate_scale * par))
     expected <- as.vector(crossprod(d$X, plogis(-eta))) * d$coef_coordinate_scale
     expect_true(all(abs(expected) < 1e-10) && all(expected != 0))
-    expect_equal(C_grad(d, par)$gradient, expected, tolerance = 1e-12, info = pt)
+    # relative, element by element: all.equal measures numbers this small
+    # absolutely
+    expect_equal(C_grad(d, par)$gradient / expected, rep(1, d$K), tolerance = 1e-12, info = pt)
   }
 })
 
