@@ -299,10 +299,12 @@ tuning change is planned; a failure there reopens tuning for logit alone, with p
   - a fit with group intercepts under logit takes the level move where dbarts' version supports it (its first
     sampling draw differs from the option-off fit's at the same seed) and runs without it otherwise.
 - test-reproducibility.R: the logit fit is appended LAST in the file, so replaying it adds its values and leaves
-  every earlier value as it stands; every pin, the three earlier ones re-recorded, is compared as its
-  `sprintf("%.17g")` text with `expect_identical`, as test-38-level-rank.R does, which is the gate that probit and
-  gaussian draws did not move to the last bit (M7). A tolerance of 1e-12 let a reordered gaussian arithmetic
-  through, and a number written in the file differs from the draw by up to an ulp as R parses it.
+  every earlier value as it stands; the pins are compared at 1e-12, as on main, and a failure names each pin's
+  largest relative difference. It cannot carry M7: a reordered gaussian arithmetic moves its values by about
+  5e-14, below that tolerance, and another machine on the same build moves them below it too, so exact text
+  failed on CI's runner. The gate that probit and gaussian draws did not move (M7) is the bitwise comparison of
+  the pre-change and the changed builds on one machine: every draw of one probit binary_multilevel fit and one
+  gaussian continuous_nc2 fit `identical()` at the same seed; it kills the gaussian reorder mutants.
 - test-22-binary-weight-mask.R and test-02-binary.R run each case under both links where the case is about the
   binary response rather than probit.
 
@@ -406,17 +408,19 @@ Tiers from dbarts docs/plans/README.md, "Process by risk".
   level-shift-capi merged on dbarts main; until then `drawSharedLevelShift` is not on dbarts main at all, and
   S1's fallback on DBARTS_UNSUPPORTED or an absent member covers it (L7).
 - S1, stan4bart, engine tier: sections 2 and 3, sites 1 to 11, and the S1 tests. Gates: the full tinytest suite
-  (`NOT_CRAN=true`, at_home), test-reproducibility.R on dbarts' reference build with its earlier pins' text unchanged,
+  (`NOT_CRAN=true`, at_home), test-reproducibility.R on dbarts' reference build with its earlier values unchanged,
   every draw of one probit binary_multilevel fit and one gaussian continuous_nc2 fit `identical()` to the
-  pre-change build's at the same seed (bitwise, so compare-posterior.R need not run), the logit FD gradient,
+  pre-change build's at the same seed on one machine (bitwise, so compare-posterior.R need not run; this is M7's
+  gate and kills the gaussian reorder mutants, which test-reproducibility cannot, since a machine moves its values
+  below its tolerance), the logit FD gradient,
   stan4bart's lint workflow as CI runs it, R CMD check in CI. Mutants for the reviewer: g_eta's sign flipped
   (test-17); weights dropped from the logit block (test-17's weighted case, test-39's weight-0 row); the latents
   channel requested and handed to the parametric response under logit (test-39's no-signal pin; the SBC run);
   `Rf_pnorm5` kept in `inSampleRmse` under logit (test-39's RMSE pin); `pnorm` kept in `predict` (test-39); the
   start fit with probit under logit (test-39's start pin); `bart_family` "probit" under logit (test-39's family
-  read); the gaussian branch's arithmetic reordered (test-reproducibility); `resolve_family` evaluating the
-  argument rather than reading it as written (test-39's fixed-sigma case); the factor coded with its last level
-  0 (test-39).
+  read); the gaussian branch's arithmetic reordered (the bitwise comparison of the two builds; test-reproducibility
+  cannot); `resolve_family` evaluating the argument rather than reading it as written (test-39's fixed-sigma
+  case); the factor coded with its last level 0 (test-39).
 - S2, stan4bart, gate-only slice (the R-surface tier's review), after S0 and S1 (H1: the SBC runs with the level
   move on): the rstanarm comparison script, the SBC harness (benchmarks/R/sbc-binary.R, both arms, its mutants
   and any enlargement they force), the logit tier in the baselines (a recorded file and MANIFEST row),
