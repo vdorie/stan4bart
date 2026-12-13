@@ -342,6 +342,8 @@ stan4bart_fit <-
   
   if (family$family == "gaussian" && family$link != "identity")
     stop("'link' must be 'identity' if family is 'gaussian'") 
+  # the response's link for the C++: 0 identity, 1 probit, 2 logit
+  link_code <- match(family$link, c("identity", "probit", "logit")) - 1L
   
   
   # stan_args is the resolved parametric arguments (resolve_parametric_args),
@@ -521,8 +523,7 @@ stan4bart_fit <-
     #family = stan_family_number(famname),  # hard-coded in model
     #link,                                  # hard-coded in model
     has_intercept,
-    is_binary = is_bernoulli,
-    is_logit = identical(family$link, "logit"),
+    link = link_code,
     prior_dist,
     prior_mean,
     prior_scale,
@@ -826,8 +827,6 @@ stan4bart_fit <-
 
   # chunk and fail_chain are for tests: a run length, which cannot move a
   # draw, and a chain whose parametric step is made to fail
-  # the response's link for the C++: 0 identity, 1 probit, 2 logit
-  link_code <- match(family$link, c("identity", "probit", "logit")) - 1L
   control.common <- nlist(iter, warmup, verbose, refresh, link = link_code,
                           offset, offset_type, response = as.double(object$y),
                           weights = as.double(weights),

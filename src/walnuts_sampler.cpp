@@ -133,8 +133,8 @@ ParametricModel buildParametricModel(SEXP dataExpr) {
   pm.K = getIntElt(dataExpr, "K");
   pm.t = getIntElt(dataExpr, "t");
   pm.q = getIntElt(dataExpr, "q");
-  pm.is_binary   = getIntElt(dataExpr, "is_binary") != 0;
-  pm.is_logit    = getIntElt(dataExpr, "is_logit") != 0;
+  if (!responseLinkFromCode(getIntElt(dataExpr, "link"), pm.link))
+    Rf_error("stan data field 'link' must be 0, 1 or 2");
   pm.has_weights = getIntElt(dataExpr, "has_weights") != 0;
 
   pm.X = getEigenMat(dataExpr, "X");
@@ -152,7 +152,7 @@ ParametricModel buildParametricModel(SEXP dataExpr) {
     Rf_error("stan data fields 'prior_scale', 'prior_mean', 'prior_df' and "
              "'coef_coordinate_scale' must each hold one value per coefficient");
 
-  if (!pm.is_binary) {
+  if (!pm.is_binary()) {
     pm.prior_dist_for_aux  = getIntElt(dataExpr, "prior_dist_for_aux");
     pm.prior_scale_for_aux = getDoubleElt(dataExpr, "prior_scale_for_aux");
     pm.prior_mean_for_aux  = getDoubleElt(dataExpr, "prior_mean_for_aux");

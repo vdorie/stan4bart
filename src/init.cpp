@@ -34,6 +34,7 @@ using std::snprintf;
 
 #include "bart_util.hpp"
 #include "parametric_sampler.hpp"
+#include "response_link.hpp"
 #include "walnuts_sampler.hpp"
 
 // Gate surface (src/logdensity_export.cpp): internal .Call entries used by
@@ -81,13 +82,7 @@ namespace {
     OFFSET_PARAMETRIC
   };
   
-  /// The response's link, as the control's 'link' codes it: identity for a
-  /// continuous response, probit or logit for a binary one.
-  enum ResponseLink {
-    LINK_IDENTITY = 0,
-    LINK_PROBIT,
-    LINK_LOGIT
-  };
+  using stan4bart::ResponseLink;
 
   const char* const userOffsetTypeNames[] = {
     "default",
@@ -239,7 +234,7 @@ namespace {
     std::size_t storageLength;
     
     Sampler() :
-      link(LINK_IDENTITY), userOffset(NULL), offsetType(OFFSET_DEFAULT), weightTotal(0.0),
+      link(ResponseLink::identity), userOffset(NULL), offsetType(OFFSET_DEFAULT), weightTotal(0.0),
       bartSampler(NULL),
       numObservations(0), numTestObservations(0), numPredictors(0),
       bartThin(1), kIsSampled(false), keepTrees(false), keepFits(true),
@@ -251,7 +246,7 @@ namespace {
     }
     /// Whether the response is 0 or 1, which has no residual standard
     /// deviation.
-    bool responseIsBinary() const { return link != LINK_IDENTITY; }
+    bool responseIsBinary() const { return stan4bart::isBinary(link); }
     /// Whether the user's offset stands in for the BART part of the expected
     /// value.
     bool offsetReplacesBart() const {
@@ -441,6 +436,10 @@ namespace {
     }
   }
 
+  /// levelMoveSupported's status before its probe has run: positive, so no
+  /// status a chain view answers.
+  const int probeNotRun = 1;
+
   /// The sweep hook of levelMoveSupported: asks the first chain's first sweep
   /// for the shared level move at a flat factor and keeps the status it
   /// answers in \p context, an int; DBARTS_UNSUPPORTED where the view has no
@@ -533,8 +532,8 @@ namespace {
     double sum = 0.0;
     for (std::size_t j = 0; j < n; ++j) {
       double expected = replacesBart ? chain.bartOffset[j] + sampler.userOffset[j] : train[j];
-      if (sampler.link == LINK_PROBIT) expected = Rf_pnorm5(expected, 0.0, 1.0, 1, 0);
-      else if (sampler.link == LINK_LOGIT) expected = Rf_plogis(expected, 0.0, 1.0, 1, 0);
+      if (sampler.link == ResponseLink::probit) expected = Rf_pnorm5(expected, 0.0, 1.0, 1, 0);
+      else if (sampler.link == ResponseLink::logit) expected = Rf_plogis(expected, 0.0, 1.0, 1, 0);
       const double difference = expected - response[j];
       const double weight = weights != NULL ? weights[j] : 1.0;
       sum += weight * difference * difference;
@@ -911,7 +910,7 @@ extern "C" {
     // hand-off; the draw is recorded into a one-draw list and dropped.
     unsigned int channels = DBARTS_DRAW_TRAIN | DBARTS_DRAW_VARCOUNT;
     if (sampler.numTestObservations > 0) channels |= DBARTS_DRAW_TEST;
-    if (sampler.link == LINK_PROBIT) channels |= DBARTS_DRAW_LATENTS;
+    if (sampler.link == ResponseLink::probit) channels |= DBARTS_DRAW_LATENTS;
     dbarts_sampler_setDrawCallback(bartSampler, recordDraw, &sampler, channels);
     PROTECT(allocateChainResults(sampler, 1));
     for (ParametricChain& chain : sampler.chains) chain.fitRmse.assign(1, 0.0);
@@ -1251,11 +1250,23 @@ extern "C" {
   static SEXP levelMoveSupported(SEXP bartSamplerExpr)
   {
     dbarts_sampler* bartSampler = bartSamplerFromExpression(bartSamplerExpr, "levelMoveSupported");
-    int status = DBARTS_INVALID_ARGUMENT;
+    int status = probeNotRun;
     if (dbarts_sampler_setSweepHook(bartSampler, probeLevelMove, &status) == 0)
       Rf_error("internal error: the BART sampler takes no sweep hook");
-    dbarts_sampler_run(bartSampler, 0, 1, NULL);
-    dbarts_sampler_setSweepHook(bartSampler, NULL, NULL);
+    // the run reports no status and may raise an error; the hook, which holds
+    // this frame's status, is cleared on either way out
+    SEXP unwindToken = PROTECT(R_MakeUnwindCont());
+    R_UnwindProtect(
+      [](void* data) -> SEXP {
+        dbarts_sampler_run(static_cast<dbarts_sampler*>(data), 0, 1, NULL);
+        return R_NilValue;
+      }, bartSampler,
+      [](void* data, Rboolean /* jump */) {
+        dbarts_sampler_setSweepHook(static_cast<dbarts_sampler*>(data), NULL, NULL);
+      }, bartSampler, unwindToken);
+    UNPROTECT(1);
+    if (status == probeNotRun)
+      Rf_error("internal error: the BART sampler ran no sweep for the level move's probe");
     if (status != DBARTS_OK && status != DBARTS_UNSUPPORTED)
       Rf_error("internal error: the shared level move answered %d", status);
     return Rf_ScalarLogical(status == DBARTS_OK);
@@ -1288,9 +1299,9 @@ void initializeSamplerFromExpression(Sampler& sampler, SEXP commonControlExpr)
   sampler.refresh = rc_getInt(rc_getListElement(commonControlExpr, "refresh"), "refresh",
     RC_VALUE | RC_GEQ, 0,
     RC_NA | RC_YES, RC_END);
-  sampler.link = static_cast<ResponseLink>(rc_getInt(rc_getListElement(commonControlExpr, "link"), "link",
-    RC_VALUE | RC_GEQ, static_cast<int>(LINK_IDENTITY), RC_VALUE | RC_LEQ, static_cast<int>(LINK_LOGIT),
-    RC_END));
+  if (!stan4bart::responseLinkFromCode(rc_getInt(rc_getListElement(commonControlExpr, "link"), "link",
+                                                  RC_END), sampler.link))
+    Rf_error("internal error: the control's link must be 0, 1 or 2");
   
   SEXP offsetExpr = rc_getListElement(commonControlExpr, "offset");
   sampler.userOffset = offsetExpr == R_NilValue || rc_getLength(offsetExpr) == 0 || !Rf_isReal(offsetExpr) ? NULL : REAL(offsetExpr);

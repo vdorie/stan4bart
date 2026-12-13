@@ -6,7 +6,7 @@
 ///        parametric conditional of stan4bart's Gaussian linear mixed model,
 ///        and of its logistic one.
 ///
-/// A logistic fit (is_logit) replaces the Gaussian likelihood by the
+/// A logistic fit (link logit) replaces the Gaussian likelihood by the
 /// Bernoulli-logit one, sum_i w_i [y_i eta_i - log(1 + exp(eta_i))], with the
 /// forest's fit in the offset and y the observed 0 or 1; it has no aux
 /// dimension, as a probit fit, whose latents stand in for y, has none.
@@ -45,6 +45,8 @@
 #include <vector>
 
 #include <Eigen/Dense>
+
+#include "response_link.hpp"
 
 namespace stan4bart {
 
@@ -96,12 +98,16 @@ inline bool solveCFt(double t, double df, double& z) {
 struct ParametricModel {
   // --- dimensions ---
   int N = 0, K = 0, q = 0, t = 0;
-  /// \brief A binary response: no residual sd, so no aux dimension.
-  bool is_binary = false;
-  /// \brief The Bernoulli-logit likelihood on the observed 0 or 1 in place of
-  ///        the Gaussian one; requires is_binary.
-  bool is_logit = false;
+  /// \brief The response's link. Identity takes the Gaussian likelihood on y
+  ///        with the residual sd as the aux dimension; probit takes the same
+  ///        likelihood at sd 1 on the latents that stand in for y, with no aux
+  ///        dimension; logit takes the Bernoulli-logit one on the observed 0
+  ///        or 1, with none either.
+  ResponseLink link = ResponseLink::identity;
   bool has_weights = false;
+
+  /// \brief A binary response: no residual sd, so no aux dimension.
+  bool is_binary() const { return isBinary(link); }
 
   /// \brief When false (the storage default), eval() emits and
   ///        constrainedParamNames() names ONLY the transformed block consumers
@@ -256,9 +262,7 @@ struct ParametricModel {
       throw std::invalid_argument(
           "parametric_model: unsupported beta prior_dist (only none/normal/"
           "student_t/cauchy are implemented under WALNUTS)");
-    if (is_logit && !is_binary)
-      throw std::invalid_argument("parametric_model: a logistic response must be binary");
-    if (!is_binary &&
+    if (!is_binary() &&
         prior_dist_for_aux != 0 && prior_dist_for_aux != 1 &&
         prior_dist_for_aux != 2 && prior_dist_for_aux != 3)
       throw std::invalid_argument("parametric_model: unsupported aux prior_dist");
@@ -295,7 +299,7 @@ struct ParametricModel {
     off_zeta   = off_rho + len_rho;
     off_tau    = off_zeta + len_concentration;
     off_aux    = off_tau + t;
-    dim_       = off_aux + (is_binary ? 0 : 1);
+    dim_       = off_aux + (is_binary() ? 0 : 1);
 
     b_off.resize(t);
     int b_mark = 0;
@@ -363,11 +367,11 @@ struct ParametricModel {
   ///        [aux_unscaled]) that precedes the transformed block; stored only
   ///        under save_raw.
   int rawConstrainedDim() const {
-    return K + q + len_z_T + len_rho + len_concentration + t + (is_binary ? 0 : 1);
+    return K + q + len_z_T + len_rho + len_concentration + t + (is_binary() ? 0 : 1);
   }
   /// \brief The transformed block every consumer reads: [aux], beta, b, theta_L.
   int transformedConstrainedDim() const {
-    return (is_binary ? 0 : 1) + K + q + len_theta_L;
+    return (is_binary() ? 0 : 1) + K + q + len_theta_L;
   }
 
   /// \brief Length of the constrained parameter array emitted per stored draw.
@@ -381,10 +385,10 @@ struct ParametricModel {
 
   /// \brief Index of beta.1 within the constrained array (b follows at +K).
   int betaConstrainedOffset() const {
-    return (save_raw ? rawConstrainedDim() : 0) + (is_binary ? 0 : 1);
+    return (save_raw ? rawConstrainedDim() : 0) + (is_binary() ? 0 : 1);
   }
   /// \brief Index of aux.1 (the residual sd) within the constrained array;
-  ///        valid only when !is_binary. aux leads the transformed block.
+  ///        valid only when !is_binary(). aux leads the transformed block.
   int auxConstrainedOffset() const {
     return save_raw ? rawConstrainedDim() : 0;
   }
@@ -407,9 +411,9 @@ struct ParametricModel {
       emit("rho", len_rho);
       emit("zeta", len_concentration);
       emit("tau", t);
-      if (!is_binary) emit("aux_unscaled", 1);
+      if (!is_binary()) emit("aux_unscaled", 1);
     }
-    if (!is_binary) emit("aux", 1);
+    if (!is_binary()) emit("aux", 1);
     emit("beta", K);
     emit("b", q);
     emit("theta_L", len_theta_L);
@@ -463,7 +467,7 @@ struct ParametricModel {
     for (int i = 0; i < t; ++i)                tau[i]  = std::exp(tau_f_p[i]);
 
     AuxScale result = {1.0, 1.0, 1.0};
-    if (!is_binary) {
+    if (!is_binary()) {
       const double au = std::exp(par[off_aux]);
       result.au = au;
       if (prior_dist_for_aux == 0) { result.aux = au; result.daux_dau = 1.0; }
@@ -694,9 +698,9 @@ struct ParametricModel {
         for (int j = 0; j < len_rho; ++j)            constrained[o++] = rho[j];
         for (int j = 0; j < len_concentration; ++j)  constrained[o++] = zeta[j];
         for (int i = 0; i < t; ++i)                  constrained[o++] = tau[i];
-        if (!is_binary)                              constrained[o++] = au;  // aux_unscaled
+        if (!is_binary())                            constrained[o++] = au;  // aux_unscaled
       }
-      if (!is_binary)                                constrained[o++] = aux; // residual sd
+      if (!is_binary())                              constrained[o++] = aux; // residual sd
       for (int k = 0; k < K; ++k)                    constrained[o++] = beta[k];
       for (int s = 0; s < q; ++s)                    constrained[o++] = b[s];
       for (const Block& bl : blocks) {
@@ -732,10 +736,12 @@ struct ParametricModel {
     g_eta_.resize(N);
     Eigen::VectorXd& g_eta = g_eta_;
     double S = 0.0;  // sum_i w_i r_i^2, Gaussian only
-    if (is_logit) {
+    if (link == ResponseLink::logit) {
       // --- Bernoulli-logit likelihood; g_eta = w .* (y - plogis(eta)) ---
-      // log(1 + exp(eta)) and plogis(eta) are formed from exp(-|eta|), which
-      // cannot overflow.
+      // log(1 + exp(eta)), plogis(eta) and 1 - plogis(eta) are formed from
+      // exp(-|eta|), which cannot overflow, and y - plogis(eta) as
+      // y (1 - plogis(eta)) - (1 - y) plogis(eta), which for y of 0 or 1 takes
+      // one of the two without cancellation.
       const double* __restrict yp = y_.data();
       const double* __restrict etap = eta_.data();
       double* __restrict getap = g_eta_.data();
@@ -745,10 +751,12 @@ struct ParametricModel {
         const double e = etap[i];
         const double z = std::exp(-std::fabs(e));
         const double log1pExp = (e > 0.0 ? e : 0.0) + std::log1p(z);
-        const double probability = e > 0.0 ? 1.0 / (1.0 + z) : z / (1.0 + z);
+        const double smaller = z / (1.0 + z), larger = 1.0 / (1.0 + z);
+        const double probability = e > 0.0 ? larger : smaller;
+        const double complement = e > 0.0 ? smaller : larger;
         const double w = has_weights ? wp[i] : 1.0;
         sum += w * (yp[i] * e - log1pExp);
-        getap[i] = w * (yp[i] - probability);
+        getap[i] = w * (yp[i] * complement - (1.0 - yp[i]) * probability);
       }
       logp += sum;
     } else {
@@ -934,7 +942,7 @@ struct ParametricModel {
 
     // aux_unscaled (continuous): likelihood-direct + dispersion coupling +
     // prior on aux_unscaled + log Jacobian
-    if (!is_binary) {
+    if (!is_binary()) {
       double g_aux = (-N / aux + S / (aux * aux * aux)) + g_disp;
       double g_au = g_aux * daux_dau;
       if (prior_dist_for_aux > 0 && prior_scale_for_aux > 0.0) {

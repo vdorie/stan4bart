@@ -78,7 +78,8 @@ build_stan_data <- function(N, X, y, blocks, is_binary,
   list(
     N = as.integer(N), K = as.integer(K), X = X,
     len_y = as.integer(N), lb_y = -Inf, ub_y = Inf, y = as.numeric(y),
-    has_intercept = 0L, is_binary = as.integer(is_binary), is_logit = as.integer(is_logit),
+    # the response's link: 0 identity, 1 probit, 2 logit
+    has_intercept = 0L, link = if (is_logit) 2L else if (is_binary) 1L else 0L,
     prior_dist = as.integer(prior_dist), prior_dist_for_intercept = 0L,
     prior_dist_for_aux = as.integer(prior_dist_for_aux),
     has_weights = as.integer(has_weights),
@@ -114,7 +115,7 @@ len_z_T <- function(d) sum(vapply(d$p, function(pi) if (pi >= 3L) (pi - 2L) * (p
 # unconstrained-vector dimension implied by the geometry
 model_dim <- function(d) {
   len_rho <- sum(d$p) - d$t
-  d$K + d$q + len_z_T(d) + len_rho + d$len_concentration + d$t + (if (d$is_binary) 0L else 1L)
+  d$K + d$q + len_z_T(d) + len_rho + d$len_concentration + d$t + (if (d$link != 0L) 0L else 1L)
 }
 
 # a random unconstrained point with well-conditioned per-segment scales
@@ -128,7 +129,7 @@ gen_point <- function(d, seed) {
     rnorm(len_rho, 0, 0.9),           # rho_free
     rnorm(d$len_concentration, 0, 0.5),# zeta_free
     rnorm(t, 0, 0.5),                 # tau_free
-    if (d$is_binary) numeric(0) else rnorm(1, 0, 0.4))  # aux_unscaled_free
+    if (d$link != 0L) numeric(0) else rnorm(1, 0, 0.4))  # aux_unscaled_free
 }
 
 # ---- fixtures: one per tier -----------------------------------------------
@@ -141,6 +142,7 @@ make_fixtures <- function() {
   yb <- rbinom(N, 1L, 0.4)           # observed 0 or 1 (logit)
   mask <- rbinom(N, 1L, 0.8)         # 0/1 weights of a binary fit
   far <- 40 * sample(c(-1, 1), N, TRUE)  # an offset that puts |eta| near 40
+  extreme <- 20 * far                    # and near 800, where exp(|eta|) overflows
   wts <- runif(N, 0.4, 2.5)
   g1 <- sample.int(6L, N, replace = TRUE)   # 6 levels
   g2 <- sample.int(4L, N, replace = TRUE)   # 4 levels
@@ -193,7 +195,13 @@ make_fixtures <- function() {
     logit_weighted = list(is_binary = TRUE, data = build_stan_data(N, X, yb, list(nc2, nc1b), TRUE,
                                                                     is_logit = TRUE, weights = mask)),
     logit_far   = list(is_binary = TRUE,  data = build_stan_data(N, X, yb, list(nc2), TRUE, is_logit = TRUE,
-                                                                 weights = mask, offset = far))
+                                                                 weights = mask, offset = far)),
+    logit_extreme = list(is_binary = TRUE, data = build_stan_data(N, X, yb, list(nc2), TRUE, is_logit = TRUE,
+                                                                   weights = mask, offset = extreme)),
+    # every y 1, far in the tail, under a flat prior
+    logit_tail  = list(is_binary = TRUE, data = build_stan_data(N, X, rep(1, N), list(), TRUE, is_logit = TRUE,
+                                                                offset = rep(40, N), prior_dist = 0L,
+                                                                coef_coordinate_scale = c(2.5, 0.4)))
   )
 }
 
@@ -238,10 +246,10 @@ local({
 # The logit likelihood itself: the log density less its value with every
 # weight 0, which leaves the prior alone, is sum_i w_i (y_i eta_i -
 # log(1 + exp(eta_i))), eta the offset plus X beta plus Z b, at positions with
-# |eta| near 40. Its gradient less the prior's is X' and Z' of w (y -
-# plogis(eta)). A row of weight 0 changes neither, whatever its y.
+# |eta| near 40 and near 800. Its gradient less the prior's is X' and Z' of w
+# (y - plogis(eta)). A row of weight 0 changes neither, whatever its y.
 local({
-  for (nm in c("logit", "logit_far", "logit_fe")) {
+  for (nm in c("logit", "logit_far", "logit_extreme", "logit_fe")) {
     d <- fixtures[[nm]]$data
     weights <- if (d$has_weights == 1L) d$weights else rep(1, d$N)
     prior_only <- d
@@ -255,6 +263,7 @@ local({
       eta <- d$offset_ + .Call(stan4bart:::C_stan4bart_level_factor, d, par,
                                double(sum(d$has_level_direction)))$mean
       expect_true(max(abs(eta)) > 30 || nm != "logit_far", info = nm)
+      expect_true(min(abs(eta)) > 710 || nm != "logit_extreme", info = nm)
       likelihood <- sum(weights * (d$y * eta - ifelse(eta > 0, eta + log1p(exp(-eta)), log1p(exp(eta)))))
       expect_equal(at$value - constrained$value, likelihood, tolerance = 1e-12, scale = max(1, abs(likelihood)),
                    info = paste(nm, pt))
@@ -278,9 +287,25 @@ local({
   flipped$y[-held][1L] <- 1 - flipped$y[-held][1L]
   par <- gen_point(d, 7L)
   expect_false(identical(C_grad(flipped, par)$value, C_grad(d, par)$value))
-  # the logit likelihood is a binary one's
-  d$is_binary <- 0L
-  expect_error(C_grad(d, c(par, 0)), "a logistic response must be binary")
+  # a link the data cannot name is refused
+  d$link <- 3L
+  expect_error(C_grad(d, par), "'link' must be 0, 1 or 2")
+})
+
+# Far in the tail, y - plogis(eta) is the smaller of plogis(eta) and its
+# complement, without cancellation: with every y 1, eta near 40 and a flat
+# prior, the coefficients' gradient is X' plogis(-eta) times their coordinate
+# scale, below 1e-10, where 1 - plogis(eta) would keep few correct digits or
+# none.
+local({
+  d <- fixtures[["logit_tail"]]$data
+  for (pt in 1:3) {
+    par <- gen_point(d, 11L * pt)
+    eta <- d$offset_ + as.vector(d$X %*% (d$coef_coordinate_scale * par))
+    expected <- as.vector(crossprod(d$X, plogis(-eta))) * d$coef_coordinate_scale
+    expect_true(all(abs(expected) < 1e-10) && all(expected != 0))
+    expect_equal(C_grad(d, par)$gradient, expected, tolerance = 1e-12, info = pt)
+  }
 })
 
 # ---- (b) INITIAL POSITION --------------------------------------------------
