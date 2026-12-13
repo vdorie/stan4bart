@@ -164,7 +164,7 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
     
     rhs.fixed <- formula(substitute(~R, list(R = RHSForm(formula(object, type = "fixed")))))
     X.col.dropped <- attr(object$X, "col.dropped")
-    X <- model.matrix(rhs.fixed, data = mf.fixed, contrasts.arg = attr(object$X, "contrasts"))
+    X <- fixed_model_matrix(rhs.fixed, mf.fixed, attr(object$X, "contrasts"))
     # the training design's columns, which hold neither the intercept nor the
     # offset, are what the dropped indices count
     keepcols <- colnames(X) %not_in% c("(Intercept)", "`(offset)`")

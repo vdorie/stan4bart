@@ -638,7 +638,7 @@ extract.stan4bartFit <-
         X <- object$X
       } else {
         frame <- component_frame(na.action.fixed)
-        X <- model.matrix(formula(object, type = "fixed"), frame, attr(object$X, "contrasts"))
+        X <- fixed_model_matrix(formula(object, type = "fixed"), frame, attr(object$X, "contrasts"))
         kept <- setdiff(seq_len(n_all), na.action.fixed) %not_in% na.action.all
         unseen_fixed <- Reduce(`|`, lapply(frame[names(attr(X, "contrasts"))], function(x)
           x %not_in% x[kept]), FALSE)

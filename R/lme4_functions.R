@@ -245,7 +245,7 @@ glFormula <- function(formula, data = NULL, subset, weights,
            "); consider using rstanarm package instead")
     bartData <- dbarts::dbartsData(bartform, bartfr, factors = "categorical", keep.data = FALSE)
 
-    X <- model.matrix(fixedform, fixedfr, contrasts)
+    X <- fixed_model_matrix(fixedform, fixedfr, contrasts, announce = TRUE)
     # drop intercept, offset; the contrasts each factor was coded by stay on
     # the design, for a design built later on other rows
     keepcols <- colnames(X) %not_in% c("(Intercept)", "`(offset)`")
@@ -1583,3 +1583,29 @@ make_glmerControl <- function(..., ignore_lhs = FALSE, ignore_x_scale = FALSE) {
                ...)  
 }
 
+
+
+# The fixed-effect design. The BART component carries the overall level, and
+# stan4bart centers every fixed-effect column, so a factor coded with all its
+# levels (no intercept in the formula) would lose one rank to the centering.
+# A formula without an intercept whose coding differs from the one it has with
+# an intercept is built as if the intercept were there; the caller drops the
+# intercept column as it always does. 'announce' sends the one-time message.
+fixed_model_matrix <- function(formula, frame, contrasts = NULL, announce = FALSE)
+{
+  X <- model.matrix(formula, frame, contrasts)
+  if (attr(terms(formula), "intercept") == 1L)
+    return(X)
+  withint <- update(formula, ~ . + 1)
+  X1 <- model.matrix(withint, frame, contrasts)
+  if (identical(colnames(X1)[-1L], colnames(X)))
+    return(X)
+  if (announce && !isTRUE(.message_env$level_in_bart)) {
+    .message_env$level_in_bart <- TRUE
+    message(sprintf(
+      "the BART component carries the overall level, so '%s' is fit as '%s' (once per session)",
+      paste(deparse(formula[[length(formula)]]), collapse = ""),
+      paste(deparse(withint[[length(withint)]]), collapse = "")))
+  }
+  X1
+}

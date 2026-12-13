@@ -19,6 +19,14 @@
   the first sampling draw. The option `stan4bart.level_move = FALSE` turns the
   move off.
 
+* A fixed-effect formula without an intercept that holds a factor, such as
+  `0 + f`, is now fit as `f`, with a message once per session: the BART
+  component carries the overall level, and the centered indicators of all
+  the levels lose one rank, so `QR = TRUE` stopped and `QR = FALSE` left the
+  levels' common level to the prior alone. The fit reports `fb fc`, not
+  `fa fb fc`, under the contrasts set. A formula with no intercept and no
+  factor is unchanged.
+
 * The parametric conditional (fixed effects, lme4-style random effects, and
   the residual sd for continuous responses) is now drawn with a hand-derived
   analytic log-posterior gradient and the WALNUTS sampler (from the Walnutpie library, vendored from
