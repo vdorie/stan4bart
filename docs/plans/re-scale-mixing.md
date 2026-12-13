@@ -349,6 +349,96 @@ That is enough to say the setting is worth a proper look and not enough to move
 a default on. What it changes for the ridge move is the comparison: the move now
 has to beat a cheaper alternative than `skip` alone.
 
+## The shared level move against the mixing bar
+
+The shared level move (once per sampling iteration, on by default; option
+`stan4bart.level_move`) was measured against a bar fixed before any run: the
+intercepts' mean has a rank-normalized split R-hat above 1.01 in at most 5 of
+100 fits per cell, four chains of 1000 warmup and 4000 kept, 500 rows, 20 groups
+of standard deviation 0.7, two fixed-effect covariates and a forest on one smooth
+term, the data fixed and the sampler seed 1 to 100. The decision rule was fixed
+too: the default stands when the three primary cells pass and no scope cell is
+worse with the move on than off (one-sided Fisher, p < 0.05, one test per scope
+cell and barred quantity, uncorrected); a scope cell over the bar but not worse is
+the move's limit; a primary cell over the bar goes to the maintainer. A cell with
+the move on stops as failed at its sixth fit over 1.01. The move off ran 25 fits
+per cell, extended to 100 where the on count exceeded 5 or the off count at 25
+was under 10 (the noise-0.5 primary cell ran 100 off either way). In every cell
+with the move on, the harness first checked that the move ran: the first
+sampling draw differs from the off arm's at the same seed.
+
+**Verdict: the default stands.** All three primary cells passed at 0 of 100 fits
+over 1.01 with the move on, and no scope cell is worse on than off (every
+one-sided Fisher p = 1). One scope cell, varying slopes at noise 0.02, is over
+the bar and not worse: it is the move's limit.
+
+Fits over 1.01, of fits run (the intercepts' mean; the second factor is h):
+
+| cell | on | off | one-sided Fisher p |
+| --- | --- | --- | --- |
+| primary-0.02 | 0/100 | 25/25 | |
+| primary-0.1 | 0/100 | 25/25 | |
+| primary-0.5 | 0/100 | 63/100 | |
+| binary | 0/100 | 3/100 | 1 |
+| slopes-0.02 | 6/15, stopped at its sixth fit over | 100/100 | 1 |
+| slopes-0.1 | 2/100 | 25/25 | 1 |
+| slopes-0.5 | 0/100 | 20/25 | 1 |
+| factors-0.02, g and h | 0/100, 0/100 | 25/25, 25/25 | 1, 1 |
+| factors-0.1, g and h | 0/100, 0/100 | 25/25, 25/25 | 1, 1 |
+| factors-0.5, g and h | 0/100, 0/100 | 69/100, 15/100 | 1, 1 |
+| starts-0.02 | 0/100 | 25/25 | 1 |
+| starts-0.1 | 0/100 | 25/25 | 1 |
+| starts-0.5 | 0/100 | 20/25 | 1 |
+
+The binary off arm was 0 of 25 and the second factor's off arm at noise 0.5 was
+3 of 25 before their extensions to 100. Where the move is on, the worst
+R-hat is 1.016 (slopes-0.1) outside the slopes-0.02 cell; the slopes-0.02 on-arm
+R-hats sat between 1.004 and 1.022, and the off arm there reaches 4.07. The
+move lifts that cell a long way but not under the bar. The plan's first suspect
+is the second flat direction, a leaf whose rows are whole groups; this run does
+not test that cause. The distinct-starts cells ran on a prototype that leaves
+the start uncentered (the centering loop in `ParametricModel::initialPosition`
+removed, no other change).
+
+The move on against off, noise-0.5 primary cell, 100 fits per arm, Welch z of
+the per-fit posterior means (the threshold is 4; max |z| 2.26, pass):
+
+| quantity | on | off | z |
+| --- | --- | --- | --- |
+| level_g (intercepts' mean) | -0.00747 | -0.00706 | -0.59 |
+| log_sd_g | -0.49172 | -0.49241 | 2.23 |
+| fixef_x1 | 0.99551 | 0.99554 | -0.71 |
+| fixef_x2 | -1.05568 | -1.05575 | 1.77 |
+| sigma | 0.50952 | 0.50953 | -0.24 |
+| bart_mean | -0.08720 | -0.08757 | 0.53 |
+| ev_mean | -0.06666 | -0.06662 | -2.26 |
+
+Wall seconds per fit, median, three fits at a time: the on/off ratio is 0.985 to
+1.017 over the 13 cells (largest slowdown factors-0.02, 5.10 against 5.02 s; the
+ratio of the mean wall over all cells 0.986), well under the plan's 5 percent.
+Medians run about 3.9 to 4.1 s for primary and starts, 4.6 to 4.7 for slopes,
+4.95 for binary and 4.9 to 5.1 for factors.
+
+Mutants of the hook's glue, each against the noise-0.5 primary cell with the move
+on and the shared 100-fit off arm:
+
+| mutant | result |
+| --- | --- |
+| A: the move after `run()`, before `setBartOffset` | dies: it stops at the harness's check that the move ran (its move comes after the first draw is written); past that check 0 of 100 over the bar, but the posterior gate fails: sigma z = 277.45, log_sd_g -50.13, fixef_x2 -21.13 |
+| B: `levelShift(-S)` | dies: all fits stop with "parametric_model: non-finite log density or gradient" |
+| C: the factor from `sample_writer.x_curr` | dies, same error. At the hook's top `x_curr` is the row not yet written, so what it holds depends on the allocator: loud on this box, not guaranteed by design |
+| C2: the factor from the last written row, T from the position | equivalent to the real code: per-fit means agree to 1e-15 (the ridge move leaves b unchanged), so not a mutant |
+
+The box: an Intel i3-14100, four cores, R 4.6.1, gcc 13.3, linux x86_64, three
+fits at a time, one core each (`BENCH_LEVEL_FITS=3`; the default is two); the
+run took about an hour and ten minutes. Built from `git archive` of dbarts
+a9aea62f3 (shipped build, avx2) and stan4bart 1ee34ef (the level move, before
+its review's fixes); Rcpp 1.1.2, RcppEigen 0.3.4.0.2, lme4 2.1.0. The harness
+is benchmarks/R/bench-level.R, `run` then `summarize` over the CSVs;
+the per-fit rows are benchmarks/baselines/level-bar-1ee34ef-{on,off,mutA,mutC2}.csv
+(the mutants' rows, summarized with the off file's, carry other columns, which
+`summarize` unions).
+
 ## Harness
 
 benchmarks/R/bench-re-scale.R records the table above over three grouped designs
@@ -373,3 +463,6 @@ design, the skip and the seeds, rather than through its `record` mode:
 with SEEDS_10 as listed there, and `1L` alone for a probe row. Each row is
 deterministic in its seed, so a re-run of any of them on the same build
 reproduces it exactly.
+
+benchmarks/R/bench-level.R is the shared level move's mixing bar: the cells above,
+both arms, `run <cell> <on|off> <seeds>` and `summarize <file.csv> ...`.
