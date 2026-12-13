@@ -1594,10 +1594,11 @@ make_glmerControl <- function(..., ignore_lhs = FALSE, ignore_x_scale = FALSE) {
 fixed_model_matrix <- function(formula, frame, contrasts = NULL, announce = FALSE)
 {
   X <- model.matrix(formula, frame, contrasts)
-  if (attr(terms(formula), "intercept") == 1L)
+  tt <- terms(formula, data = frame)
+  if (attr(tt, "intercept") == 1L)
     return(X)
-  withint <- update(formula, ~ . + 1)
-  X1 <- model.matrix(withint, frame, contrasts)
+  attr(tt, "intercept") <- 1L
+  X1 <- model.matrix(tt, frame, contrasts)
   if (identical(colnames(X1)[-1L], colnames(X)))
     return(X)
   if (announce && !isTRUE(.message_env$level_in_bart)) {
@@ -1605,7 +1606,7 @@ fixed_model_matrix <- function(formula, frame, contrasts = NULL, announce = FALS
     message(sprintf(
       "the BART component carries the overall level, so '%s' is fit as '%s' (once per session)",
       paste(deparse(formula[[length(formula)]]), collapse = ""),
-      paste(deparse(withint[[length(withint)]]), collapse = "")))
+      paste(attr(tt, "term.labels"), collapse = " + ")))
   }
   X1
 }
