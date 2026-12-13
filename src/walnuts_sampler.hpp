@@ -82,6 +82,21 @@ struct WalnutsSampler : public ParametricSampler {
   static LevelMoveCheck checkLevelMove(SEXP dataExpr, const double* position,
                                        unsigned int seed, double shift);
 
+  /// \brief What the ridge move's check reads: the linear predictor X beta + Z b
+  ///        before and after one ridgeMove() from a position, and the
+  ///        positions. The move rescales each block's scale and its
+  ///        standardized effects together, so the two predictors agree to
+  ///        rounding.
+  struct RidgeMoveCheck {
+    std::vector<double> before, after;      ///< the position before and after
+    std::vector<double> etaBefore, etaAfter;
+  };
+
+  /// \brief The test surface of the ridge move (stan4bart_ridge_move_check):
+  ///        one ridgeMove() of a sampler placed at \p position, the generator
+  ///        seeded with \p seed.
+  static RidgeMoveCheck checkRidgeMove(SEXP dataExpr, const double* position, unsigned int seed);
+
  private:
   struct Impl;
   Impl* impl_;

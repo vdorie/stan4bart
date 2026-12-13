@@ -14,6 +14,7 @@
 level_factor <- function(d, par, shift) .Call(stan4bart:::C_stan4bart_level_factor, d, par, shift)
 level_move_check <- function(d, par, seed, shift)
   .Call(stan4bart:::C_stan4bart_level_move_check, d, par, seed, shift)
+ridge_move_check <- function(d, par, seed) .Call(stan4bart:::C_stan4bart_ridge_move_check, d, par, seed)
 log_density <- function(d, par) .Call(stan4bart:::C_stan4bart_logdensity_grad, d, par)$value
 
 set.seed(37)
@@ -217,4 +218,25 @@ local({
   level <- colMeans(fit$stan[grepl("^b\\.", rownames(fit$stan)), , 1L])
   autocorrelation <- acf(level, lag.max = 1L, plot = FALSE)$acf[2L]
   expect_true(autocorrelation < 0.3, info = sprintf("lag-1 autocorrelation %.3f", autocorrelation))
+})
+
+# The ridge move rescales each block's scale and its standardized effects
+# together, so it leaves the linear predictor alone: on the five-block model,
+# at several starts, the predictor after the move is the one before to
+# rounding, and the move did change the position.
+local({
+  for (case in c("continuous", "binary")) {
+    d <- if (case == "continuous") data_continuous else data_binary
+    moved_any <- FALSE
+    for (seed in 1:6) {
+      par <- position(d, seed)
+      check <- ridge_move_check(d, par, seed)
+      expect_identical(check$before, par, info = case)
+      expect_true(max(abs(check$eta_after - check$eta_before)) <=
+                    1e-10 * (1 + max(abs(check$eta_before))),
+                  info = sprintf("%s seed %d: the linear predictor moved", case, seed))
+      moved_any <- moved_any || any(check$after != check$before)
+    }
+    expect_true(moved_any, info = case)
+  }
 })

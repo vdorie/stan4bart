@@ -743,6 +743,35 @@ WalnutsSampler::LevelMoveCheck WalnutsSampler::checkLevelMove(SEXP dataExpr, con
   return result;
 }
 
+WalnutsSampler::RidgeMoveCheck WalnutsSampler::checkRidgeMove(SEXP dataExpr, const double* position,
+                                                              unsigned int seed) {
+  // As in checkLevelMove, the sampler runs under the adapter's initial tuning.
+  WalnutsSampler sampler(dataExpr, seed, 2.0, 1, 0.8, false);
+  Impl& impl = *sampler.impl_;
+  const int dim = impl.model.dim();
+  sampler.sample_writer.resize(static_cast<size_t>(sampler.num_pars), 1);
+  sampler.freeze();
+  impl.position = Eigen::Map<const Eigen::VectorXd>(position, dim);
+  impl.rebuild();
+
+  const auto linearPredictor = [&impl, dim](std::vector<double>& eta) {
+    std::vector<double> constrained(static_cast<size_t>(impl.model.constrainedDim()));
+    double logp = 0.0;
+    Eigen::VectorXd grad(dim);
+    impl.model.eval(impl.position, logp, grad, constrained.data());
+    eta.resize(static_cast<size_t>(impl.model.N));
+    impl.model.parametricMean(constrained.data(), eta.data(), true, true);
+  };
+
+  RidgeMoveCheck result;
+  result.before.assign(impl.position.data(), impl.position.data() + dim);
+  linearPredictor(result.etaBefore);
+  sampler.ridgeMove();
+  result.after.assign(impl.position.data(), impl.position.data() + dim);
+  linearPredictor(result.etaAfter);
+  return result;
+}
+
 void WalnutsSampler::freeze() {
   // Read before the handoff: sampler() drops the adapter's min-micro estimator
   // and WalnutsSampler exposes no getter for the value it was handed.

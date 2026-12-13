@@ -1,7 +1,7 @@
 /// \file logdensity_export.cpp
 /// \brief Internal .Call gate surface for the WALNUTS parametric target.
 ///
-/// Three entries, registered as C_stan4bart_logdensity_grad,
+/// Internal entries, registered as C_stan4bart_logdensity_grad,
 /// C_stan4bart_initial_position and C_stan4bart_unit_metric_step, each taking
 /// the marshaled data list (the same named list the sampler consumes):
 ///   stan4bart_logdensity_grad(data, par) -> list(value, gradient)
@@ -22,6 +22,9 @@
 ///       the sampler's level factor and move from an unconstrained position,
 ///       and one transition after it against a sampler built at the moved
 ///       position (WalnutsSampler::checkLevelMove); test-only.
+///   stan4bart_ridge_move_check(data, par, seed) -> list
+///       the position and the linear predictor X beta + Z b before and after
+///       one ridge move (WalnutsSampler::checkRidgeMove); test-only.
 /// None is exported or carries a man page. The former Stan log_prob
 /// cross-check oracle went with the deleted Stan model.
 
@@ -224,6 +227,34 @@ SEXP stan4bart_level_move_check(SEXP dataExpr, SEXP parExpr, SEXP seedExpr, SEXP
         SET_VECTOR_ELT(out, 6, realVector(check.reference.data(), check.reference.size()));
         SET_VECTOR_ELT(out, 7, Rf_ScalarReal(check.referenceLogDensity));
         setNames(out, names, 8);
+        UNPROTECT(1);
+      } catch (const std::exception& e) {
+        std::snprintf(refusal, sizeof(refusal), "%s", e.what());
+      }
+    }
+  }
+  if (refusal[0] != '\0') Rf_error("%s", refusal);
+  return out;
+}
+
+SEXP stan4bart_ridge_move_check(SEXP dataExpr, SEXP parExpr, SEXP seedExpr) {
+  Refusal refusal = "";
+  SEXP out = R_NilValue;
+  {
+    const stan4bart::ParametricModel pm = stan4bart::buildParametricModel(dataExpr);
+    Eigen::VectorXd par;
+    if (readPosition(parExpr, pm.dim(), par, refusal)) {
+      try {
+        const stan4bart::WalnutsSampler::RidgeMoveCheck check =
+          stan4bart::WalnutsSampler::checkRidgeMove(
+            dataExpr, par.data(), static_cast<unsigned int>(Rf_asInteger(seedExpr)));
+        const char* const names[] = {"before", "after", "eta_before", "eta_after"};
+        out = PROTECT(Rf_allocVector(VECSXP, 4));
+        SET_VECTOR_ELT(out, 0, realVector(check.before.data(), check.before.size()));
+        SET_VECTOR_ELT(out, 1, realVector(check.after.data(), check.after.size()));
+        SET_VECTOR_ELT(out, 2, realVector(check.etaBefore.data(), check.etaBefore.size()));
+        SET_VECTOR_ELT(out, 3, realVector(check.etaAfter.data(), check.etaAfter.size()));
+        setNames(out, names, 4);
         UNPROTECT(1);
       } catch (const std::exception& e) {
         std::snprintf(refusal, sizeof(refusal), "%s", e.what());

@@ -15,6 +15,30 @@ df <- data.frame(g = factor(sample(6L, n, TRUE)),
                  x = rnorm(n), x1 = runif(n), x2 = runif(n))
 df$y <- with(df, sin(3 * x1) + x2 + 0.5 * x + rnorm(6L)[g] + rnorm(n, sd = 0.3))
 
+# A formula with no intercept and no factor gives the draws it gave before:
+# values recorded on the build before this rule, as the first fit of a process
+# (which is why this block comes first), and checked where draws are exactly
+# reproducible (dbarts' reference build, arm64 macOS), as test-reproducibility.R
+# does. Under the test runner the last bit of a draw moves, so the tolerance is
+# 1e-12; any change to the draws is far larger.
+if (at_home() && identical(dbarts:::buildInfo()$mode, "reference") &&
+    identical(Sys.info()[["sysname"]], "Darwin") && identical(R.version$arch, "aarch64")) {
+  pinned <- function(fit) {
+    draws <- c(1L, dim(fit$stan)[2L])
+    rows <- intersect(c("aux.1", "beta.1"), rownames(fit$stan))
+    c(fit$bart_train[c(1L, 25L, 50L, 75L, 100L), draws, ], fit$stan[rows, draws, ])
+  }
+  fit <- stan4bart(y ~ bart(x1 + x2) + (1 | g) + 0 + x, df, verbose = -1L, chains = 1L, cores = 1L,
+                   warmup = 10L, iter = 20L, seed = 3L, bart_args = list(n.trees = 5L))
+  expect_equal(unname(pinned(fit)),
+               c(0.46544878443113991, 0.098709113458500086, 1.0072588654268644,
+                 0.46544878443114024, 0.96273133969077551, 1.3087237745684408,
+                 0.82116900918725966, 1.5353318881321836, 0.83560432025708087,
+                 1.5797696837096251, 0.50041936309953383, 0.57126949237718117,
+                 0.32859359848592717, 0.47965121211064715),
+               tolerance = 1e-12)
+}
+
 fit_with <- function(fixed, keep = FALSE, ...) {
   stan4bart(as.formula(paste("y ~ bart(x1 + x2) + (1 | g) +", fixed)), df, verbose = -1L,
             chains = 1L, cores = 1L, warmup = 20L, iter = 40L, seed = 1L,
@@ -88,9 +112,24 @@ if (at_home()) local({
   fit <- m$value
   expect_equal(fit$X[, "x"], df$x, check.attributes = FALSE)
 
+  # no intercept with a dot: the dot's factor is coded as 'f' is
+  suppressMessages({
+    d2 <- df[c("y", "g", "f", "x", "x1", "x2")]
+    fit_dot <- function(fixed) {
+      stan4bart(as.formula(paste("y ~ bart(x1 + x2) + (1 | g) +", fixed)), d2, verbose = -1L,
+                chains = 1L, cores = 1L, warmup = 20L, iter = 40L, seed = 1L,
+                bart_args = list(n.trees = 5L))
+    }
+    a <- fit_dot("0 + . - x1 - x2 - g"); b <- fit_dot("f + x")
+    expect_identical(names_of(a), c("fb", "fc", "x"))
+    expect_equal(extract(a, "fixef"), extract(b, "fixef"), tolerance = 0)
+    expect_equal(extract(a, "indiv.bart"), extract(b, "indiv.bart"), tolerance = 0)
+  })
+
   # predict with new rows uses the same design
   suppressMessages({
     a <- fit_with("0 + f", keep = TRUE)
     expect_equal(dim(predict(a, df[1:10, ], type = "ev")), c(10L, 20L))
   })
 })
+

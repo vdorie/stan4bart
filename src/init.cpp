@@ -42,6 +42,7 @@ extern "C" SEXP stan4bart_logdensity_grad(SEXP dataExpr, SEXP parExpr);
 extern "C" SEXP stan4bart_initial_position(SEXP dataExpr, SEXP seedExpr, SEXP radiusExpr);
 extern "C" SEXP stan4bart_unit_metric_step(SEXP dataExpr, SEXP parExpr);
 extern "C" SEXP stan4bart_level_factor(SEXP dataExpr, SEXP parExpr, SEXP dExpr);
+extern "C" SEXP stan4bart_ridge_move_check(SEXP dataExpr, SEXP parExpr, SEXP seedExpr);
 extern "C" SEXP stan4bart_level_move_check(SEXP dataExpr, SEXP parExpr, SEXP seedExpr,
                                            SEXP shiftExpr);
 // Test surface (src/callback_test.cpp): the compiled callbacks of
@@ -1730,6 +1731,7 @@ static R_CallMethodDef R_callMethods[] = {
   DEF_FUNC("stan4bart_unit_metric_step", stan4bart_unit_metric_step, 2),
   DEF_FUNC("stan4bart_level_factor", stan4bart_level_factor, 3),
   DEF_FUNC("stan4bart_level_move_check", stan4bart_level_move_check, 4),
+  DEF_FUNC("stan4bart_ridge_move_check", stan4bart_ridge_move_check, 3),
   {NULL, NULL, 0}
 };
 
