@@ -158,6 +158,9 @@ struct ParametricModel {
   // --- free-vector segment offsets (filled by finalize()) ---
   int off_u_beta = 0, off_z_b = 0, off_z_T = 0, off_rho = 0;
   int off_zeta = 0, off_tau = 0, off_aux = 0, dim_ = 0;
+  /// \brief Each block's first standardized effect in z_b, and its first
+  ///        effect in b (t).
+  std::vector<int> b_off;
 
   // Beta-onion prior shapes for each rho entry (len_rho), precomputed.
   Eigen::VectorXd rho_a1, rho_a2;
@@ -190,7 +193,6 @@ struct ParametricModel {
   ///        along z_gj -> z_gj - d_g w for every level j.
   struct LevelBlock {
     int block;           ///< the block's index
-    int b_off;           ///< the block's first standardized effect in z_b
     Eigen::VectorXd w;   ///< T^-1 v, which moves the block's b by -d_g v
     double omega;        ///< K |w|^2 = K v' Sigma^-1 v
     double a;            ///< sum_j w' z_j / omega
@@ -282,6 +284,13 @@ struct ParametricModel {
     off_tau    = off_zeta + len_concentration;
     off_aux    = off_tau + t;
     dim_       = off_aux + (is_binary ? 0 : 1);
+
+    b_off.resize(t);
+    int b_mark = 0;
+    for (int i = 0; i < t; ++i) {
+      b_off[i] = b_mark;
+      b_mark += p[i] * l[i];
+    }
 
     // decov_lp's per-block Beta shapes for rho (continuous.stan:104-118).
     rho_a1 = Eigen::VectorXd::Zero(len_rho);
@@ -454,12 +463,12 @@ struct ParametricModel {
     blocks_.resize(t);
     std::vector<Block>& blocks = blocks_;
 
-    int b_mark = 0, rho_mark = 0, zeta_mark = 0, zT_mark = 0;
+    int rho_mark = 0, zeta_mark = 0, zT_mark = 0;
     for (int i = 0; i < t; ++i) {
       Block& bl = blocks[i];
       bl.nc = p[i];
       bl.level_count = l[i];
-      bl.b_off = b_mark;
+      bl.b_off = b_off[i];
       bl.tau_idx = i;
       bl.rho_off = rho_mark;
       bl.zeta_off = zeta_mark;
@@ -505,7 +514,6 @@ struct ParametricModel {
         }
         rho_mark += nc - 1;
       }
-      b_mark += nc * l[i];
     }
     return result;
   }
@@ -539,7 +547,6 @@ struct ParametricModel {
       if (has_level_direction[i] != 0) {
         LevelBlock& factor = result[g++];
         factor.block = i;
-        factor.b_off = bl.b_off;
         factor.w = bl.T.triangularView<Eigen::Lower>().solve(level_direction.segment(direction_mark, nc));
         factor.omega = static_cast<double>(bl.level_count) * factor.w.squaredNorm();
         double projection = 0.0;
@@ -566,7 +573,7 @@ struct ParametricModel {
       const LevelBlock& factor = factors[g];
       const int nc = p[factor.block];
       for (int lev = 0; lev < l[factor.block]; ++lev) {
-        double* z = z_b_p + factor.b_off + lev * nc;
+        double* z = z_b_p + b_off[factor.block] + lev * nc;
         for (int c = 0; c < nc; ++c) z[c] -= d[g] * factor.w[c];
       }
     }

@@ -588,12 +588,10 @@ void WalnutsSampler::ridgeMove() {
 #endif
 
   bool moved = false;
-  int b_off = 0;
   for (int i = 0; i < model.t; ++i) {
     const int q_i = model.p[i] * model.l[i];
     if (q_i <= 0) continue;
-    double* z = theta.data() + model.off_z_b + b_off;
-    b_off += q_i;
+    double* z = theta.data() + model.off_z_b + model.b_off[i];
 
     double zz = 0.0;
     for (int j = 0; j < q_i; ++j) zz += z[j] * z[j];
