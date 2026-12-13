@@ -53,6 +53,8 @@ RHAT_BAR <- 1.01
 MAX_OVER <- 5L
 Z_BAR <- 4
 J <- 20L
+# fits run at once; the plan's two, or what the machine takes (cores less one)
+FITS_AT_ONCE <- as.integer(Sys.getenv("BENCH_LEVEL_FITS", "2"))
 H <- 10L
 
 split_rhat <- stan4bart:::split_rhat
@@ -171,8 +173,8 @@ run_cell <- function(cell, arm, seeds, outfile, warmup = 1000L, iter = 5000L, st
   check_move_ran(spec, seeds[1L], warmup)
   stop_rule <- stop_rule && arm == "on" && cell != "primary-0.5"
   over <- 0L
-  for (pair in split(seeds, ceiling(seq_along(seeds) / 2L))) {
-    rows <- mclapply(pair, function(s) one_fit(spec, arm, s, warmup, iter), mc.cores = 2L,
+  for (pair in split(seeds, ceiling(seq_along(seeds) / FITS_AT_ONCE))) {
+    rows <- mclapply(pair, function(s) one_fit(spec, arm, s, warmup, iter), mc.cores = FITS_AT_ONCE,
                      mc.preschedule = FALSE)
     failed <- !vapply(rows, is.data.frame, NA)
     if (any(failed)) stop("cell ", cell, " seeds ", paste(pair[failed], collapse = " "), ": ",
@@ -191,9 +193,12 @@ run_cell <- function(cell, arm, seeds, outfile, warmup = 1000L, iter = 5000L, st
 }
 
 summarize_runs <- function(files) {
-  rows <- do.call(rbind, lapply(files, function(f) {
-    x <- utils::read.csv(f, stringsAsFactors = FALSE)
-    x
+  # files may carry different columns (a mutant's beside the off arm's)
+  xs <- lapply(files, utils::read.csv, stringsAsFactors = FALSE)
+  columns <- unique(unlist(lapply(xs, names)))
+  rows <- do.call(rbind, lapply(xs, function(x) {
+    for (column in setdiff(columns, names(x))) x[[column]] <- NA
+    x[columns]
   }))
   levels <- grep("^rhat_level_", names(rows), value = TRUE)
   cat(sprintf("%-14s %-4s %-14s %5s %6s %8s\n", "cell", "arm", "quantity", "fits", "over", "max"))
