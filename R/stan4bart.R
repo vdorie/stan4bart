@@ -107,8 +107,15 @@ stan4bart <-
   # one column, which glFormula has checked
   y <- model.response(glmod$fr)
   if (is.matrix(y)) y <- as.vector(y)
+  # a factor's codes are not a gaussian response, as dbarts refuses them
+  if (is.factor(y) && identical(family_asked$family, "gaussian"))
+    stop("family gaussian cannot fit a factor response; use binomial for a factor of two levels",
+         call. = FALSE)
   # a two-level factor is coded as glm codes it, its first level 0
   if (is.factor(y) && nlevels(y) == 2L) y <- y != levels(y)[1L]
+  # binomial reads numbers, a logical or a factor, as glm does
+  if (identical(family_asked$family, "binomial") && !is.numeric(y) && !is.logical(y))
+    stop(not_binary_response, call. = FALSE)
   y <- as.double(y)
   # The rows the model keeps: the frame's, less those dropped for a missing
   # value in any component. The response, the designs and the forest's data
@@ -118,7 +125,7 @@ stan4bart <-
   if (length(y) == 0L)
     stop("response required to fit bart model")
   if (!is.null(family_asked)) {
-    if (family_asked$family == "binomial" && !all(y == 0 | y == 1))
+    if (family_asked$family == "binomial" && !isTRUE(all(y == 0 | y == 1)))
       stop(not_binary_response, call. = FALSE)
     family <- family_asked
   } else {

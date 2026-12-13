@@ -253,7 +253,8 @@
   that is not 0 and 1 (counts given as `cbind(successes, failures)` included)
   and a gaussian family carrying its own residual prior, whose place is
   `prior_aux`. A two-level factor response is coded as `glm()` codes it, its
-  first level 0; it was refused before. `print()` and `summary()` show the
+  first level 0, under the default and binomial; it was refused before. An
+  explicit gaussian family refuses a factor response. `print()` and `summary()` show the
   family with its link, as `binomial [logit]`. A call that passed `subset` as
   the third argument by position now passes it as `family`, which is refused;
   name it. Gaussian and probit fits draw as before.

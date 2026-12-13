@@ -82,7 +82,7 @@ stan4bart(formula,
   levels, and gaussian otherwise. Under
   binomial the response must be one of those; a factor's first level is 0, as
   in \code{glm}. A gaussian family fits a response of 0 and 1 as a linear
-  probability model. Other families and links, binomial counts given as
+  probability model, and refuses a factor response. Other families and links, binomial counts given as
   \code{cbind(successes, failures)}, and a gaussian family with a residual
   prior of its own, such as \code{gaussian(sigma = fixed(1))}, are refused:
   the residual standard deviation's prior is \code{prior_aux}. A logit fit
