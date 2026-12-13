@@ -8,13 +8,15 @@ agent: one opus implementer for S0 (dbarts) and S1 (stan4bart), effort high; one
 on S0 and S1; a sonnet implementer and reviewer for S2 (gates) and S3 (bartCause).
 rng: NEUTRAL for every fit that exists today: gaussian and probit fits, and every fit that gives no family, keep
 their draws bit for bit (test-reproducibility.R and the posterior baselines unchanged). NEW for the logit fit,
-which has no stream to keep. dbarts S0 is NEUTRAL: no existing path calls the shared level move on a logistic
-sampler.
+which has no stream to keep. dbarts S0 is NEUTRAL in dbarts: no existing dbarts path calls the shared level move
+on a logistic sampler. It moves stan4bart's logit draws, whose move is turned off while dbarts answers
+DBARTS_UNSUPPORTED: test-reproducibility.R's binary_logit pin, which has `(1 | g.1)`, moves from the first
+sampling draw once S0 reaches dbarts' reference build, so S0's landing re-records that pin (Order, below).
 window: after stan4bart's level-rank (with level-move under it) lands on main, and after dbarts'
-level-shift-capi lands on dbarts main; before the joint 1.0-0 release.
-budget: dbarts under 40 lines of engine code (the predicate in `sharedLevelShiftApplies` and its comment) and 60
-of tests; stan4bart about 150 lines of R, 80 of C++, 250 of
-tests and harness; bartCause about 20 lines and its tests.
+level-shift-capi lands on dbarts main (it has); before the joint 1.0-0 release.
+budget: dbarts under 40 lines of engine code (the predicate in `sharedLevelShiftApplies` and its comment), the
+header's two sentences, about 100 lines of tests/cpp and about 250 for the end-to-end gate's logistic arms;
+stan4bart about 150 lines of R, 80 of C++, 250 of tests and harness; bartCause about 20 lines and its tests.
 
 ## Goal
 
@@ -109,7 +111,7 @@ One sampling iteration runs these kernels, in the code's order (the hook, then t
 
 1. K_L, the shared level move (`drawSharedLevel`; needs S0): a full Gibbs step on the orbit (f + c, b - c),
    which leaves every eta_i, hence every likelihood term and omega's conditional, unchanged; it preserves pi
-   (dbarts' level-shift proof, with S0's paragraph for the PG term).
+   (dbarts' level-shift proof, revision 3, its section "A logistic response").
 2. K_R, the ridge move (`ridgeMove`): moves tau and z_b with b fixed; free of the likelihood; preserves pi.
 3. K_W, `skip` WALNUTS transitions on theta: each leaves pi(theta | T, mu, k, y) invariant, so K_W preserves the
    omega-marginal pi(x | y). It reads no omega.
@@ -153,9 +155,13 @@ Published or ours: the construction is published (van Dyk and Park 2008's framew
 Sections 3.1 and 3.3; the identity of Polson, Scott and Windle 2013). The instance, BART's engine with WALNUTS and
 a logit likelihood, is ours, and so is S0's extension of the level move (whose proof is ours and refereed). What
 is ours in the alternation is facts about code (no kernel between K_W and D reads omega), which tests and the SBC
-pin, not new mathematics. S0's paragraph is argued on the omega-marginal: the orbit holds every eta_i, so the
-Bernoulli likelihood is flat along it and the conditional of the shift is the same product of priors as for
-probit, with no PG term. Call C1: no referee round for the alternation; one referee for S0's paragraph.
+pin, not new mathematics. S0's proof is dbarts scratch/level-proof/proof-v3.md (revision 3 of the level-shift
+proof, section "A logistic response", refereed once: the claim holds, its corrections taken). It argues on both
+joints: the orbit holds every eta_i (here the whole log-odds, which the proof writes psi_i), so with omega held
+every augmented term is flat along it and the move leaves pi(x, omega) invariant; and the move reads no omega,
+so it leaves the omega-marginal invariant too, which is what the lemma below uses. The conditional of the shift
+is the same product of priors as for probit. Call C1: no referee round for the alternation; one referee for
+S0's section.
 
 Papers, in dbarts scratch/papers: vandyk_jiao-2015.pdf (JCGS 24, 301-327; arXiv 1309.3217; read Sections 2.3
 to 3.3), polson_scott_windle-2013.pdf (read Theorem 1), vandyk_park-2008.pdf (JASA 103, 790-796, DOI
@@ -392,21 +398,49 @@ tuning change is planned; a failure there reopens tuning for logit alone, with p
 
 Tiers from dbarts docs/plans/README.md, "Process by risk".
 
-- S0, dbarts, engine tier (changes draws for a hook that calls the move on a logistic sampler; none exists).
-  `drawSharedLevelShift` accepts a logistic response (`LogisticResponse`, binary or binomial counts), one mean
-  forest of constant or monotone leaves, as for probit: the predicate in `sharedLevelShiftApplies` and its
-  comment, under 40 lines; the header's support sentence and level-shift-capi's C10 say so. Proof: a paragraph
-  added to the level-shift proof (dbarts scratch/level-proof/proof.md, revision 3), argued on the
-  omega-marginal (section 1); one referee. Gates: tests/cpp: the move on a logistic sampler with weights and a
-  mask, f + offset unchanged on every row, the working response equal to kappa / omega - offset at the held omega
-  after the move, the log-likelihood at f + o unchanged, an empty leaf at 0; the status table's "logistic answers
-  -1" row becomes a move; test-capi.R's compiled consumer adds a logistic sampler; sanitizers on tests/cpp; the
-  full suite; snapshots. Mutants: the move skips the working-response rebuild (stale y_w by S on every row): only
-  the tests/cpp pin catches it, since stan4bart's later `setOffset` and D both rewrite the working response, so
-  no distributional gate can (L4); the move answers unsupported for logistic again (stan4bart's on/off test and
-  the level bar's ran-check catch it); the move rebuilds with probit's transform (tests/cpp). Requires
-  level-shift-capi merged on dbarts main; until then `drawSharedLevelShift` is not on dbarts main at all, and
-  S1's fallback on DBARTS_UNSUPPORTED or an absent member covers it (L7).
+- S0, dbarts, engine tier (changes draws for a hook that calls the move on a logistic sampler; in stan4bart,
+  every logit fit with a random intercept). The move is on dbarts main (`Chain::drawSharedLevelShift`, the
+  view member in dbarts.h's `DBARTS_CHAIN_VIEW_OPS`); S0 widens what it accepts. `sharedLevelShiftApplies`
+  admits a logistic response (`LogisticResponse`), binary or binomial with trials, whole counts and the mask
+  alike (the proof's call 8; stan4bart passes 0/1 weights and no counts, other dbarts hosts may), one mean
+  forest of constant or monotone leaves, as for probit; its comment says why (the augmented terms read the
+  log-odds and the held latents only, and an offset write rebuilds the working response from the held
+  latents) and that a multinomial sampler, whose family is also logistic, is refused by the combiner and
+  forest-count checks. No other engine line changes. dbarts.h changes (the proof's call 11): the scale
+  sentence reads "(the probit latent's, or the log-odds for a logistic response)", and the support list adds
+  a logistic response, binary or binomial; level-shift-capi's C10 is updated to match. Proof: dbarts
+  scratch/level-proof/proof-v3.md, revision 3, section "A logistic response", with its exact test (d);
+  refereed once (scratch/s4bfam-s0-referee/report.md), claim holds. Gates:
+  - tests/cpp, test_level_shift.cpp's orbit case on logistic samplers: binary with whole counts (a leaf whose
+    rows are all of count 0), the mask (a leaf of masked rows only), blocks(), an empty leaf and a stale tree;
+    binomial (trials, a row of zero trials, counts); monotone logistic with no empty leaf. Per call, beside
+    the gaussian case's checks: the latents bitwise unchanged; the working response equal to kappa / omega -
+    offset on every row, formed by the test from y, counts and trials at the offset in force; f + offset and
+    the log-likelihood unchanged to 1e-12 relative; the empty leaf at 0; the orbit's moments at 5 standard
+    errors, N = 4e4. The status table's logistic row becomes a move; refused rows are added for the negative
+    binomial, ordinal and AFT responses, one each, and for a multinomial sampler. test_alloc.cpp's hooked-move
+    case and test-capi.R's compiled consumer add a logistic sampler.
+  - End to end, an exact gate: arms `logistic` and `logistic-latent` of benchmarks/R/level-shift-exact.R in
+    exact-gates.yaml's arms list. Its compiled host runs random intercepts on a logistic sampler with
+    binomial trials, counts, a masked row and an offset, two trees frozen after a prior draw and k fixed; the
+    host steps by a Metropolis step on the exact binomial likelihood (`logistic`, stan4bart's case) or by a
+    Gibbs draw given the latents the draw callback delivers, every sweep recorded (`logistic-latent`). The
+    reference is the omega-marginal posterior of the occupied leaves and intercepts by importance sampling
+    (at most eight coordinates, stop below an effective size of 1e5); means and sds by batch means at 5
+    standard errors; seconds a run in quick mode. Placed there, not in tinytest: the hook is C only and the
+    script already builds the consumer; it is a seeded z-bound gate, the class exact-gates.yaml runs; and
+    its cost does not belong in the CRAN suite.
+  - sanitizers on tests/cpp; the full dbarts suite; snapshots.
+  Mutants: the predicate without logistic (tests/cpp's every-call-draws and status row; the gate's
+  move-ran stop; stan4bart's on/off test and the level bar's ran-check); `LogisticResponse::setOffset`
+  storing the pointer without rebuilding the working response (stale by S on every row): only the tests/cpp
+  pin catches it, since stan4bart's later `setOffset` and D both rewrite the working response, so no
+  distributional gate can (L4); a probit-style rebuild, latent less offset (tests/cpp); a latent redraw after
+  the shift (the bitwise latents pin); the host's factor dropped and the move's offset write skipped (the
+  gate); the latent draw moved after the trees, a sweep-order error the tests/cpp part cannot see: the
+  gate's builder records whether the `logistic` arm fails it; until a run shows it failing, that coverage
+  is stan4bart's SBC with the move on and its on/off comparison (S2). On landing, stan4bart's binary_logit
+  pin is re-recorded (Order, below).
 - S1, stan4bart, engine tier: sections 2 and 3, sites 1 to 11, and the S1 tests. Gates: the full tinytest suite
   (`NOT_CRAN=true`, at_home), test-reproducibility.R on dbarts' reference build with its earlier values unchanged,
   every draw of one probit binary_multilevel fit and one gaussian continuous_nc2 fit `identical()` to the
@@ -434,7 +468,10 @@ Tiers from dbarts docs/plans/README.md, "Process by risk".
   stan4bart main.
 
 Order: S0 and S1 build in parallel (S1's tests take the move off where dbarts answers UNSUPPORTED); S2 after both;
-stan4bart's feature merges once, after S2's records; bartCause after that.
+stan4bart's feature merges once, after S2's records; bartCause after that. When S0 lands on dbarts main, the
+stan4bart branch replays test-reproducibility.R as a whole file on dbarts' reference build at that commit and
+re-records the binary_logit pin (its other pins must not move: they are gaussian and probit), before S2 records
+any logit baseline.
 
 ## Left out
 
@@ -447,9 +484,10 @@ stan4bart's feature merges once, after S2's records; bartCause after that.
 
 ## Cost
 
-Agent hours: S0 3 (build 2, review 1) plus 1 for the referee; S1 8 (build 6, reading the family as written, the
-factor coding and the new refusals included; review 1.5; fix round 0.5); S2 5 (build and runs 4, the C9 report
-included; review 1); S3 1.5; the critique and this revision 1. About 19.5 agent hours; 3 more if C10 triggers.
+Agent hours: S0 4 (build 3, the end-to-end gate's arms included; review 1) plus 1 for the referee; S1 8
+(build 6, reading the family as written, the factor coding and the new refusals included; review 1.5; fix
+round 0.5); S2 5 (build and runs 4, the C9 report
+included; review 1); S3 1.5; the critique and this revision 1. About 20.5 agent hours; 3 more if C10 triggers.
 Core-hours: SBC, two arms of 1000 fits with k sampled and thinning by ESS, about 3.5; its three mutants at the
 logit arm's size, about 3.5; an n 400 arm if a mutant forces it, about 4 more; the rstanarm comparison about
 0.5; the level bar's logit cell (200 fits of 4 chains at about 5 s wall) about 1.1; the C9 report about 0.8; the
@@ -507,6 +545,7 @@ for his ratification.
   additions only; the two `identical()` draw checks TRUE.
 - S2: each script's verdict line and its recorded file, named in Landing with the sha and the library; each SBC
   mutant's failing quantity and p, and the size it failed at.
-- S0: `cd tests/cpp && make && ./test_bartcore` with the new cases; the full dbarts suite; snapshots; sanitizer
-  build of tests/cpp.
+- S0: `cd tests/cpp && make && ./test_bartcore` with the new cases; `Rscript
+  benchmarks/R/level-shift-exact.R quick logistic` and `... quick logistic-latent` passing, with the recorded
+  mutants' failing statistics; the full dbarts suite; snapshots; sanitizer build of tests/cpp.
 - S3: bartCause's touched test files pass against the stan4bart built from S1.
