@@ -2,7 +2,7 @@
 # test callbacks are compiled into stan4bart, so no test compiles code: "copy"
 # writes the values copy_draw computes from an R callback's arguments, and
 # "negative", "positive" and "throw" do the same but fail at chain 2, iteration
-# 10. The "recorded" kinds point to copy as RcppXPtrUtils::cppXPtr() does.
+# 10 as R counts them (1 and 9 in the compiled draw, which counts from 0). The "recorded" kinds point to copy as RcppXPtrUtils::cppXPtr() does.
 
 options(mc.cores = 2L)
 
@@ -57,6 +57,10 @@ for (cores in 1:2) {
         compiled$callback[context_value, , ] <- 42
         if (!is.null(compiled$warmup$callback)) compiled$warmup$callback[context_value, , ] <- 42
       }
+      # the compiled draw counts chain and iteration from 0, the R draw from 1
+      compiled$callback[1:2, , ] <- compiled$callback[1:2, , ] + 1
+      if (!is.null(compiled$warmup$callback))
+        compiled$warmup$callback[1:2, , ] <- compiled$warmup$callback[1:2, , ] + 1
       expect_identical(compiled$callback[seq_len(num_results), , , drop = FALSE], in_r$callback)
       expect_true(all(is.na(compiled$callback[num_results + 1:2, , ])))
       if (!is.null(in_r$warmup$callback))
@@ -83,7 +87,7 @@ expect_false(anyNA(whole$callback))
 short <- fit_continuous(cores = 2L, callback = test_callback("copy"), n.callback.values = 3L)
 expect_identical(dimnames(short$callback), list(callback = NULL, iterations = NULL,
                                                 chain = c("chain:1", "chain:2")))
-expect_identical(c(short$callback[, , 2L]), as.double(rbind(2, 6:10, 0)))
+expect_identical(c(short$callback[, , 2L]), as.double(rbind(1, 5:9, 0)))
 
 # A callback that returns nonzero, a negative failure or a positive value the
 # header reserves, or throws stops the fit with one error naming the chain and
@@ -147,6 +151,11 @@ for (kind in names(recorded))
   refused(test_callback(kind), n.callback.values = 1L,
           message = paste0("'callback' was compiled as '", recorded[[kind]],
                            "', and stan4bart calls '", expected_signature, "'"))
+contexts <- c(numeric = "a numeric vector", list = "a list", `function` = "a function")
+for (kind in names(contexts))
+  refused(test_callback(paste0("context-", kind)), n.callback.values = 1L,
+          message = paste0("the context of 'callback' must be an external pointer or NULL; it is ",
+                           contexts[[kind]]))
 cannot_call <- paste("'callback' is an external pointer that stan4bart cannot call; build one",
                      "with RcppXPtrUtils::cppXPtr() or with stan4bart_makeCallbackPointer()",
                      "from stan4bart/callback.h")

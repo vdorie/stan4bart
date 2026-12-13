@@ -68,11 +68,12 @@ extern "C" {
 /// draw's offset, so the BART part of the expected value, on the linear
 /// predictor's scale; the row of parametric values, diagnostics first, which
 /// stan4bart stores as fit$stan; and the chain and iteration, both counted
-/// from 1, the iteration over the fit with the warmup draws first.
+/// from 0 as C and C++ count, the iteration over the fit with the warmup draws
+/// first. An R callback is passed the same two values counted from 1.
 typedef struct stan4bart_draw_t {
   size_t structSize;       ///< stan4bart sets it to sizeof(stan4bart_draw)
-  size_t chain;            ///< the draw's chain, from 1
-  size_t iteration;        ///< from 1 at the first warmup draw to iter
+  size_t chain;            ///< the draw's chain, from 0
+  size_t iteration;        ///< from 0 at the first warmup draw
   int isWarmup;            ///< nonzero for a warmup draw
   size_t numObservations;  ///< the training rows
   size_t numTestObservations; ///< the test rows, 0 without them
@@ -136,7 +137,7 @@ typedef int (*stan4bart_callback)(const stan4bart_draw& draw, stan4bart_draw_res
 /// cppXPtr does not build: \p callback, tagged with this header's major.
 /// \p context is an external pointer, which the result keeps alive and whose
 /// held address the callback receives as result.context, or R_NilValue for a
-/// NULL context. As a pointer from cppXPtr, it points at a copy of the
+/// NULL context; stan4bart() refuses any other context. As a pointer from cppXPtr, it points at a copy of the
 /// function's address, here held in R's memory beside the context, so no
 /// finalizer runs in the library that defines the callback. Include R's
 /// headers (Rcpp.h, say) before this one to have it.

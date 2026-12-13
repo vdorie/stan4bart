@@ -686,7 +686,9 @@ stan4bart(formula,
     test fits, \code{yhatTest} \code{NULL} without test rows;
     \code{parameters}, the parametric values, with their names in
     \code{parameterNames}; \code{chain} and \code{iteration}, both counted
-    from 1, the iteration from the first warmup draw; \code{isWarmup}, nonzero
+    from 0, as C++ counts, the iteration from the first warmup draw (an R
+    callback is passed the same two counted from 1, and the error naming a
+    failed draw counts from 1 as well); \code{isWarmup}, nonzero
     for a warmup draw; and the lengths \code{numObservations},
     \code{numTestObservations} and \code{numParameters}, which an R vector
     carries itself. The callback writes

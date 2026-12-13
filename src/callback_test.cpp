@@ -17,9 +17,10 @@ namespace {
   /// What the copy callback's context points to.
   const double contextValue = 42.0;
 
-  /// The chain and fit iteration at which the failing callbacks fail.
-  const std::size_t failureChain = 2;
-  const std::size_t failureIteration = 10;
+  /// The chain and fit iteration, both from 0 in the draw, at which the
+  /// failing callbacks fail: chain 2, iteration 10 as R's messages count.
+  const std::size_t failureChain = 1;
+  const std::size_t failureIteration = 9;
 
   /// Writes, while the result has room: the chain, the iteration, the warmup
   /// flag, the three lengths, the first and last training fits, the first
@@ -126,7 +127,9 @@ namespace {
 /// and "recorded-unnamed", copy shaped as cppXPtr's pointer, its arguments
 /// recorded as cppXPtr records them, the second with "T const&" and the third
 /// with no parameter names and a leading "::"; "negative", "positive" and
-/// "throw", which fail. And pointers stan4bart refuses: "text", recording the
+/// "throw", which fail. And pointers stan4bart refuses: "context-numeric",
+/// "context-list" and "context-function", copy with a context that is no
+/// external pointer; "text", recording the
 /// arguments of a C callback taking pointers; "recorded-double", recording
 /// the return type double; "recorded-three", recording a third argument
 /// after the two expected; "major", copy tagged with a
@@ -141,6 +144,19 @@ extern "C" SEXP stan4bart_testCallback(SEXP kindExpr)
   if (std::strcmp(kind, "copy") == 0) {
     SEXP context = PROTECT(R_MakeExternalPtr(const_cast<double*>(&contextValue), R_NilValue,
                                              R_NilValue));
+    SEXP result = stan4bart_makeCallbackPointer(copyDraw, context);
+    UNPROTECT(1);
+    return result;
+  }
+  if (std::strncmp(kind, "context-", 8) == 0) {
+    const char* what = kind + 8;
+    SEXP context = R_NilValue;
+    if (std::strcmp(what, "numeric") == 0) context = Rf_allocVector(REALSXP, 3);
+    else if (std::strcmp(what, "list") == 0) context = Rf_allocVector(VECSXP, 1);
+    else if (std::strcmp(what, "function") == 0)
+      context = Rf_findFun(Rf_install("mean"), R_BaseEnv);
+    else Rf_error("internal error: no test callback '%s'", kind);
+    PROTECT(context);
     SEXP result = stan4bart_makeCallbackPointer(copyDraw, context);
     UNPROTECT(1);
     return result;
