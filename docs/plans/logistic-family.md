@@ -422,12 +422,13 @@ Tiers from dbarts docs/plans/README.md, "Process by risk".
     case and test-capi.R's compiled consumer add a logistic sampler.
   - End to end, an exact gate: arms `logistic` and `logistic-latent` of benchmarks/R/level-shift-exact.R in
     exact-gates.yaml's arms list. Its compiled host runs random intercepts on a logistic sampler with
-    binomial trials, counts, a masked row and an offset, two trees frozen after a prior draw and k fixed; the
-    host steps by a Metropolis step on the exact binomial likelihood (`logistic`, stan4bart's case) or by a
-    Gibbs draw given the latents the draw callback delivers, every sweep recorded (`logistic-latent`). The
-    reference is the omega-marginal posterior of the occupied leaves and intercepts by importance sampling
-    (at most eight coordinates, stop below an effective size of 1e5); means and sds by batch means at 5
-    standard errors; seconds a run in quick mode. Placed there, not in tinytest: the hook is C only and the
+    binomial trials, counts, a masked row and an offset centered at 3, where the latents' mean moves with
+    the log-odds, two trees frozen after a prior draw and k fixed; the host steps by a Metropolis step on
+    the exact binomial likelihood (`logistic`, stan4bart's case) or by a Gibbs draw given the latents the
+    draw callback delivers, every sweep recorded (`logistic-latent`). The reference is the omega-marginal
+    posterior of the occupied leaves and intercepts by importance sampling (at most eight coordinates, stop
+    below an effective size of 1e5); means and sds by batch means at 5 standard errors; batches of 25,000 in
+    quick mode too, about 11 seconds an arm. Placed there, not in tinytest: the hook is C only and the
     script already builds the consumer; it is a seeded z-bound gate, the class exact-gates.yaml runs; and
     its cost does not belong in the CRAN suite.
   - sanitizers on tests/cpp; the full dbarts suite; snapshots.
@@ -438,9 +439,10 @@ Tiers from dbarts docs/plans/README.md, "Process by risk".
   distributional gate can (L4); a probit-style rebuild, latent less offset (tests/cpp); a latent redraw after
   the shift (the bitwise latents pin); the host's factor dropped and the move's offset write skipped (the
   gate); the latent draw moved after the trees, a sweep-order error the tests/cpp part cannot see: the
-  gate's builder records whether the `logistic` arm fails it; until a run shows it failing, that coverage
-  is stan4bart's SBC with the move on and its on/off comparison (S2). On landing, stan4bart's binary_logit
-  pin is re-recorded (Order, below).
+  gate's `logistic` arm fails it (13 to 18 standard errors out over six seeds at the offset's center of 3, in
+  quick mode too, its batches full-size); in `logistic-latent` that order is valid and the arm passes it.
+  stan4bart's SBC with the move on and its on/off comparison (S2) add to that coverage. On landing,
+  stan4bart's binary_logit pin is re-recorded (Order, below).
 - S1, stan4bart, engine tier: sections 2 and 3, sites 1 to 11, and the S1 tests. Gates: the full tinytest suite
   (`NOT_CRAN=true`, at_home), test-reproducibility.R on dbarts' reference build with its earlier values unchanged,
   every draw of one probit binary_multilevel fit and one gaussian continuous_nc2 fit `identical()` to the
