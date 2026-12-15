@@ -255,7 +255,7 @@ glFormula <- function(formula, data = NULL, subset, weights,
     X <- structure(X[,keepcols,drop=FALSE], contrasts = attr(X, "contrasts"))
     if (is.null(rankX.chk <- control[["check.rankX"]])) 
       rankX.chk <- eval(formals(lmerControl)[["check.rankX"]])[[1]]
-    X <- chkRank.drop.cols(X, kind = rankX.chk, tol = 1e-07)
+    X <- drop_level_dependent_cols(X, kind = rankX.chk, tol = 1e-07)
     if (is.null(scaleX.chk <- control[["check.scaleX"]])) 
       scaleX.chk <- eval(formals(lmerControl)[["check.scaleX"]])[[1]]
     X <- checkScaleX(X, kind = scaleX.chk)
@@ -1031,6 +1031,24 @@ chkRank.drop.cols <- function(X, kind, tol = 1e-7, method = "qr")
                                        dropped.names)
   }
   X
+}
+# lme4's rank check on a fixed-effect design that holds no intercept column.
+# The BART component carries the overall level and every fixed-effect column
+# is centered, so a column the level makes redundant (one cell of 'f:h', a
+# constant) is dropped as from a design with an intercept: the check runs with
+# an intercept column in front, which the pivoted QR keeps, and that column is
+# removed after, so the dropped indices count the columns of X.
+drop_level_dependent_cols <- function(X, kind, tol = 1e-7)
+{
+  X1 <- chkRank.drop.cols(
+    structure(cbind("(Intercept)" = 1, X), contrasts = attr(X, "contrasts")),
+    kind = kind, tol = tol)
+  result <- structure(X1[, -1L, drop = FALSE], contrasts = attr(X1, "contrasts"))
+  if (!is.null(dropped <- attr(X1, "col.dropped"))) {
+    attr(result, "msgRankdrop") <- attr(X1, "msgRankdrop")
+    attr(result, "col.dropped") <- dropped - 1L
+  }
+  result
 }
 checkScaleX <- function(X,  kind="warning", tol=1e3) {
   kinds <- eval(formals(lmerControl)[["check.scaleX"]])

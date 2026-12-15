@@ -25,8 +25,16 @@
   all the levels lose one rank, so `QR = TRUE` stopped and `QR = FALSE` left the
   levels' common level to the prior alone. The fit reports `fb fc`, not
   `fa fb fc`, under the contrasts set. A formula with no intercept and no
-  factor is unchanged, and so is a factor that enters only in an interaction
-  (`0 + f:h`).
+  factor is unchanged.
+
+* For the same reason, a fixed-effect column that the overall level makes
+  redundant is now dropped with lme4's message "fixed-effect model matrix is
+  rank deficient so dropping 1 column / coefficient", as `lmer` drops it from a
+  design with an intercept: the last cell of `f:h` for two factors, or a
+  constant column. Such a formula stopped under `QR = TRUE` with "singular
+  matrix 'a' in solve", and under `QR = FALSE` left one direction to the prior
+  alone. `0 + f:h` is fit as `f:h`. Seeded draws of these fits change; other
+  fits draw as before.
 
 * The parametric conditional (fixed effects, lme4-style random effects, and
   the residual sd for continuous responses) is now drawn with a hand-derived

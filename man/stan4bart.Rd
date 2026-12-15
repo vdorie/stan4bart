@@ -65,7 +65,10 @@ stan4bart(formula,
   other terms will be added as fixed effects. A fixed-effect formula without an
   intercept that holds a factor as a main effect, as in \code{0 + f}, is fit as
   if it had one, with the intercept column dropped: the BART component carries
-  the overall level, so \code{0 + f} and \code{f} give the same fit. A formula whose
+  the overall level, so \code{0 + f} and \code{f} give the same fit. For the same
+  reason, a fixed-effect column the overall level makes redundant, such as the last
+  cell of \code{f:h}, is dropped with a message, as \code{\link[lme4]{lmer}} drops it
+  from a design with an intercept. A formula whose
   \code{bart()} columns each hold one value on the rows kept has no non-parametric
   component and is refused, naming the columns: no tree can split on them.}
   \item{data}{an optional data frame containing the variables in the formula.
