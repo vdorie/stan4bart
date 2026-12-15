@@ -3,7 +3,9 @@
 # (benchmarks/R/bitwise-draws.R). reproducibilityValues() returns, per fit, each
 # chain's BART fit at five rows, its residual standard deviation where it has
 # one and its first coefficient, at the first and last sampling draws.
-reproducibilityValues <- function() {
+# reproducibilitySetup() returns the fit() and pinned() they are made with, for
+# a fit recorded beside them.
+reproducibilitySetup <- function() {
   source(system.file("common", "friedmanData.R", package = "stan4bart"), local = TRUE)
   set.seed(99)
   testData <- generateFriedmanData(100, TRUE, TRUE, FALSE)
@@ -18,6 +20,13 @@ reproducibilityValues <- function() {
     rows <- intersect(c("aux.1", "beta.1"), rownames(fit$stan))
     c(fit$bart_train[c(1L, 25L, 50L, 75L, 100L), draws, ], fit$stan[rows, draws, ])
   }
+  list(fit = fit, pinned = pinned)
+}
+
+reproducibilityValues <- function() {
+  setup <- reproducibilitySetup()
+  fit <- setup$fit
+  pinned <- setup$pinned
   list(
     continuous = pinned(fit(y ~ bart(. - g.1 - g.2 - X4 - z - yb) + X4 + z + (1 + X4 | g.1) + (1 | g.2), 1L)),
     binary_thinned = pinned(fit(yb ~ bart(. - g.1 - g.2 - X4 - z - y) + X4 + z + (1 | g.1), 1L,
