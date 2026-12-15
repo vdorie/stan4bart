@@ -94,10 +94,14 @@ jobs:
 
       - name: Run the fits against each
         run: |
+          fail() {
+            echo "::error::the $1 install could not run the fits. A pull request that means to change stan4bart's arguments or draws takes the label draws-move."
+            exit 1
+          }
           R_LIBS=$PWD/lib-base Rscript head/benchmarks/R/bitwise-draws.R \
-            head/inst/common/reproducibilityFits.R draws-base.txt
+            head/inst/common/reproducibilityFits.R draws-base.txt || fail base
           R_LIBS=$PWD/lib-head Rscript head/benchmarks/R/bitwise-draws.R \
-            head/inst/common/reproducibilityFits.R draws-head.txt
+            head/inst/common/reproducibilityFits.R draws-head.txt || fail head
 
       - name: Draws are bitwise equal
         run: |
