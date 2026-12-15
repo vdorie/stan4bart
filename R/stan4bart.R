@@ -125,7 +125,7 @@ stan4bart <-
   if (length(y) == 0L)
     stop("response required to fit bart model")
   if (!is.null(family_asked)) {
-    if (family_asked$family == "binomial" && !isTRUE(all(y == 0 | y == 1)))
+    if (family_asked$family == "binomial" && !all(y == 0 | y == 1))
       stop(not_binary_response, call. = FALSE)
     family <- family_asked
   } else {
