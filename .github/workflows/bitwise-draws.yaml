@@ -1,0 +1,109 @@
+# A pull request that is not meant to move draws leaves them bitwise as they
+# were. On one runner this installs stan4bart at the pull request's base and at
+# its head against the same dbarts reference build, runs the seeded-drift fits
+# on both, and fails when any draw differs in any bit. The snapshot in
+# inst/tinytest/test-reproducibility.R pins the draws to 1e-12 on one platform;
+# this job holds them exact on the runner, wherever the pull request lands.
+#
+# A pull request that means to move draws carries the label "draws-move": the
+# job is skipped, and the snapshot's values are regenerated in the same pull
+# request. Adding or removing the label runs the workflow again.
+name: bitwise-draws
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths-ignore:
+      - 'docs/**'
+      - 'TODO'
+      - '**.md'
+      - 'benchmarks/**'
+
+# A newer push or label change supersedes the older run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: read-all
+
+jobs:
+  bitwise:
+    if: ${{ !contains(github.event.pull_request.labels.*.name, 'draws-move') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    name: base against head, draws bitwise
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      REFERENCE_BUILD: --enable-reference-build
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: head
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+
+      # TEMPORARY until dbarts 1.0-0 is on CRAN; see check-standard.yaml. The
+      # reference build is the fixed-order draw path the snapshot is pinned to.
+      - name: Install dbarts from its main branch
+        shell: Rscript {0}
+        run: |
+          install.packages("remotes", repos = "https://cloud.r-project.org")
+          remotes::install_github("vdorie/dbarts@main", upgrade = "never",
+                                  configure.args = Sys.getenv("REFERENCE_BUILD"))
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: head
+          needs: check
+          # TEMPORARY, same cause as in gates.yaml; DELETE with the dbarts step
+          install-pandoc: false
+
+      # TEMPORARY, same cause as in check-standard.yaml: the dependency cache
+      # may have put another dbarts build over the reference one. Put the
+      # reference build of the branch tip back unless it is already there.
+      - name: Reinstall dbarts if the dependency cache replaced it
+        shell: Rscript {0}
+        run: |
+          tips <- suppressWarnings(
+            system2("git", c("ls-remote", "https://github.com/vdorie/dbarts.git",
+                             "refs/heads/main"), stdout = TRUE))
+          tip <- if (length(tips) > 0L) sub("\\s.*$", "", tips[1L]) else ""
+          installed <- utils::packageDescription("dbarts")$RemoteSha
+          if (!identical(dbarts:::buildInfo()$mode, "reference") ||
+              (nzchar(tip) && !identical(installed, tip))) {
+            cat("dbarts is not the reference build of the branch tip - reinstalling\n")
+            remotes::install_github("vdorie/dbarts@main", upgrade = "never", force = TRUE,
+                                    configure.args = Sys.getenv("REFERENCE_BUILD"))
+          }
+          cat("dbarts mode", dbarts:::buildInfo()$mode, "\n")
+
+      - name: Install stan4bart at the base and at the head
+        run: |
+          mkdir lib-base lib-head
+          R CMD INSTALL --preclean --library=lib-base base
+          R CMD INSTALL --preclean --library=lib-head head
+
+      - name: Run the fits against each
+        run: |
+          R_LIBS=$PWD/lib-base Rscript head/benchmarks/R/bitwise-draws.R \
+            head/inst/common/reproducibilityFits.R draws-base.txt
+          R_LIBS=$PWD/lib-head Rscript head/benchmarks/R/bitwise-draws.R \
+            head/inst/common/reproducibilityFits.R draws-head.txt
+
+      - name: Draws are bitwise equal
+        run: |
+          if ! cmp draws-base.txt draws-head.txt; then
+            diff draws-base.txt draws-head.txt | head -20 || true
+            echo "::error::this pull request moves draws. If it means to, add the label draws-move and regenerate the snapshot in inst/tinytest/test-reproducibility.R."
+            exit 1
+          fi
+          echo "all $(wc -l < draws-head.txt) draws are bitwise equal"

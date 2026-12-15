@@ -9,17 +9,20 @@ on:
     branches: [main, master]
     # documentation- and benchmark-only pushes cannot change what R CMD check
     # builds and tests (benchmarks/ and docs/ are .Rbuildignore'd)
-    paths-ignore:
+    paths-ignore: &ignored
       - 'docs/**'
       - 'TODO'
       - '**.md'
       - 'benchmarks/**'
   pull_request:
     branches: [main, master]
+    paths-ignore: *ignored
   workflow_dispatch:
 
+# On main each commit is its own group, so a push never cancels the
+# previous commit's run; elsewhere a newer push supersedes an older one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 name: R-CMD-check

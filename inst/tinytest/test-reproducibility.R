@@ -15,29 +15,8 @@ if (!identical(dbarts:::buildInfo()$mode, "reference") ||
   exit_file("seeded-drift snapshots are pinned to dbarts' reference build on arm64 macOS")
 }
 
-source(system.file("common", "friedmanData.R", package = "stan4bart"), local = TRUE)
-set.seed(99)
-testData <- generateFriedmanData(100, TRUE, TRUE, FALSE)
-rm(generateFriedmanData)
-df <- with(testData, data.frame(x, g.1, g.2, y, z))
-df$yb <- as.integer(testData$y > median(testData$y))
-rm(testData)
-
-fit <- function(formula, chains, ...)
-  stan4bart(formula, df, verbose = -1L, chains = chains, cores = 1L, warmup = 10L, iter = 20L,
-            seed = 3L, bart_args = list(n.trees = 15L), ...)
-# each chain's BART fit at five rows, its residual standard deviation where it
-# has one and its first coefficient, at the first and last sampling draws
-pinned <- function(fit) {
-  draws <- c(1L, dim(fit$stan)[2L])
-  rows <- intersect(c("aux.1", "beta.1"), rownames(fit$stan))
-  c(fit$bart_train[c(1L, 25L, 50L, 75L, 100L), draws, ], fit$stan[rows, draws, ])
-}
-values <- list(
-  continuous = pinned(fit(y ~ bart(. - g.1 - g.2 - X4 - z - yb) + X4 + z + (1 + X4 | g.1) + (1 | g.2), 1L)),
-  binary_thinned = pinned(fit(yb ~ bart(. - g.1 - g.2 - X4 - z - y) + X4 + z + (1 | g.1), 1L,
-                              skip = c(bart = 2L, stan = 1L))),
-  binary_chains = pinned(fit(yb ~ bart(. - g.1 - g.2 - X4 - z - y) + X4 + z + (1 | g.1), 2L)))
+source(system.file("common", "reproducibilityFits.R", package = "stan4bart"), local = TRUE)
+values <- reproducibilityValues()
 
 reference <- list(
   continuous = c(
