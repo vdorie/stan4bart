@@ -21,7 +21,9 @@ df$y <- with(df, sin(3 * x1) + x2 + 0.5 * x + rnorm(6L)[g] + rnorm(n, sd = 0.3))
 # reproducible (dbarts' reference build, arm64 macOS), as test-reproducibility.R
 # does. The draws are compared as their 17-digit text: R's parser does not read
 # some 17-digit literals back to the double that printed them, so a numeric
-# literal would differ by one bit.
+# literal would differ by one bit. CI's reference-build step
+# (check-standard.yaml) runs this file and expects its 42 results, so a check
+# added or removed here changes that count.
 if (at_home() && identical(dbarts:::buildInfo()$mode, "reference") &&
     identical(Sys.info()[["sysname"]], "Darwin") && identical(R.version$arch, "aarch64")) {
   pinned <- function(fit) {

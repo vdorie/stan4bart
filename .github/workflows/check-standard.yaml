@@ -113,11 +113,12 @@ jobs:
           build_args: 'c("--no-manual","--no-build-vignettes")'
           args: 'c("--no-manual","--ignore-vignettes")'
 
-      # The seeded-drift snapshot runs only on dbarts' reference build on arm64
-      # macOS, so this row reinstalls dbarts that way after the check and runs
-      # it; the step fails unless every one of the file's 3 results ran and
-      # passed, so an exit_file() cannot pass it silently. It installs dbarts
-      # main, as the steps above do.
+      # The seeded-drift snapshot and the draw pins of test-38 and test-40 run
+      # only on dbarts' reference build on arm64 macOS, so this row reinstalls
+      # dbarts that way after the check and runs those files; the step fails
+      # unless every file's results all ran and passed (4, 42 and 50), so an
+      # exit_file() or a skipped pin block cannot pass it silently. It installs
+      # dbarts main, as the steps above do.
       - name: Seeded-drift snapshot on dbarts' reference build
         if: matrix.config.os == 'macos-latest'
         run: |
@@ -127,8 +128,15 @@ jobs:
             library(stan4bart)
             if (!identical(dbarts:::buildInfo()$mode, "reference"))
               stop("dbarts reports mode ", dbarts:::buildInfo()$mode, ", not reference")
-            results <- tinytest::run_test_file("inst/tinytest/test-reproducibility.R")
-            print(results)
-            if (length(results) != 4L || !all(as.data.frame(results)$result))
-              stop(length(results), " snapshot results ran, ", sum(!as.data.frame(results)$result),
-                   " failed; expected 4 to run and pass")'
+            expected <- c("test-reproducibility.R" = 4L, "test-38-level-rank.R" = 42L,
+                          "test-40-level-rank-drop.R" = 50L)
+            failed <- character()
+            for (file in names(expected)) {
+              results <- tinytest::run_test_file(file.path("inst/tinytest", file), at_home = TRUE)
+              print(results)
+              passed <- as.data.frame(results)$result
+              if (length(results) != expected[[file]] || !all(passed))
+                failed <- c(failed, sprintf("%s: %d results ran, %d failed; expected %d to run and pass",
+                                            file, length(results), sum(!passed), expected[[file]]))
+            }
+            if (length(failed) > 0L) stop(paste(failed, collapse = "\n"))'

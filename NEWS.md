@@ -33,8 +33,10 @@
   design with an intercept: the last cell of `f:h` for two factors, or a
   constant column. Such a formula stopped under `QR = TRUE` with "singular
   matrix 'a' in solve", and under `QR = FALSE` left one direction to the prior
-  alone. `0 + f:h` is fit as `f:h`. Seeded draws of these fits change; other
-  fits draw as before.
+  alone. `0 + f:h` is fit as `f:h`. A column that is nearly constant, varying
+  by less than about one part in ten million of its size, is dropped as well,
+  as `lm` and `lmer` drop it. Seeded draws of fits that drop a column change;
+  other fits draw as before.
 
 * The parametric conditional (fixed effects, lme4-style random effects, and
   the residual sd for continuous responses) is now drawn with a hand-derived
