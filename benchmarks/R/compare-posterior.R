@@ -30,7 +30,8 @@
 #   Rscript benchmarks/R/compare-posterior.R compare <tier> [baseline.rds [seed ...]]
 #   Rscript benchmarks/R/compare-posterior.R compare-all [baseline.rds]
 # tiers: continuous_nc1 continuous_nc2 continuous_nc3 weighted_continuous
-#        binary_multilevel
+#        binary_multilevel, and binary_multilevel_logit in a baseline that
+#        holds it (compare-all gates the tiers GATED_TIERS names)
 # The baseline defaults to the MANIFEST's current row and the seeds to the
 # tier's test seeds. Set STAN4BART_BENCH_CORES to fit on fewer cores than the
 # stored control's (the draws do not depend on it).
@@ -52,7 +53,7 @@ SD_HI  <- 1.25
 # Refit one tier's stored data on the build under test and summarize, reusing
 # the baseline's control so the comparison is like-for-like.
 run_fit_summary <- function(base_tier, mcmc_seed = base_tier$mcmc_seed) {
-  is_binary <- identical(base_tier$shape, "binary")
+  is_binary <- base_tier$shape %in% c("binary", "binary_logit")
   tier_data <- list(df = base_tier$data, shape = base_tier$shape,
                     weights_col = base_tier$weights_col, is_binary = is_binary)
   fit <- fit_tier(tier_data, base_tier$control, mcmc_seed)

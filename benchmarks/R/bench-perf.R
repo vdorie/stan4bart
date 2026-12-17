@@ -22,6 +22,9 @@
 #
 # Usage:
 #   Rscript benchmarks/R/bench-perf.R record <outfile.csv> [pkg_path]
+#   Rscript benchmarks/R/bench-perf.R links <outfile.csv> [rounds]
+# "links" times the binary_multilevel fit by logit against probit (see
+# record_links) and installs nothing.
 #
 # Compare the AFTER numbers (C4, WALNUTS-only build) against this recording
 # the same way dbarts/benchmarks/R/bench-sampler.R compares record vs
@@ -134,6 +137,10 @@ fit_at <- function(iter) {
    stan4bart::stan4bart(y ~ bart(X1+X2+X3+X4+X5) + Xfix + (1 + Xr1 + Xr2 | g), data,
                         weights = weights_vec, cores = 1L, verbose = -1L, chains = 1L,
                         warmup = %d, iter = iter, seed = 1L, bart_args = list(n.trees = n.trees))
+  } else if (shape == "binary_logit") {
+   stan4bart::stan4bart(y ~ bart(X1+X2+X3+X4+X5) + Xfix + (1 + Xr1 | g) + (1 | g2), data,
+                        family = binomial, cores = 1L, verbose = -1L, chains = 1L,
+                        warmup = %d, iter = iter, seed = 1L, bart_args = list(n.trees = n.trees))
   } else {
    stan4bart::stan4bart(y ~ bart(X1+X2+X3+X4+X5) + Xfix + (1 + Xr1 | g) + (1 | g2), data,
                         cores = 1L, verbose = -1L, chains = 1L,
@@ -146,7 +153,7 @@ for (r in seq_len(%dL))
   cat(sprintf("ELAPSED %%.6f %%.6f\\n", fit_at(%dL), fit_at(%dL)))
 ',
          file.path(SELF_DIR, "record-posterior-baselines.R"), tier_name,
-         warmup, warmup, warmup, warmup,
+         warmup, warmup, warmup, warmup, warmup,
          iter_short, reps, iter_short, iter_long)
 }
 
@@ -231,10 +238,50 @@ record_perf <- function(outfile, pkg_path = PKG_ROOT) {
   invisible(result)
 }
 
+# ---- links mode: the logit fit against the probit one -----------------------
+
+## The binary_multilevel fit by logit (binary_multilevel_logit: the same
+## design and groups, y drawn under that link) against the probit tier, same
+## machine, the arms alternating within each round and their order flipped
+## each round; each arm's figure is its minimum over rounds of the warm median
+## slope (one-sided scatter: a stray steal only adds time). The load average
+## is stamped before every arm. Per docs/plans/logistic-family.md, Time: a
+## per-iteration ratio over 2 goes to the maintainer with a profile.
+record_links <- function(outfile, rounds = 3L) {
+  arms <- c("binary_multilevel", "binary_multilevel_logit")
+  rows <- list()
+  for (r in seq_len(rounds)) {
+    for (tier_name in if (r %% 2L == 1L) arms else rev(arms)) {
+      load <- if (file.exists("/proc/loadavg")) readLines("/proc/loadavg", warn = FALSE)[1L] else
+        paste(system2("uptime", stdout = TRUE), collapse = " ")
+      res <- per_iteration_time(tier_name)
+      cat(sprintf("round %d %-24s per-iteration %.1f us [%s]  peak RSS %.0f MB  load %s\n", r, tier_name,
+                  res$per_iteration_s * 1e6, paste(sprintf("%.1f", res$slopes * 1e6), collapse = " "),
+                  res$peak_rss_bytes / 1e6, load))
+      rows[[length(rows) + 1L]] <- data.frame(round = r, fit = tier_name, per_iteration_s = res$per_iteration_s,
+                                              peak_rss_bytes = res$peak_rss_bytes, load = load,
+                                              stringsAsFactors = FALSE)
+    }
+  }
+  result <- do.call(rbind, rows)
+  best <- tapply(result$per_iteration_s, result$fit, min)
+  ratio <- best[["binary_multilevel_logit"]] / best[["binary_multilevel"]]
+  cat(sprintf("VERDICT links: per-iteration probit %.1f us, logit %.1f us (minima over %d rounds); ratio %.3f%s\n",
+              best[["binary_multilevel"]] * 1e6, best[["binary_multilevel_logit"]] * 1e6, rounds, ratio,
+              if (ratio > 2) " OVER 2: report with a profile" else ""))
+  result$date <- as.character(Sys.Date())
+  result$machine <- paste(Sys.info()[["sysname"]], Sys.info()[["machine"]])
+  write.csv(result, outfile, row.names = FALSE)
+  cat("wrote", outfile, "\n")
+  invisible(result)
+}
+
 # ---- CLI --------------------------------------------------------------------
 
 .args <- commandArgs(trailingOnly = TRUE)
-if (length(.args) >= 1L && .args[[1L]] == "record") {
+if (length(.args) >= 2L && .args[[1L]] == "links") {
+  record_links(.args[[2L]], if (length(.args) >= 3L) as.integer(.args[[3L]]) else 3L)
+} else if (length(.args) >= 1L && .args[[1L]] == "record") {
   outfile <- if (length(.args) >= 2L) .args[[2L]] else
     file.path(PKG_ROOT, "benchmarks", "baselines", "bench-perf-HEAD.csv")
   pkg_path <- if (length(.args) >= 3L) .args[[3L]] else PKG_ROOT

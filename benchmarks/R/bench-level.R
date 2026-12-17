@@ -16,6 +16,8 @@
 # given. Cells:
 #   primary-<noise>   (1 | g)                        noise 0.02, 0.1, 0.5
 #   binary            probit on the same linear predictor
+#   binary-logit      the binary cell's design, plogis in place of pnorm, fit
+#                     with family = binomial (logit)
 #   slopes-<noise>    (1 + x1 | g), slope sd 0.5      (slopes' mean reported)
 #   factors-<noise>   (1 | g) + (1 | h), h of 10 levels crossed, sd 0.5; each
 #                     factor's intercepts' mean barred separately
@@ -31,7 +33,11 @@
 #
 # Output: one CSV row per fit (append), with the R-hats, per-fit posterior
 # means (fixed effects, log group sd, sigma, intercepts' mean, the mean forest
-# fit and the mean expected value) and wall seconds.
+# fit and the mean expected value) and wall seconds. A binary cell adds, for
+# the flip report of docs/plans/logistic-family.md (call C9), the bulk ESS of
+# the mean expected value and of the expected value at five rows, those at the
+# 5, 25, 50, 75 and 95 percent points of the true probability (ess_ev_mean,
+# ess_ev_q05, ...), and the five rows' true probabilities.
 #
 # Usage:
 #   Rscript benchmarks/R/bench-level.R run <cell> <on|off> <seeds> [outfile.csv]
@@ -63,7 +69,7 @@ split_rhat <- stan4bart:::split_rhat
 
 # The diagnosis's data (seed 7); the slope and the second factor are drawn
 # after it from seed 8, so the primary cells' data are the diagnosis's exactly.
-make_data <- function(noise, binary = FALSE, slopes = FALSE, factors = FALSE) {
+make_data <- function(noise, binary = FALSE, slopes = FALSE, factors = FALSE, link = "probit") {
   n <- 500L
   set.seed(7)
   X <- matrix(rnorm(n * 2L), n, 2L)
@@ -79,7 +85,11 @@ make_data <- function(noise, binary = FALSE, slopes = FALSE, factors = FALSE) {
     data$h <- factor(sample.int(H, n, TRUE), levels = seq_len(H))
     eta <- eta + rnorm(H, 0, 0.5)[data$h]
   }
-  data$y <- if (binary) rbinom(n, 1L, pnorm(eta)) else eta + error
+  linkinv <- if (identical(link, "logit")) plogis else pnorm
+  data$y <- if (binary) rbinom(n, 1L, linkinv(eta)) else eta + error
+  # the true expected value, read by the binary cells' ESS columns; an
+  # attribute, so the fit's data are those of the cell before it was added
+  if (binary) attr(data, "truth") <- linkinv(eta)
   data
 }
 
@@ -88,6 +98,9 @@ parse_cell <- function(cell) {
   kind <- parts[1L]
   if (!kind %in% c("primary", "binary", "slopes", "factors", "starts"))
     stop("unknown cell '", cell, "'")
+  link <- if (cell == "binary-logit") "logit" else "probit"
+  if (kind == "binary" && !cell %in% c("binary", "binary-logit"))
+    stop("unknown cell '", cell, "'")
   noise <- if (kind == "binary") NA_real_ else as.numeric(parts[2L])
   if (kind != "binary" && !noise %in% c(0.02, 0.1, 0.5))
     stop("cell '", cell, "' needs a noise of 0.02, 0.1 or 0.5")
@@ -95,15 +108,37 @@ parse_cell <- function(cell) {
     slopes = y ~ x1 + x2 + (1 + x1 | g) + bart(xb),
     factors = y ~ x1 + x2 + (1 | g) + (1 | h) + bart(xb),
     y ~ x1 + x2 + (1 | g) + bart(xb))
-  list(cell = cell, kind = kind, noise = noise, formula = formula,
+  list(cell = cell, kind = kind, noise = noise, formula = formula, link = link,
        data = make_data(if (is.na(noise)) 1 else noise, binary = kind == "binary",
-                        slopes = kind == "slopes", factors = kind == "factors"))
+                        slopes = kind == "slopes", factors = kind == "factors", link = link))
 }
 
 fit_cell <- function(spec, arm, seed, warmup, iter) {
   options(stan4bart.level_move = identical(arm, "on"))
+  if (identical(spec$link, "logit"))
+    return(stan4bart(spec$formula, spec$data, family = binomial, chains = 4L, warmup = warmup, iter = iter,
+                     seed = seed, cores = 1L, verbose = -1L, bart_args = list(n.trees = 50L)))
   stan4bart(spec$formula, spec$data, chains = 4L, warmup = warmup, iter = iter, seed = seed, cores = 1L,
             verbose = -1L, bart_args = list(n.trees = 50L))
+}
+
+# The five rows at the 5, 25, 50, 75 and 95 percent points of the true
+# probability, the first row reaching each.
+truth_rows <- function(truth)
+  vapply(c(0.05, 0.25, 0.5, 0.75, 0.95), function(q) which.min(abs(truth - quantile(truth, q, type = 1L))), 1L)
+
+# Bulk ESS of the mean expected value and of it at the five truth rows, for
+# the flip report; draws as iterations x chains.
+ev_ess <- function(fit, truth) {
+  ev <- extract(fit, "ev", combine_chains = FALSE)
+  rows <- truth_rows(truth)
+  out <- list(ess_ev_mean = posterior::ess_bulk(apply(ev, c(2L, 3L), mean)))
+  for (i in seq_along(rows)) {
+    tag <- sprintf("q%02d", c(5L, 25L, 50L, 75L, 95L)[i])
+    out[[paste0("ess_ev_", tag)]] <- posterior::ess_bulk(ev[rows[i], , ])
+    out[[paste0("truth_", tag)]] <- truth[rows[i]]
+  }
+  out
 }
 
 # Fails unless warmup's adaptation agrees between the arms and the first
@@ -141,6 +176,7 @@ summarize_fit <- function(spec, arm, seed, fit, wall) {
   row$sigma <- if (spec$kind == "binary") NA_real_ else mean(extract(fit, "sigma"))
   row$bart_mean <- mean(extract(fit, "indiv.bart"))
   row$ev_mean <- mean(extract(fit, "ev"))
+  if (spec$kind == "binary") row <- c(row, ev_ess(fit, attr(spec$data, "truth")))
   row$wall <- wall
   row$library <- dirname(find.package("stan4bart"))
   row$version <- as.character(packageVersion("stan4bart"))
@@ -248,7 +284,7 @@ summarize_runs <- function(files) {
 }
 
 smoke <- function(outfile) {
-  for (cell in c("primary-0.5", "binary", "slopes-0.1", "factors-0.1"))
+  for (cell in c("primary-0.5", "binary", "binary-logit", "slopes-0.1", "factors-0.1"))
     for (arm in c("on", "off")) run_cell(cell, arm, 1:2, outfile, warmup = 30L, iter = 60L, stop_rule = FALSE)
   summarize_runs(outfile)
 }

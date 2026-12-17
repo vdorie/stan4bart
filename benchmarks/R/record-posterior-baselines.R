@@ -7,8 +7,13 @@
 #
 # Usage:
 #   Rscript benchmarks/R/record-posterior-baselines.R record <outfile.rds> [first_seed [n_seeds]]
+#   Rscript benchmarks/R/record-posterior-baselines.R record-tier <outfile.rds> <tier> [first_seed [n_seeds]]
 #   Rscript benchmarks/R/record-posterior-baselines.R rerun-check <tier> <new_seed> [baseline.rds]
 #
+# "record-tier" records one tier into <outfile.rds>, keeping the tiers it
+# already holds; each tier carries where it was recorded ($recorded). The
+# logit tier, binary_multilevel_logit, is the probit tier's data refit by
+# logit (family = binomial) with y drawn under that link.
 # "record" regenerates all five reference datasets from their fixed seeds
 # (see TIERS below) and fits each with stan4bart at every sampler seed of
 # REF_SEEDS (or first_seed onward), deterministically. A tier's reference is
@@ -120,8 +125,11 @@ simulate_continuous <- function(seed, n, nc, n_levels, weighted = FALSE) {
 ## random-intercept block (g2) - mirroring inst/common/friedmanData.R's
 ## g.1/g.2 pair and exercising multi-block geometry, which the continuous
 ## tiers (single block each) do not. The latent scaling via
-## sd(mu)/qnorm(0.15) follows friedmanData.R's convention.
-simulate_binary <- function(seed, n, n_levels, n_levels2) {
+## sd(mu)/qnorm(0.15) follows friedmanData.R's convention. Under the logit
+## link the same draws are scaled by sd(mu)/qlogis(0.15), the same convention
+## on the logistic scale, and y is drawn from plogis(mu): the design and the
+## groups are the probit tier's, only the response differs.
+simulate_binary <- function(seed, n, n_levels, n_levels2, link = "probit") {
   set.seed(seed)
 
   X <- matrix(runif(n * 5), n, 5, dimnames = list(NULL, paste0("X", 1:5)))
@@ -139,15 +147,16 @@ simulate_binary <- function(seed, n, n_levels, n_levels2) {
   ranef <- b[g, 1] + Xr1 * b[g, 2] + b2[g2]
 
   mu <- friedman_f(X) + 2 * Xfix + ranef
-  loc <- mean(mu); scale <- sd(mu) / qnorm(0.15)
+  logit <- identical(link, "logit")
+  loc <- mean(mu); scale <- sd(mu) / if (logit) qlogis(0.15) else qnorm(0.15)
   mu <- (mu - loc) / scale
-  y <- rbinom(n, 1L, pnorm(mu))
+  y <- rbinom(n, 1L, if (logit) plogis(mu) else pnorm(mu))
 
   df <- data.frame(X, Xfix = Xfix, Xr1 = Xr1, g = g, g2 = g2, y = y)
 
-  list(df = df, shape = "binary", weights_col = NULL, is_binary = TRUE,
+  list(df = df, shape = if (logit) "binary_logit" else "binary", weights_col = NULL, is_binary = TRUE,
        sim = list(seed = seed, n = n, n_levels = n_levels, n_levels2 = n_levels2,
-                  true_sd = true_sd, true_sd2 = true_sd2, true_corr = true_corr))
+                  true_sd = true_sd, true_sd2 = true_sd2, true_corr = true_corr, link = link))
 }
 
 # ---- reference tiers --------------------------------------------------------
@@ -157,14 +166,17 @@ TIERS <- list(
   continuous_nc2      = list(kind = "continuous", seed = 20260716L, n = 400L, nc = 2L, n_levels = 20L),
   continuous_nc3      = list(kind = "continuous", seed = 20260717L, n = 500L, nc = 3L, n_levels = 30L),
   weighted_continuous = list(kind = "continuous", seed = 20260718L, n = 400L, nc = 2L, n_levels = 20L, weighted = TRUE),
-  binary_multilevel   = list(kind = "binary",     seed = 20260719L, n = 400L, n_levels = 20L, n_levels2 = 10L)
+  binary_multilevel   = list(kind = "binary",     seed = 20260719L, n = 400L, n_levels = 20L, n_levels2 = 10L),
+  # the probit tier's data seed, so its design and groups; fit by logit
+  binary_multilevel_logit = list(kind = "binary", seed = 20260719L, n = 400L, n_levels = 20L, n_levels2 = 10L,
+                                 link = "logit")
 )
 
 build_tier_data <- function(cfg) {
   if (cfg$kind == "continuous") {
     simulate_continuous(cfg$seed, cfg$n, cfg$nc, cfg$n_levels, isTRUE(cfg$weighted))
   } else {
-    simulate_binary(cfg$seed, cfg$n, cfg$n_levels, cfg$n_levels2)
+    simulate_binary(cfg$seed, cfg$n, cfg$n_levels, cfg$n_levels2, if (is.null(cfg$link)) "probit" else cfg$link)
   }
 }
 
@@ -220,6 +232,14 @@ fit_tier <- function(tier_data, control, mcmc_seed) {
                          keep_fits = TRUE)
   } else if (tier_data$shape == "binary") {
     stan4bart::stan4bart(y ~ bart(X1 + X2 + X3 + X4 + X5) + Xfix + (1 + Xr1 | g) + (1 | g2), data,
+                         cores = control$cores, verbose = -1L,
+                         chains = control$chains, warmup = control$warmup,
+                         iter = control$iter, seed = mcmc_seed,
+                         bart_args = list(n.trees = control$n.trees),
+                         keep_fits = TRUE)
+  } else if (tier_data$shape == "binary_logit") {
+    stan4bart::stan4bart(y ~ bart(X1 + X2 + X3 + X4 + X5) + Xfix + (1 + Xr1 | g) + (1 | g2), data,
+                         family = binomial,
                          cores = control$cores, verbose = -1L,
                          chains = control$chains, warmup = control$warmup,
                          iter = control$iter, seed = mcmc_seed,
@@ -435,7 +455,22 @@ record_reference_tier <- function(tier_name, cfg, seeds = REF_SEEDS) {
   list(tier = tier_name, cfg = cfg, control = r1$control, mcmc_seed = cfg$seed,
        ref_seeds = seeds, n_chains = r1$n_chains,
        data = r1$data, shape = r1$shape, weights_col = r1$weights_col, sim = r1$sim,
-       summary = reference_from_seeds(per_seed), per_seed = per_seed)
+       summary = reference_from_seeds(per_seed), per_seed = per_seed,
+       recorded = recording_provenance())
+}
+
+## Where and on what a tier was recorded, kept with the tier, since a file
+## can hold tiers recorded at different commits (record-tier merges one in).
+recording_provenance <- function() {
+  info <- tryCatch(dbarts:::buildInfo(), error = function(e) NULL)
+  list(date = as.character(Sys.Date()), r_version = R.version.string,
+       platform = R.version$platform,
+       stan4bart_version = as.character(utils::packageVersion("stan4bart")),
+       stan4bart_library = basename(dirname(find.package("stan4bart"))),
+       dbarts_version = as.character(utils::packageVersion("dbarts")),
+       dbarts_mode = if (is.null(info$mode)) NA_character_ else info$mode,
+       # the installed dbarts names no commit; the recorder states it
+       dbarts_sha = Sys.getenv("DBARTS_SHA", NA_character_))
 }
 
 ## A tier's reference as compare-posterior.R and rerun-check consume it:
@@ -489,7 +524,8 @@ current_baseline <- function(dir = "benchmarks/baselines") {
 ## Saves incrementally after every tier (a late-tier failure must not lose
 ## completed tiers); re-recording a subset merges into an existing outfile.
 record_baselines <- function(outfile, tier_names = names(TIERS), seeds = REF_SEEDS) {
-  existing <- if (file.exists(outfile)) readRDS(outfile)$tiers else list()
+  previous <- if (file.exists(outfile)) readRDS(outfile) else NULL
+  existing <- if (is.null(previous)) list() else previous$tiers
   # the outfile is named for the commit recorded on; baselines/MANIFEST holds
   # the build's state and why it was recorded
   commit <- sub("^posterior-baselines-(.+)\\.rds$", "\\1", basename(outfile))
@@ -502,7 +538,11 @@ record_baselines <- function(outfile, tier_names = names(TIERS), seeds = REF_SEE
                    ref_seeds = seeds,
                    control = CONTROL,
                    chain_health_params = list(tail_frac = 0.2, accept_floor = 0.3,
-                                               divergent_ceiling = 0.5))
+                                               divergent_ceiling = 0.5),
+                   # the tiers kept from the outfile were recorded under this
+                   # manifest, not the one above
+                   kept_tiers = setdiff(names(existing), tier_names),
+                   kept_manifest = previous$manifest)
   results <- existing
   for (nm in tier_names) {
     results[[nm]] <- record_reference_tier(nm, TIERS[[nm]], seeds)
@@ -578,12 +618,25 @@ if (.is_main_rpb && length(.args) >= 1L) {
       seeds <- as.integer(.args[[3L]]) + seq_len(n_seeds) - 1L
     }
     record_baselines(outfile, seeds = seeds)
+  } else if (mode == "record-tier") {
+    # one tier merged into an existing or new outfile, the others kept as
+    # recorded: record-tier <outfile> <tier> [first_seed [n_seeds]]
+    if (length(.args) < 3L) stop("record-tier needs an outfile and a tier")
+    outfile <- .args[[2L]]
+    tier_name <- .args[[3L]]
+    if (!tier_name %in% names(TIERS)) stop("unknown tier: ", tier_name)
+    seeds <- REF_SEEDS
+    if (length(.args) >= 4L) {
+      n_seeds <- if (length(.args) >= 5L) as.integer(.args[[5L]]) else length(REF_SEEDS)
+      seeds <- as.integer(.args[[4L]]) + seq_len(n_seeds) - 1L
+    }
+    record_baselines(outfile, tier_names = tier_name, seeds = seeds)
   } else if (mode == "rerun-check") {
     tier_name <- .args[[2L]]
     new_seed <- as.integer(.args[[3L]])
     baseline_file <- if (length(.args) >= 4L) .args[[4L]] else current_baseline()
     rerun_stability_check(tier_name, new_seed, baseline_file)
   } else {
-    stop("unknown mode: ", mode, " (expected 'record' or 'rerun-check')")
+    stop("unknown mode: ", mode, " (expected 'record', 'record-tier' or 'rerun-check')")
   }
 }
