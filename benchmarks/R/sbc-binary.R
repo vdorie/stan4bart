@@ -5,7 +5,8 @@
 # sample size; Modrak et al. 2023 for the data log-likelihood as a test
 # quantity).
 #
-# Design, fixed across replicates: n 100, 10 groups of 10 rows, one fixed
+# Design, fixed across replicates: n 100 (generate's n enlarges it; the plan's
+# enlarged arm is n 400), 10 groups of n / 10 rows, one fixed
 # covariate x (normal, centered, so the forest takes no level from it) and a
 # forest on three uniform columns, 20 trees. The model:
 #   y ~ bart(w1 + w2 + w3) + x + (1 | g), family binomial (logit or probit),
@@ -40,7 +41,7 @@
 #   iii  the forest run as probit under a logit parametric step
 #
 # Usage:
-#   Rscript benchmarks/R/sbc-binary.R generate <logit|probit> <N> <data.rds> [seed]   (seed 1 logit, 2 probit)
+#   Rscript benchmarks/R/sbc-binary.R generate <logit|probit> <N> <data.rds> [seed [n]]   (seed 1 logit, 2 probit; n 100)
 #   Rscript benchmarks/R/sbc-binary.R fit <data.rds> <first> <last> <ranks.csv>
 #   Rscript benchmarks/R/sbc-binary.R summarize <ranks.csv> [...] [--pdf file.pdf]
 #   Rscript benchmarks/R/sbc-binary.R mutant-build <i|ii|iii> <dbarts-src> <stan4bart-src> <lib>
@@ -79,11 +80,11 @@ bernoulli_loglik <- function(y, eta, link) {
   sum(ifelse(y == 1, cdf(eta, log.p = TRUE), cdf(-eta, log.p = TRUE)))
 }
 
-make_design <- function(seed = 20261217L) {
+make_design <- function(n_rows = N_ROWS, seed = 20261217L) {
   set.seed(seed)
-  w <- matrix(runif(N_ROWS * 3L), N_ROWS, 3L, dimnames = list(NULL, c("w1", "w2", "w3")))
-  x <- rnorm(N_ROWS)
-  data.frame(w, x = x - mean(x), g = factor(rep_len(seq_len(N_GROUPS), N_ROWS)), y = rep_len(0:1, N_ROWS))
+  w <- matrix(runif(n_rows * 3L), n_rows, 3L, dimnames = list(NULL, c("w1", "w2", "w3")))
+  x <- rnorm(n_rows)
+  data.frame(w, x = x - mean(x), g = factor(rep_len(seq_len(N_GROUPS), n_rows)), y = rep_len(0:1, n_rows))
 }
 
 family_of <- function(link) if (identical(link, "logit")) binomial() else binomial(link = "probit")
@@ -131,12 +132,12 @@ check_forest_prior <- function(prior) {
   invisible(TRUE)
 }
 
-generate <- function(link, n_rep, outfile, seed = NULL) {
+generate <- function(link, n_rep, outfile, seed = NULL, n_rows = N_ROWS) {
   link <- match.arg(link, c("logit", "probit"))
   # distinct streams per arm by default, so the arms' forests are not the
   # same draws rescaled
   if (is.null(seed)) seed <- if (link == "logit") 1L else 2L
-  design <- make_design()
+  design <- make_design(n_rows)
   set.seed(seed)
   prior <- draw_forest_prior(design, link, n_rep)
   check_forest_prior(prior)
@@ -149,7 +150,7 @@ generate <- function(link, n_rep, outfile, seed = NULL) {
     sd_g <- rgamma(1L, shape = 1, rate = 1)
     b <- rnorm(N_GROUPS, 0, sd_g)
     eta <- f + x * beta + b[design$g]
-    y <- rbinom(N_ROWS, 1L, linkinv(eta))
+    y <- rbinom(n_rows, 1L, linkinv(eta))
     truth <- c(beta = beta, log_sd = log(sd_g), log_k = log(prior$k[r]), b1 = b[1L], b2 = b[2L],
                b_mean = mean(b), f1 = f[1L], f2 = f[2L], f_mean = mean(f),
                loglik = bernoulli_loglik(y, eta, link), eta1 = eta[1L])
@@ -373,8 +374,9 @@ if (!interactive()) {
   args <- commandArgs(trailingOnly = TRUE)
   mode <- if (length(args)) args[1L] else ""
   if (mode == "generate") {
-    if (length(args) < 4L) stop("generate needs <logit|probit> <N> <data.rds> [seed]")
-    generate(args[2L], as.integer(args[3L]), args[4L], if (length(args) >= 5L) as.integer(args[5L]) else NULL)
+    if (length(args) < 4L) stop("generate needs <logit|probit> <N> <data.rds> [seed [n]]")
+    seed <- if (length(args) >= 5L && args[5L] != "NA") as.integer(args[5L]) else NULL
+    generate(args[2L], as.integer(args[3L]), args[4L], seed, if (length(args) >= 6L) as.integer(args[6L]) else N_ROWS)
   } else if (mode == "fit") {
     if (length(args) < 5L) stop("fit needs <data.rds> <first> <last> <ranks.csv>")
     run_fits(args[2L], as.integer(args[3L]), as.integer(args[4L]), args[5L])
