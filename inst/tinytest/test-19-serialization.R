@@ -389,6 +389,7 @@ local({
                                n.cuts = 15, useQuantiles = TRUE))
   }
   for (case in list(list(df = df, w = NULL), list(df = df, w = rep(c(1, 2), length.out = nrow(df))),
+                    list(df = df, w = rep_len(c(1.5, 0), nrow(df))),
                     list(df = df_b, w = NULL))) {
     fit <- make(case$df, weights = case$w)
     expect_null(fit$state.bart$data)
@@ -405,5 +406,19 @@ local({
                      predict(fit, case$df, type = "indiv.bart", combine_chains = FALSE))
     expect_identical(extract(fit2, "trees"), extract(fit, "trees"))
     expect_identical(stan4bart:::getBartSampler(fit2)$getLeafPrior(), fit$sampler.bart$getLeafPrior())
+    expect_identical(stan4bart:::getBartSampler(fit2)$data, live)
   }
+})
+
+# the rebuild makes the data alone: a prior that calls a function the reading
+# session lacks (myk is local here, and a saved fit holds no function a call
+# names) is not run again
+local({
+  myk <- function() 2
+  fit <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 | g.2), df,
+                   cores = 1L, verbose = -1L, chains = 1L, warmup = 2L, iter = 8L, seed = 5L,
+                   bart_args = list(n.trees = 10L, keepTrees = TRUE, leaf.prior = normal(k = myk())))
+  fit2 <- reload(fit)
+  expect_identical(stan4bart:::rebuild_bart_data(fit2)@n.cuts, fit$sampler.bart$data@n.cuts)
+  expect_identical(stan4bart:::getBartSampler(fit2)$data, fit$sampler.bart$data)
 })

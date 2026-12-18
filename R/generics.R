@@ -282,14 +282,18 @@ spec_call_values <- function(spec_call, bart_env) {
 
 # The sampler's data of a saved fit, made again from the fit's bartData as
 # stan4bart_fit made it: the weights and cut settings it gave the data, then
-# the dbartsSpec call it kept. The model comes from the fit's bundle, not
-# from this call.
+# the dbartsSpec call it kept, cut to the arguments the data read: the data,
+# the control, the family (the response and the scale it fixes) and the
+# environment. The model comes from the fit's bundle, so a prior argument is
+# not run again: it may call a function the reading session lacks.
 rebuild_bart_data <- function(object) {
   spec <- object$state.bart$spec
   data <- object$bartData
   if (length(object$weights) > 0L) data@weights <- object$weights
   for (name in names(spec$cut)) methods::slot(data, name) <- spec$cut[[name]]
-  eval_bart_spec(spec$call, data, spec$control, spec$env,
+  call <- spec$call
+  call[setdiff(names(call), c("", "data", "control", "family", "parentEnv"))] <- NULL
+  eval_bart_spec(call, data, spec$control, spec$env,
                  identical(object$range.route, "supplied") && !is.null(object$range.bart),
                  rebuild = TRUE)$data
 }
