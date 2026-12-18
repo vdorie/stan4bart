@@ -8,8 +8,10 @@
 # for tests only) draws it conditioned on omega, as the Gaussian likelihood at
 # sd 1 with weights omega on the response (y - 1/2) / omega: plain Gibbs on
 # the joint of the forest, the parametric part and omega (Polson, Scott and
-# Windle 2013, Theorem 1), valid whatever order its steps run in. Both have
-# the same posterior; long runs of each on the same data are compared.
+# Windle 2013, Theorem 1), but for the collapsed rescaling move, which
+# integrates omega out and is completed by the augmentation draw that follows
+# it. Both have the same posterior; long runs of each on the same data are
+# compared.
 #
 # Data and model: the binary_multilevel_logit tier of
 # record-posterior-baselines.R (n 400, (1 + Xr1 | g) with 20 levels, (1 | g2)
@@ -34,12 +36,17 @@
 # rescaling move that precedes it is left uncompleted, so the mutant breaks
 # route b too.
 #
+# Size: KEPT 20000 at four seeds per arm. Mutant (i) shifts the expected value
+# at two rows by about 0.02 to 0.03 posterior sd, read at |z| near 4 on each
+# at 10000 kept draws, so caught there about 3 times in 4; at 20000 the
+# expected |z| is near 5.6 and the catch rate near 0.99.
+#
 # Usage:
 #   Rscript benchmarks/R/logit-reference.R run <a|b> <seeds> <out.rds>
 #   Rscript benchmarks/R/logit-reference.R compare <arm1.rds> <arm2.rds> [label]
 #   Rscript benchmarks/R/logit-reference.R smoke
 # <seeds> is an R expression (1:8). run appends each seed's chains to
-# <out.rds>. CHAINS (8), WARMUP (1000) and KEPT (10000) come from the
+# <out.rds>. CHAINS (8), WARMUP (1000) and KEPT (20000) come from the
 # environment; STAN4BART_BENCH_CORES caps the fit's threads (default 2).
 
 suppressMessages(library(stan4bart))
@@ -93,7 +100,7 @@ run_arm <- function(arm, seeds, outfile) {
   control <- CONTROL
   control$chains <- env_int("CHAINS", 8L)
   control$warmup <- env_int("WARMUP", 1000L)
-  control$iter <- control$warmup + env_int("KEPT", 10000L)
+  control$iter <- control$warmup + env_int("KEPT", 20000L)
   if (!nzchar(Sys.getenv("STAN4BART_BENCH_CORES"))) Sys.setenv(STAN4BART_BENCH_CORES = "2")
   options(stan4bart.logit_reference = identical(arm, "b"))
   record <- if (file.exists(outfile)) readRDS(outfile) else
