@@ -51,7 +51,9 @@
 # arm's rows in the file fail, checked at every 100 rows: at the pass rule's
 # threshold for a mutant, whose failure is the expected result, and at a tenth
 # of it for an arm labeled correct*, whose pass is decided only at full N.
-# SBC_LABEL tags the rows (default "correct").
+# SBC_LABEL tags the rows (default "correct"). With SBC_SKIP_ERRORS=1 a
+# mutant's replicate whose fit ends in an error is written to <ranks.csv>.errors
+# and the run goes on; a correct arm always stops on one.
 
 suppressMessages({
   library(stan4bart)
@@ -287,6 +289,8 @@ run_fits <- function(datafile, first, last, outfile) {
   stop_on_fail <- identical(Sys.getenv("SBC_STOP_ON_FAIL"), "1")
   label <- Sys.getenv("SBC_LABEL", "correct")
   stop_alpha <- if (startsWith(label, "correct")) ALPHA / 10 else ALPHA
+  # a mutant's fit that ends in an error is an outcome to count, not a stop
+  skip_errors <- identical(Sys.getenv("SBC_SKIP_ERRORS"), "1") && !startsWith(label, "correct")
   checked <- 0L
   for (batch in split(first:last, ceiling(seq_along(first:last) / workers))) {
     rows <- mclapply(batch, function(r) {
@@ -294,12 +298,22 @@ run_fits <- function(datafile, first, last, outfile) {
       fit_replicate(sim, r, kept0, kept_max)
     }, mc.cores = workers, mc.preschedule = FALSE)
     failed <- !vapply(rows, is.data.frame, NA)
-    if (any(failed)) stop("replicates ", paste(batch[failed], collapse = " "), ": ",
-                          paste(unlist(rows[failed]), collapse = "; "))
-    rows <- do.call(rbind, rows)
+    if (any(failed)) {
+      message_text <- vapply(rows[failed], function(e) paste(as.character(e), collapse = " "), "")
+      if (!skip_errors) stop("replicates ", paste(batch[failed], collapse = " "), ": ",
+                             paste(message_text, collapse = "; "))
+      cat(sprintf("%s %s replicate %d ended in an error, recorded in %s.errors: %s\n", label, sim$link,
+                  batch[failed], outfile, message_text), sep = "")
+      write.table(data.frame(label = label, link = sim$link, rep = batch[failed], error = message_text),
+                  paste0(outfile, ".errors"), sep = ",", row.names = FALSE,
+                  col.names = !file.exists(paste0(outfile, ".errors")),
+                  append = file.exists(paste0(outfile, ".errors")), qmethod = "double")
+      if (all(failed)) next
+    }
+    rows <- do.call(rbind, rows[!failed])
     append_rows(rows, outfile)
     cat(sprintf("%s %s replicates %s: kept %s, min ESS %s, wall %s\n", label, sim$link,
-                paste(batch, collapse = ","), paste(rows$kept, collapse = ","),
+                paste(rows$rep, collapse = ","), paste(rows$kept, collapse = ","),
                 paste(round(rows$min_ess), collapse = ","), paste(round(rows$wall, 1), collapse = ",")))
     if (stop_on_fail) {
       all_rows <- utils::read.csv(outfile, stringsAsFactors = FALSE)
