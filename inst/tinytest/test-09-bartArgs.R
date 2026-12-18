@@ -224,11 +224,11 @@ expect_error(fitWith(list(n.trees = 3, notAnArgument = 1)),
 # data object as whole counts, one per BART column; the default cannot pass
 fit.nCuts <- fitWith(list(n.trees = 3, n.cuts = 20, keepTrees = TRUE))
 expect_inherits(fit.nCuts, "stan4bartFit")
-data.nCuts <- fit.nCuts$state.bart$data
+data.nCuts <- stan4bart:::rebuild_bart_data(fit.nCuts)
 expect_equal(data.nCuts@n.cuts, rep(20L, 3L))
 expect_true(validObject(fit.nCuts$state.bart$control))
 fit.nCutsDouble <- fitWith(list(n.trees = 3, n.cuts = 100, keepTrees = TRUE))
-expect_equal(fit.nCutsDouble$state.bart$data@n.cuts, rep(100L, 3L))
+expect_equal(stan4bart:::rebuild_bart_data(fit.nCutsDouble)@n.cuts, rep(100L, 3L))
 
 # a named vector gives its elements as a list would, under store = "trees" too,
 # which adds keepTrees to it
@@ -238,7 +238,7 @@ set.seed(21)
 fit.vecTrees <- stan4bart(y ~ bart(X1 + X2 + X3) + X4 + z + (1 | g.1), df, cores = 1, verbose = -1L,
                           chains = 1, warmup = 3, iter = 6, store = "trees",
                           bart_args = c(n.trees = 3, n.cuts = 20))
-expect_identical(fit.vecTrees$state.bart$data@n.cuts, rep(20L, 3L))
+expect_identical(stan4bart:::rebuild_bart_data(fit.vecTrees)@n.cuts, rep(20L, 3L))
 
 # a 20-cut fit is not the default fit under one seed
 fit.defaultCuts <- fitWith(list(n.trees = 3))
@@ -247,7 +247,7 @@ expect_false(identical(fit.nCuts$bart_train, fit.defaultCuts$bart_train))
 # the quantile rule is the data object's, and the tree count the model's: neither
 # goes through the control, where it would draw a deprecation warning
 fit.quantiles <- fitWith(list(n.trees = 3, useQuantiles = TRUE, keepTrees = TRUE))
-expect_true(fit.quantiles$state.bart$data@useQuantiles)
+expect_true(stan4bart:::rebuild_bart_data(fit.quantiles)@useQuantiles)
 expect_identical(fit.quantiles$state.bart$control@n.trees, 3L)
 for (bad in list(NA, "yes", c(TRUE, FALSE)))
   expect_error(fitWith(list(n.trees = 3, useQuantiles = bad)), "'useQuantiles'")

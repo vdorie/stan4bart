@@ -233,8 +233,8 @@ local({
 
   # the range goes on only with no offset in force
   restore <- fit$state.bart
-  restore$data@offset <- double(nrow(df))
-  expect_error(stan4bart:::restoreBartSampler(restore$control, restore$model, restore$data,
+  withOffset <- dbarts::dbartsData(y ~ X1 + X2, df, offset = double(nrow(df)))
+  expect_error(stan4bart:::restoreBartSampler(restore$control, restore$model, withOffset,
                                               restore$state, fit$range.bart),
                "carrying an offset", fixed = TRUE)
 
@@ -373,4 +373,37 @@ local({
   expect_equal(predict(fit2, df_b, type = "indiv.bart", combine_chains = FALSE), stored,
                tolerance = 1e-10, check.attributes = FALSE)
   expect_equal(predict(fit2, df_b, type = "ev"), extract(fit, "ev"), tolerance = 1e-10)
+})
+
+# the bundle holds no sampler data: a rebuild makes it again from the fit's
+# bartData by the call the fit made, so a reloaded fit predicts as the live one
+# does, with the weights, the cut settings and a prior read from where the
+# user wrote it all held by value
+local({
+  make <- function(df, weights = NULL) {
+    kk <- 3
+    stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2), df,
+              cores = 1L, verbose = -1L, chains = 2L, warmup = 7L, iter = 13L, seed = 5L,
+              weights = weights,
+              bart_args = list(n.trees = 10L, keepTrees = TRUE, leaf.prior = normal(k = kk),
+                               n.cuts = 15, useQuantiles = TRUE))
+  }
+  for (case in list(list(df = df, w = NULL), list(df = df, w = rep(c(1, 2), length.out = nrow(df))),
+                    list(df = df_b, w = NULL))) {
+    fit <- make(case$df, weights = case$w)
+    expect_null(fit$state.bart$data)
+    expect_false(is.null(fit$state.bart$spec))
+    expect_identical(get("kk", fit$state.bart$spec$env), 3)
+    rebuilt <- stan4bart:::rebuild_bart_data(fit)
+    live <- fit$sampler.bart$data
+    expect_identical(model.frame(rebuilt), model.frame(live))
+    expect_identical(rebuilt@n.cuts, live@n.cuts)
+    expect_identical(rebuilt@useQuantiles, TRUE)
+    expect_identical(rebuilt@sigma, live@sigma)
+    fit2 <- reload(fit)
+    expect_identical(predict(fit2, case$df, type = "indiv.bart", combine_chains = FALSE),
+                     predict(fit, case$df, type = "indiv.bart", combine_chains = FALSE))
+    expect_identical(extract(fit2, "trees"), extract(fit, "trees"))
+    expect_identical(stan4bart:::getBartSampler(fit2)$getLeafPrior(), fit$sampler.bart$getLeafPrior())
+  }
 })

@@ -197,6 +197,11 @@ mvbart <-
   n.samples <- as.integer(n.samples)
   nIter <- n.burn + n.samples
 
+  ## The names of the split counts: the columns the samplers split on, from the
+  ## frame they are built from (a matrix term gives one per column).
+  predictors <- colnames(dbarts::dbartsData(.y ~ ., data.frame(.y = Y[, 1L], Xdf, check.names = FALSE),
+                                            keep.data = FALSE)@x)
+
   ## ---- one coupled Gibbs chain ------------------------------------------
   run_chain <- function(chainSeed) {
     if (!is.na(chainSeed)) set.seed(chainSeed)
@@ -245,7 +250,6 @@ mvbart <-
     SigmaDraws <- array(0.0, c(q, q, n.samples))
     fTrain <- array(0.0, c(n, q, n.samples))
     fTest <- if (hasTest) array(0.0, c(nTest, q, n.samples)) else NULL
-    predictors <- colnames(samplers[[1L]]$data@x)
     varcount <- array(0L, c(length(predictors), q, n.samples))
     mMax <- numeric(n.samples)
     driftMax <- 0.0

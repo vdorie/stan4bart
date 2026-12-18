@@ -778,27 +778,13 @@ stan4bart_fit <-
     spec_call[["leaf.prior"]] <- end_node_prior
   }
 
-  # dbarts says here that the response's scale and center are taken from every
-  # row when fewer than two distinct values are in the likelihood, which is
-  # false under a range the user gave: it is installed on the sampler built
-  # from this spec. Other warnings pass.
-  #
-  # dbarts words its warning for a retired name by the function it was written
-  # to, dbartsSpec, which a stan4bart caller never called: it was written in
-  # bart_args, and is said so.
-  in_bart_args <- function(w) {
-    message <- conditionMessage(w)
-    if (!grepl(" has left 'dbartsSpec': ", message, fixed = TRUE)) return(invisible(NULL))
-    message <- sub("'dbartsSpec'", "'bart_args'", message, fixed = TRUE)
-    w$message <- sub(", as bart() takes them", " in bart_args", message, fixed = TRUE)
-    warning(w)
-    invokeRestart("muffleWarning")
-  }
-  bart_spec <- if (identical(object$range.route, "supplied") && !is.null(range_bart)) {
-    withCallingHandlers(eval(spec_call),
-                        dbartsScaleFallbackWarning = function(w) invokeRestart("muffleWarning"),
-                        dbartsDeprecatedWarning = in_bart_args)
-  } else withCallingHandlers(eval(spec_call), dbartsDeprecatedWarning = in_bart_args)
+  # what a rebuild of the sampler's data starts from, before the spec reads it
+  spec_control <- control.bart
+  cut_args <- list()
+  for (name in intersect(c("n.cuts", "useQuantiles"), names(bart_args)))
+    cut_args[[name]] <- methods::slot(data.bart, name)
+  bart_spec <- eval_bart_spec(spec_call, data.bart, control.bart, bart_env,
+                              identical(object$range.route, "supplied") && !is.null(range_bart))
   control.bart <- bart_spec$control
   model.bart   <- bart_spec$model
   data.bart    <- bart_spec$data
@@ -895,17 +881,16 @@ stan4bart_fit <-
 
     # Retain the SERIALIZABLE inputs so the stored-tree external pointer can be
     # rebuilt lazily after saveRDS/readRDS (the live pointer dies on reload).
-    # The big training design matrix (@x/@x.test) is dropped here and
-    # re-spliced from the fit's $bartData at rebuild, so the retained bundle is
-    # n-independent (dominated by the kept-tree state, tens of MB).
-    data.bart.light <- data.bart
-    data.bart.light@x <- data.bart.light@x[integer(0L), , drop = FALSE]
-    data.bart.light@x.test <- data.bart.light@x.test[integer(0L), , drop = FALSE]
+    # The sampler's data is not retained: a rebuild makes it again from the
+    # fit's $bartData by the same dbartsSpec call (rebuild_bart_data), which
+    # needs the call, its control and the values its arguments read where the
+    # user wrote them.
     attr(chainResults, "state.bart") <-
-      list(state = state, control = control.bart,
-           model = model.bart, data = data.bart.light)
+      list(state = state, control = control.bart, model = model.bart,
+           spec = list(call = spec_call, control = spec_control,
+                       env = spec_call_values(spec_call, bart_env), cut = cut_args))
   }
-  
+
   chainResults
 }
 

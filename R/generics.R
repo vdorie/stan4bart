@@ -235,6 +235,60 @@ get_samples <- function(expr, include_warmup, only_warmup)
   result
 }
 
+# Runs the dbartsSpec call a fit made (spec_call, in stan4bart_fit) on the
+# given data and control, its arguments read in bart_env. The call names these
+# three and finds nothing else in the frame it runs in.
+#
+# dbarts says here that the response's scale and center are taken from every
+# row when fewer than two distinct values are in the likelihood, which is
+# false under a range the user gave: it is installed on the sampler built
+# from this spec. Other warnings pass.
+#
+# dbarts words its warning for a retired name by the function it was written
+# to, dbartsSpec, which a stan4bart caller never called: it was written in
+# bart_args, and is said so.
+eval_bart_spec <- function(spec_call, data, control, bart_env, range_supplied) {
+  in_bart_args <- function(w) {
+    message <- conditionMessage(w)
+    if (!grepl(" has left 'dbartsSpec': ", message, fixed = TRUE)) return(invisible(NULL))
+    message <- sub("'dbartsSpec'", "'bart_args'", message, fixed = TRUE)
+    w$message <- sub(", as bart() takes them", " in bart_args", message, fixed = TRUE)
+    warning(w)
+    invokeRestart("muffleWarning")
+  }
+  vars <- list(data.bart = data, control.bart = control, bart_env = bart_env)
+  if (range_supplied) {
+    withCallingHandlers(eval(spec_call, vars, environment()),
+                        dbartsScaleFallbackWarning = function(w) invokeRestart("muffleWarning"),
+                        dbartsDeprecatedWarning = in_bart_args)
+  } else withCallingHandlers(eval(spec_call, vars, environment()),
+                             dbartsDeprecatedWarning = in_bart_args)
+}
+
+# The values the spec call's arguments read where the user wrote them, in an
+# environment that saves with the fit: the call's variables other than the
+# three eval_bart_spec supplies, as found from bart_env.
+spec_call_values <- function(spec_call, bart_env) {
+  values <- new.env(parent = globalenv())
+  for (name in setdiff(all.vars(spec_call), c("data.bart", "control.bart", "bart_env")))
+    if (exists(name, envir = bart_env))
+      assign(name, get(name, envir = bart_env), envir = values)
+  values
+}
+
+# The sampler's data of a saved fit, made again from the fit's bartData as
+# stan4bart_fit made it: the weights and cut settings it gave the data, then
+# the dbartsSpec call it kept. The model comes from the fit's bundle, not
+# from this call.
+rebuild_bart_data <- function(object) {
+  spec <- object$state.bart$spec
+  data <- object$bartData
+  if (length(object$weights) > 0L) data@weights <- object$weights
+  for (name in names(spec$cut)) methods::slot(data, name) <- spec$cut[[name]]
+  eval_bart_spec(spec$call, data, spec$control, spec$env,
+                 identical(object$range.route, "supplied") && !is.null(object$range.bart))$data
+}
+
 # Builds the one dbarts sampler a restored fit drives, holding every chain:
 # dbarts.h has no creation entry, so it is a dbartsSampler object built here
 # from the (control, model, data) triple and handed the saved forests of every
@@ -249,7 +303,7 @@ get_samples <- function(expr, include_warmup, only_warmup)
 # the dead-pointer rebuild after a reload is getBartSampler's below, not
 # dbarts's transparent re-creation.
 restoreBartSampler <- function(control, model, data, state, range = NULL) {
-  if (!is.null(range) && !is.null(data@offset))
+  if (!is.null(range) && !is.null(stats::model.offset(stats::model.frame(data))))
     stop("internal error: cannot restore the BART sampler of a continuous fit from data carrying an offset")
   sampler <- new("dbartsSampler", control, model, data)
   if (!is.null(range)) install_bart_range(sampler, range)
@@ -298,8 +352,8 @@ refuse_unstored_draws <- function(object, type, verb) {
 
 # Return the live dbarts sampler for `object`, rebuilding it from the retained
 # serializable state (object$state.bart) when the live pointer has died in a
-# fresh session after reload. The training design matrix, dropped from the
-# retained bundle to keep it n-independent, is re-spliced from $bartData. The
+# fresh session after reload. The sampler's data, which the retained bundle
+# does not keep, is made again from $bartData (rebuild_bart_data). The
 # rebuilt sampler is cached in object$bart_env (a reference cell), so a
 # reloaded fit rebuilds at most once and holds it for the session; the
 # in-session path returns the original live sampler untouched.
@@ -311,10 +365,7 @@ getBartSampler <- function(object) {
     return(env$ptr)
   require_kept_trees(object, "the bart component")
   restore <- object$state.bart
-  data.bart <- restore$data
-  data.bart@x <- object$bartData@x
-  data.bart@x.test <- object$bartData@x.test
-  ptr <- restoreBartSampler(restore$control, restore$model, data.bart,
+  ptr <- restoreBartSampler(restore$control, restore$model, rebuild_bart_data(object),
                             restore$state, object$range.bart)
   if (!is.null(env)) env$ptr <- ptr
   ptr

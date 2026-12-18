@@ -501,14 +501,15 @@ bart_range_vector <- function(pair, weights, n)
 # no other pair's middle.
 install_bart_range <- function(sampler, pair)
 {
-  y <- sampler$data@y
+  frame <- stats::model.frame(sampler$data)
+  y <- stats::model.response(frame)
   # updateState = FALSE explicitly: dbarts's setters default to following
   # control@updateState, and the state of a sampler that has not run or is
   # about to be restored must not be populated by them.
   # dbarts reads the range over the rows of positive weight and keeps the one
   # in force where those hold fewer than two values, so with fewer than two
   # such rows every row goes in for the two calls and the weights come back
-  weights <- sampler$data@weights
+  weights <- stats::model.weights(frame)
   all_in <- length(weights) > 0L && sum(weights > 0) < 2L
   if (all_in) sampler$setWeights(rep_len(1, length(y)), updateState = FALSE)
   sampler$setResponse(bart_range_vector(pair, if (!all_in) weights, length(y)),
