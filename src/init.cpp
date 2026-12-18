@@ -13,7 +13,7 @@ using std::snprintf;
 
 #include <algorithm> // min, find_if_not, remove_if
 #include <cctype> // isalnum, isspace
-#include <cmath> // sqrt
+#include <cmath> // sqrt, isfinite
 #include <cstdint>
 #include <cstring> // memcpy
 #include <exception>
@@ -132,9 +132,11 @@ namespace {
     /// its type says.
     std::vector<double> stanOffset;
     /// Under the logit reference (Sampler::logitReference), the parametric
-    /// part's response (y - 1/2) / omega and weights w omega, from each
-    /// draw's Polya-Gamma precisions omega; empty otherwise.
+    /// part's response (y - 1/2) / omega, from each draw's Polya-Gamma
+    /// precisions omega; empty otherwise.
     std::vector<double> stanResponse;
+    /// Under the logit reference, the parametric part's weights w omega, from
+    /// the same precisions; empty otherwise.
     std::vector<double> stanWeights;
     /// Where the draw callback records the run in progress: valid only
     /// during the run whose list it was aimed at.
@@ -244,7 +246,8 @@ namespace {
     std::size_t storageLength;
     
     Sampler() :
-      link(ResponseLink::identity), logitReference(false), userOffset(NULL), offsetType(OFFSET_DEFAULT), weightTotal(0.0),
+      link(ResponseLink::identity), logitReference(false), userOffset(NULL), offsetType(OFFSET_DEFAULT),
+      weightTotal(0.0),
       bartSampler(NULL),
       numObservations(0), numTestObservations(0), numPredictors(0),
       bartThin(1), kIsSampled(false), keepTrees(false), keepFits(true),
@@ -345,10 +348,12 @@ namespace {
 
   /// Hands a BART draw to the chain's parametric part: fit, the draw less the
   /// offset it was drawn under, becomes its offset, and a probit response's
-  /// latents its response. latents is NULL off a probit response: a logit
-  /// one's parametric part reads the observed 0 or 1, and nothing of the
-  /// forest's Polya-Gamma latents, which each sweep draws afresh before its
-  /// trees.
+  /// latents its response. A logit response's parametric part reads the
+  /// observed 0 or 1 and latents is NULL, except under the logit reference
+  /// (Sampler::logitReference), where latents are the Polya-Gamma precisions
+  /// omega the draw's trees were drawn from and become its weights w omega and
+  /// its response (y - 1/2) / omega. Throws where a row of nonzero weight has
+  /// no positive, finite precision.
   void handOff(const Sampler& sampler, ParametricChain& chain, const double* fit,
                const double* latents)
   {
@@ -363,13 +368,21 @@ namespace {
     }
     chain.sampler->setOffset(chain.stanOffset.data());
     if (sampler.logitReference) {
-      // latents are the precisions omega the draw's trees were drawn from; a
-      // row of weight 0 carries none the likelihood reads
+      if (latents == NULL)
+        throw std::runtime_error("the BART sampler handed over no Polya-Gamma precisions");
+      // a row of weight 0 carries nothing the likelihood reads
       for (std::size_t j = 0; j < n; ++j) {
         const double w = sampler.weights.empty() ? 1.0 : sampler.weights[j];
-        const bool active = w != 0.0 && latents[j] > 0.0;
-        chain.stanWeights[j] = active ? w * latents[j] : 0.0;
-        chain.stanResponse[j] = active ? (sampler.response[j] - 0.5) / latents[j] : 0.0;
+        if (w == 0.0) {
+          chain.stanWeights[j] = 0.0;
+          chain.stanResponse[j] = 0.0;
+          continue;
+        }
+        if (!(latents[j] > 0.0) || !std::isfinite(latents[j]))
+          throw std::runtime_error("the BART sampler handed over a Polya-Gamma precision that is not "
+                                   "positive and finite");
+        chain.stanWeights[j] = w * latents[j];
+        chain.stanResponse[j] = (sampler.response[j] - 0.5) / latents[j];
       }
       chain.sampler->setWeights(chain.stanWeights.data());
       chain.sampler->setResponse(chain.stanResponse.data());
