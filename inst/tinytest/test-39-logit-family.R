@@ -203,6 +203,50 @@ if (level_move_supported(family = binomial)) {
   expect_identical(on$stan, off$stan)
 }
 
+# ---- the logit reference ---------------------------------------------------
+# The option stan4bart.logit_reference, for tests only, has a logit fit's
+# parametric step condition on the forest's Polya-Gamma precisions omega, a
+# Gaussian at sd 1 with weights omega on (y - 1/2) / omega. Off logit it
+# changes nothing; on logit it is another sampler of the same posterior.
+if (at_home()) local({
+  with_reference <- function(value, expr) {
+    op <- options(stan4bart.logit_reference = value)
+    on.exit(options(op))
+    expr
+  }
+  same_draws <- function(on, off, what) {
+    expect_identical(on$stan, off$stan, info = what)
+    expect_identical(on$bart_train, off$bart_train, info = what)
+  }
+  same_draws(with_reference(TRUE, small_fit()), with_reference(FALSE, small_fit()), "probit")
+  gaussian_fit <- function()
+    stan4bart(y ~ bart(u + v) + x + (1 | g), df, verbose = -1L, chains = 1L, cores = 1L, warmup = 10L,
+              iter = 20L, seed = 1L, bart_args = list(n.trees = 5L))
+  same_draws(with_reference(TRUE, gaussian_fit()), with_reference(FALSE, gaussian_fit()), "gaussian")
+
+  logit_fit <- function()
+    stan4bart(yb ~ bart(u + v) + x + (1 | g), df, family = binomial, verbose = -1L, chains = 2L, cores = 1L,
+              warmup = 300L, iter = 2300L, seed = 39L, bart_args = list(n.trees = 15L))
+  on <- with_reference(TRUE, logit_fit())
+  off <- with_reference(FALSE, logit_fit())
+  expect_identical(on$family$link, "logit")
+  expect_true(any(on$bart_train != off$bart_train))
+  # a coarse band: the two samplers' means differ here by under a tenth of a
+  # posterior sd, and a parametric step conditioned wrongly moves them by many
+  for (name in "x") {
+    draws_on <- extract(on, "fixef")[name, ]
+    draws_off <- extract(off, "fixef")[name, ]
+    expect_true(abs(mean(draws_on) - mean(draws_off)) < 0.4 * sd(draws_off),
+                info = sprintf("%s: mean %.3f under the reference, %.3f off it, sd %.3f", name,
+                               mean(draws_on), mean(draws_off), sd(draws_off)))
+  }
+  scale_on <- sqrt(c(extract(on, "Sigma")$g))
+  scale_off <- sqrt(c(extract(off, "Sigma")$g))
+  expect_true(abs(mean(scale_on) - mean(scale_off)) < 0.4 * sd(scale_off),
+              info = sprintf("the group sd: mean %.3f under the reference, %.3f off it, sd %.3f",
+                             mean(scale_on), mean(scale_off), sd(scale_off)))
+})
+
 # ---- the target ------------------------------------------------------------
 # A forest with no signal leaves the coefficients' posterior where glmer's
 # logit estimates are.
