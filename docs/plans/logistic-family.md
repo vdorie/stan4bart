@@ -551,3 +551,100 @@ for his ratification.
   benchmarks/R/level-shift-exact.R quick logistic` and `... quick logistic-latent` passing, with the recorded
   mutants' failing statistics; the full dbarts suite; snapshots; sanitizer build of tests/cpp.
 - S3: bartCause's touched test files pass against the stan4bart built from S1.
+
+## Landing
+
+### S2 (2026-12-17, branch logistic-family-s2)
+
+Runs on the x86 box (i3-14100, Ubuntu 24.04, R 4.6.1, gcc 13.3), two cores, against stan4bart's package code at
+9dcb746 (the branch edits only benchmarks/) and dbarts 26fef62a9 in its shipped build; the library is named in
+each row (`ship`, or `mut1` to `mut3` for the SBC mutants, built by `sbc-binary.R mutant-build`). Sizes and run
+order were set by an audit of the pilot costs, ahead of the runs: the mutants first, each stopping at the first
+100-replicate check it fails; a correct arm stops early only on a fail at a tenth of the threshold and passes only
+at full N; a passing mutant runs alone at n 400; the census adds a third test; the level bar's off arm at 25 fits
+unless an on fit passes 1.01. Raw outputs are not kept in the repository.
+
+Triggers, for the maintainer, first:
+- C10 fires. Mutant (i), the trees reading omega drawn before the WALNUTS step moved eta on every other sweep,
+  passes SBC at n 100, N 1000 and at n 400, N 2000, so the rule fixed before the runs calls for alternative
+  (b), the omega-conditioned reference sampler, as a test-only route with long runs compared against it
+  (about 3 agent hours, 0.5 core-hour). The mutant does change the draws (from the first sampling draw, at a
+  fixed seed, against the shipped build); its effect on these 11 quantities sits under what N 2000 resolves
+  (every rank-normal mean within 0.1 sd, every sd within 0.98 to 1.03). It also broke one fit in 2000 at n 400
+  (replicate 682: k could not be drawn, k = 8.8e-165), which the correct build fits.
+- C9's coverage trigger fires, under both links alike (below): f at the IHDP 95th-percentile row is covered in
+  36 of 50 replicates for logit and for probit. No ESS-per-second ratio is under 0.75; logit is faster on
+  every quantity.
+- The per-iteration ratio is under 2 (1.87); the row was measured with one other core of the box busy, so the
+  quiet-box row is still to record.
+
+- Parametric part against rstanarm (compare-rstanarm-logit.R; rstanarm 2.32.2, 4 chains of 10000 kept;
+  stan4bart 4 chains of 10000 kept at seeds 1 to 4): `VERDICT compare-rstanarm-logit: PASS (4 stan4bart seeds
+  against rstanarm, |z| <= 4 on every mean and sd)`, worst |z| 3.33 on a mean (seed 2), 1.73 on an sd. The prior
+  check passed first: bernoulli.stan builds the decov factor at dispersion 1 (its lines 128 and 138), and the
+  adjusted coefficient scales agree (4.38402, 4.26013). The design is the binary_multilevel tier's,
+  `(1 + Xr1 | g) + (1 | g2)`, so the correlation and slope sd are gated beside the plan's intercept sds.
+- SBC (sbc-binary.R; the n 100 design: 10 groups, one fixed covariate, 20 trees, k sampled, the level move on;
+  one chain, warmup 500, the kept draws lengthened until the smallest bulk ESS over the 11 quantities exceeds 99,
+  then thinned to 99; ranks in 20 bins, threshold 0.001 / 22 = 4.55e-5; "short" counts replicates that reached
+  64000 kept draws below that ESS). The eleventh quantity is the linear predictor at row 1.
+  - Mutant iii (the forest run as probit under a logit parametric step), `mut3`, n 100: `VERDICT sbc-binary [mut3
+    logit]: FAIL at N = 100, 4 short`, log k p 8.9e-24 (rank-normal mean 0.94, sd 1.14), the log-likelihood
+    3.9e-12; without the 4 short replicates the same (log k 1.0e-23).
+  - Mutant ii (the parametric part handed the fit of the draw before last), `mut2`: n 100 `PASS at N = 1000, 0
+    short` (smallest p 1.7e-4, the mean of f, rank-normal sd 0.89; the log-likelihood 3.4e-4); n 400 `FAIL at
+    N = 200, 3 short`, the intercepts' mean p 2.7e-6 (rank-normal mean -0.05, sd 0.69; without the short
+    replicates 2.2e-6).
+  - Mutant i (dbarts' augmentation draw skipped on every other sweep), `mut1`: n 100 `PASS at N = 1000, 1 short`
+    (smallest p 0.038, the linear predictor at row 1; every rank-normal mean within 0.09); n 400 `VERDICT
+    sbc-binary [mut1-n400 logit]: PASS at N = 1998, 57 short (smallest p 0.0111, loglik)`, every rank-normal
+    mean within 0.1 and sd within 0.98 to 1.03. Of the 2000 replicates, 682 ended in an error (k cannot be
+    drawn, k = 8.8e-165; the correct build fits it, 5052 kept draws) and 681, in the same batch, went unrecorded;
+    the run resumed at 683 with errors recorded (`SBC_SKIP_ERRORS`). It passes at the largest size: C10 fires.
+  - Correct, probit (`ship`, n 100): `VERDICT sbc-binary [correct probit]: PASS at N = 1000, 32 short (smallest
+    p 0.04, log_k)`; every rank-normal mean within 0.05 and sd within 0.94 to 1.02. The first SBC record of the
+    probit sampler, with the level move on.
+  - Correct, logit (`ship`, n 400, the size the mutants settled at): `VERDICT sbc-binary [correct-n400 logit]:
+    PASS at N = 1000, 26 short (smallest p 0.0135, beta)`; every rank-normal mean within 0.09 and sd within 0.95
+    to 1.03. Power at N 1000 as the plan states it (a 0.25 sd shift caught 95 percent of the time, a scale of
+    0.85 74 percent). The logit arm was not run at n 100 (run order: once, at the settled size); mutant iii's
+    fail at n 100 stands beside the probit arm's pass there on the same harness.
+- Logit baseline: posterior-baselines-9dcb746.rds, the current MANIFEST row: the five tiers of 66ba0d7
+  unchanged and binary_multilevel_logit at the 96 reference seeds (every chain healthy), DBARTS_SHA 26fef62a9
+  recorded in the tier. At its test seeds on the recording build: `VERDICT [binary_multilevel_logit]: PASS`,
+  55 of 55 means (worst ratio 2.29), 55 of 55 sds (worst 1.022). compare-all gates the tier.
+- Stuck chains (stuck-chains.R census, the tier's control, 32 chains at seeds 1 to 4 per link): `VERDICT
+  stuck-chains census: PASS (logit 0 of 128 stuck; pass is 0)`, one-sided 95 percent bound 2.3 percent; probit
+  0 of 128. Step ratios 0.91 to 1.09 (logit), 0.80 to 1.14 (probit). Third test, the smallest bulk ESS over the
+  fixed effects and log group sds: logit 48 at the least (median 312), probit 71 (median 194). lp__ bulk ESS:
+  logit 16 at the least (2 chains under 30, median 140), probit 2071; under logit lp__ moves with the forest, so
+  the plan's lp__ test has little room there and the third test is the one that reads a frozen parametric block.
+- Far start (stuck-chains.R far-start, 20 fits per link): `VERDICT stuck-chains far-start: PASS (logit 0, probit
+  5, margin 2)`; logit's largest z 1.02, probit's 9.89 (walnuts.md recorded 4 of 20 for probit).
+- Level bar (bench-level.R, cell binary-logit): split R-hat of the intercepts' mean over 1.01 in 0 of 100 fits
+  with the move on (largest 1.0009) and 0 of 25 off (largest 1.0029); on worse than off, one-sided Fisher p = 1.
+  The bar (at most 5 of 100) holds.
+- The flip condition (C9; logit-mixing-report.R, reported, not gated). ESS per second, medians, logit over
+  probit, each link fit to data drawn under it: the level bar's binary cells (100 logit fits, 20 probit, move
+  on) 2.08 for the mean expected value and 4.25, 2.44, 1.71, 2.88 and 5.72 at the five rows; IHDP (bartc's
+  stan4bart route as `stan4bart(y ~ bart(covariates + z) + (1 | site), treatment = z)`, 50 replicates per
+  link) 1.58 for the ATE, 1.66 for the mean, 1.30 to 1.48 at the five rows. No ratio is under 0.75. The bench
+  cell draws its logit data from the probit cell's linear predictor (plogis in place of pnorm), weaker data on
+  the probability scale, which may flatter logit's ESS there; the IHDP arm scales the logit linear predictor by
+  qlogis(0.15) / qnorm(0.15), so its two links see near-identical probabilities. IHDP coverage, logit and
+  probit: the ATE 45 and 45 of 50 (widths 0.159, 0.157), the mean 47 and 46, the five rows 50, 48, 45, 48, 36
+  and 50, 48, 45, 48, 36. `VERDICT logit-mixing-report: TRIGGERED`, by coverage only: f at the 95th-percentile
+  row, 36 of 50 under both links against the range 44 to 50 (pbinom 1e-7 at 0.95). There the truth is 0.982
+  (logit) and 0.992 (probit) and the mean estimate 0.937 and 0.947, a shrinkage toward the center of about
+  1.5 estimate sds that both links share (the same row covered or missed in 46 of 50 paired replicates): a
+  property of the forest's fit at an extreme row, not of the link.
+- Time (bench-perf.R links, the binary_multilevel tier fit under each link, alternating, each arm's minimum
+  over rounds of the warm per-iteration median): `VERDICT links: per-iteration probit 182.2 us, logit 340.6 us
+  (minima over 15 rounds); ratio 1.869`; at 5 rounds 1.905, inside 1.90 to 2.10, hence the 15. Per round the
+  ratio ran 1.86 to 1.91. Measured while another job held one of the box's other cores (load about 2), so not
+  the quiet-box row the plan asks for; the pilot on a quiet box (load 0.6, one round) read 1.86. The
+  quiet-box row is still to record. Under 2, so no profile is owed.
+
+Cost: about 19 core-hours on the box (phase 2's runs 18.9, the pilots 0.3, the timing 0.1), against the plan's
+11.5, 15.5 with the enlarged arm: mutants i and ii both forced n 400, and mutant i ran to N 2000 there (5.2
+core-hours alone), with the box shared by another agent's jobs for most of the night.
