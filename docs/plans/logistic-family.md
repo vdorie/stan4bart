@@ -648,3 +648,39 @@ Triggers, for the maintainer, first:
 Cost: about 19 core-hours on the box (phase 2's runs 18.9, the pilots 0.3, the timing 0.1), against the plan's
 11.5, 15.5 with the enlarged arm: mutants i and ii both forced n 400, and mutant i ran to N 2000 there (5.2
 core-hours alone), with the box shared by another agent's jobs for most of the night.
+
+### S2, the C10 reference route (2026-12-18)
+
+C10 fired, so alternative (b) was built as a test-only route: the option `stan4bart.logit_reference` makes a logit
+fit's parametric step condition on the forest's Polya-Gamma precisions omega, as the Gaussian likelihood at sd 1
+with weights w omega on the response (y - 1/2) / omega, refreshed at each draw's hand-off from the latents
+channel (`WalnutsSampler::setWeights` is new). It is plain Gibbs on the joint of the forest, the parametric part
+and omega: after the augmentation draw dbarts' sweep runs only the zero-sum level shift, which leaves the fits
+alone, the trees and k, so the omega handed over is the one the trees were drawn from; stan4bart's level and
+ridge moves leave the linear predictor alone; the collapsed rescaling move integrates omega out and the
+augmentation draw that follows completes it. Mutant (i) breaks that completion on every other sweep, so the
+route runs on the shipped build only.
+
+Harness `logit-reference.R`, rule fixed in its header before any run: the binary_multilevel_logit tier's data,
+64 quantities (the fixed effect, three group sds and the correlation, 50 random effects, each factor's
+intercepts' mean, log k, the mean expected value and the expected value at rows 1 to 5); each arm 8 chains of
+10000 kept after 1000 warmup at each of 4 seeds; PASS when all 128 |z| (means and sds, combined posterior MCSEs)
+are at most 4, a false fail about 0.8 percent. The rule's resolution is about 0.07 posterior sd on log k and
+0.02 to 0.04 elsewhere (bulk ESS per arm: least 8200 to 9600, median 100000 to 117000; R-hat at most 1.006).
+
+- The gate, route (a) on the shipped build against route (b): `VERDICT logit-reference [a ship vs b ship
+  (gate)]: PASS (0 of 128 |z| over 4; largest |z| 3.25 on the mean, 1.98 on the sd; largest mean shift 0.0143
+  posterior sd)`. Against route (b) at fresh seeds 5 to 8, also PASS (largest |z| 2.77). Route (b) against
+  itself across the two seed sets: PASS (largest 3.35, on the same random effect as the gate's 3.25).
+- Mutant (i) is caught: route (a) on `mut1` against route (b), `FAIL (1 of 128 |z| over 4; largest |z| 4.25 on
+  the mean)`; at fresh seeds 5 to 8 for both arms, `FAIL (1 of 128; largest |z| 5.02)`. Both fails fall on the
+  expected value at rows 2 and 5, the two rows near 0.86, lowered by 0.02 to 0.03 posterior sd, with the mean
+  expected value's sd widened (|z| on the sd 3.3 to 3.5); against route (a) on the shipped build the same rows
+  move the same way (seeds 1 to 4, largest |z| 3.82, a pass; seeds 5 to 8, 4.67, a fail). A bias this small is
+  under what SBC resolves at N 2000; the reference route, at about 0.1 core-hour an arm, reaches it.
+- stan4bart's test suite with the branch built (`NOT_CRAN=true`, the x86 box): 1 of 4123 fails,
+  test-31-warmup-far-start.R at init_r 10, seed 16 (a gaussian fit; max |chain mean - lmer| / se 37.3). Main's
+  build (9dcb746) gives the same value, so the fail is the x86 box's draw, not this branch.
+- The quiet-box timing row is still to record: the box was not quiet while this ran.
+
+Cost: about 0.6 core-hours (the five arms 0.3, the builds and the test suite the rest).
