@@ -111,7 +111,12 @@ draw_forest_prior <- function(design, link, n) {
   control@n.chains <- 1L
   control@seed <- NA_integer_
   draw <- dbarts:::dbartsSampler$new(control, sampler$model, sampler$data)
-  xt <- dbarts::extract(draw, "predictors")
+  # the predictors as the numeric matrix the engine holds: the frame less its
+  # response, a factor as its 0-based codes
+  frame <- model.frame(draw$data)
+  frame <- frame[-attr(attr(frame, "terms"), "response")]
+  xt <- do.call(cbind, lapply(frame, function(v) if (is.factor(v)) as.integer(v) - 1L else v))
+  storage.mode(xt) <- "double"
   forests <- dbarts:::drawPriorForests(draw, xt, NULL, n, 1L, FALSE)
   list(f = do.call(rbind, forests$fits),
        k = vapply(forests$hyperparameters, function(h) h$k, 0),
