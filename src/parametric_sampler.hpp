@@ -125,6 +125,9 @@ struct ParametricSampler {
   /// \brief Refresh the conditioning data between Gibbs transitions.
   virtual void setOffset(const double* offset) = 0;
   virtual void setResponse(const double* y) = 0;
+  /// \brief Replace the likelihood's per-row weights; only on a target built
+  ///        with weights (\c has_weights).
+  virtual void setWeights(const double* weights) = 0;
 
   virtual void setVerbose(int level) = 0;
 

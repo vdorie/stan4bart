@@ -131,6 +131,11 @@ namespace {
     /// The parametric part's offset: the BART fit, with the user's offset as
     /// its type says.
     std::vector<double> stanOffset;
+    /// Under the logit reference (Sampler::logitReference), the parametric
+    /// part's response (y - 1/2) / omega and weights w omega, from each
+    /// draw's Polya-Gamma precisions omega; empty otherwise.
+    std::vector<double> stanResponse;
+    std::vector<double> stanWeights;
     /// Where the draw callback records the run in progress: valid only
     /// during the run whose list it was aimed at.
     stan4bart::BartResultBuffers results;
@@ -170,6 +175,11 @@ namespace {
     int verbose;
     int refresh;
     ResponseLink link;
+    /// A reference for tests only: a logit fit whose parametric part
+    /// conditions on the forest's Polya-Gamma precisions as a weighted
+    /// Gaussian at sd 1, in place of the Bernoulli-logit likelihood with them
+    /// integrated out.
+    bool logitReference;
     const double* userOffset;
     UserOffsetType offsetType;
     /// The response the fit's in-sample error is taken against: the observed
@@ -234,7 +244,7 @@ namespace {
     std::size_t storageLength;
     
     Sampler() :
-      link(ResponseLink::identity), userOffset(NULL), offsetType(OFFSET_DEFAULT), weightTotal(0.0),
+      link(ResponseLink::identity), logitReference(false), userOffset(NULL), offsetType(OFFSET_DEFAULT), weightTotal(0.0),
       bartSampler(NULL),
       numObservations(0), numTestObservations(0), numPredictors(0),
       bartThin(1), kIsSampled(false), keepTrees(false), keepFits(true),
@@ -352,7 +362,20 @@ namespace {
         for (std::size_t j = 0; j < n; ++j) chain.stanOffset[j] += sampler.userOffset[j];
     }
     chain.sampler->setOffset(chain.stanOffset.data());
-    if (latents != NULL) chain.sampler->setResponse(latents);
+    if (sampler.logitReference) {
+      // latents are the precisions omega the draw's trees were drawn from; a
+      // row of weight 0 carries none the likelihood reads
+      for (std::size_t j = 0; j < n; ++j) {
+        const double w = sampler.weights.empty() ? 1.0 : sampler.weights[j];
+        const bool active = w != 0.0 && latents[j] > 0.0;
+        chain.stanWeights[j] = active ? w * latents[j] : 0.0;
+        chain.stanResponse[j] = active ? (sampler.response[j] - 0.5) / latents[j] : 0.0;
+      }
+      chain.sampler->setWeights(chain.stanWeights.data());
+      chain.sampler->setResponse(chain.stanResponse.data());
+    } else if (latents != NULL) {
+      chain.sampler->setResponse(latents);
+    }
   }
 
   /// The chain's BART offset from its current parametric draw. A user offset
@@ -852,6 +875,10 @@ extern "C" {
       chain.sampler->setVerbose(sampler.verbose);
       chain.bartOffset.resize(n);
       chain.stanOffset.resize(n);
+      if (sampler.logitReference) {
+        chain.stanResponse.resize(n);
+        chain.stanWeights.resize(n);
+      }
       chain.levelMove = sampler.stanControl.level_move;
     }
     for (const std::string& name : sampler.chains[0].sampler->sample_writer.names)
@@ -910,7 +937,7 @@ extern "C" {
     // hand-off; the draw is recorded into a one-draw list and dropped.
     unsigned int channels = DBARTS_DRAW_TRAIN | DBARTS_DRAW_VARCOUNT;
     if (sampler.numTestObservations > 0) channels |= DBARTS_DRAW_TEST;
-    if (sampler.link == ResponseLink::probit) channels |= DBARTS_DRAW_LATENTS;
+    if (sampler.link == ResponseLink::probit || sampler.logitReference) channels |= DBARTS_DRAW_LATENTS;
     dbarts_sampler_setDrawCallback(bartSampler, recordDraw, &sampler, channels);
     PROTECT(allocateChainResults(sampler, 1));
     for (ParametricChain& chain : sampler.chains) chain.fitRmse.assign(1, 0.0);
@@ -1309,6 +1336,10 @@ void initializeSamplerFromExpression(Sampler& sampler, SEXP commonControlExpr)
   SEXP responseExpr = rc_getListElement(commonControlExpr, "response");
   if (!Rf_isReal(responseExpr)) Rf_error("internal error: the response is not a real vector");
   sampler.response.assign(REAL(responseExpr), REAL(responseExpr) + rc_getLength(responseExpr));
+
+  SEXP logitReferenceExpr = rc_getListElement(commonControlExpr, "logit_reference");
+  sampler.logitReference = logitReferenceExpr != R_NilValue && Rf_asLogical(logitReferenceExpr) == TRUE &&
+    sampler.link == ResponseLink::logit;
 
   SEXP weightsExpr = rc_getListElement(commonControlExpr, "weights");
   if (weightsExpr != R_NilValue && rc_getLength(weightsExpr) > 0) {

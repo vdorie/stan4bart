@@ -55,6 +55,7 @@ struct WalnutsSampler : public ParametricSampler {
 
   void setOffset(const double* offset) override;
   void setResponse(const double* y) override;
+  void setWeights(const double* weights) override;
   void setVerbose(int level) override;
 
   /// \brief What the level move's rebuild check reads: a frozen sampler is

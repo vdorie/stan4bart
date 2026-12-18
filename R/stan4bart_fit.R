@@ -550,6 +550,19 @@ stan4bart_fit <-
   data.stan$y <- y
   data.stan$weights <- weights
   data.stan$offset_ <- numeric(length(y))
+
+  # A reference for tests only (option stan4bart.logit_reference): under logit
+  # the parametric step conditions on the forest's Polya-Gamma precisions
+  # omega, as the Gaussian likelihood at sd 1 with weights w omega on the
+  # response (y - 1/2) / omega, which each draw's hand-off refreshes. It
+  # starts from dbarts' cold start of the precisions, 1/4.
+  logit_reference <- isTRUE(getOption("stan4bart.logit_reference")) && identical(family$link, "logit")
+  if (logit_reference) {
+    data.stan$link <- 1L
+    data.stan$has_weights <- TRUE
+    data.stan$weights <- (if (length(weights) > 0L) weights else rep(1, length(y))) / 4
+    data.stan$y <- 4 * (y - 0.5)
+  }
   
 
   if (is_continuous) {
@@ -836,7 +849,8 @@ stan4bart_fit <-
                           compiled_callback = callback$compiled,
                           callback_length = callback$length,
                           chunk = test_option_count("stan4bart.chunk"),
-                          fail_chain = test_option_count("stan4bart.fail_chain"))
+                          fail_chain = test_option_count("stan4bart.fail_chain"),
+                          logit_reference = logit_reference)
 
   if (verbose > 0L)
     cat("fitting ", chains, if (chains > 1L) " chains" else " chain", " on ", n_threads,

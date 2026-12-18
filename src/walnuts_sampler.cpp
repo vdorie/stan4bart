@@ -12,6 +12,7 @@
 #include <limits>
 #include <optional>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -829,6 +830,14 @@ void WalnutsSampler::setOffset(const double* offset) {
 
 void WalnutsSampler::setResponse(const double* y) {
   std::memcpy(impl_->model.y_.data(), y,
+              static_cast<size_t>(impl_->model.N) * sizeof(double));
+  impl_->logp_stale = true;
+}
+
+void WalnutsSampler::setWeights(const double* weights) {
+  if (!impl_->model.has_weights)
+    throw std::logic_error("internal error: weights set on a target built without them");
+  std::memcpy(impl_->model.weights.data(), weights,
               static_cast<size_t>(impl_->model.N) * sizeof(double));
   impl_->logp_stale = true;
 }
