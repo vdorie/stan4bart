@@ -30,8 +30,8 @@
 #   Rscript benchmarks/R/compare-posterior.R compare <tier> [baseline.rds [seed ...]]
 #   Rscript benchmarks/R/compare-posterior.R compare-all [baseline.rds]
 # tiers: continuous_nc1 continuous_nc2 continuous_nc3 weighted_continuous
-#        binary_multilevel, and binary_multilevel_logit in a baseline that
-#        holds it (compare-all gates the tiers GATED_TIERS names)
+#        binary_multilevel binary_multilevel_logit (compare-all gates the
+#        tiers GATED_TIERS names)
 # The baseline defaults to the MANIFEST's current row and the seeds to the
 # tier's test seeds. Set STAN4BART_BENCH_CORES to fit on fewer cores than the
 # stored control's (the draws do not depend on it).
@@ -44,7 +44,7 @@ if (!file.exists(.rpb)) .rpb <- "benchmarks/R/record-posterior-baselines.R"
 source(.rpb, local = FALSE)   # fit_tier, summarize_fit, chain_health, reference_summary, test_seeds
 
 GATED_TIERS <- c("continuous_nc1", "continuous_nc2", "continuous_nc3",
-                 "weighted_continuous", "binary_multilevel")
+                 "weighted_continuous", "binary_multilevel", "binary_multilevel_logit")
 
 K_MEAN <- 4          # pre-registered mean-tolerance multiplier
 SD_LO  <- 0.80       # pre-registered sd-ratio band
