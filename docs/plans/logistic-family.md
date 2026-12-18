@@ -666,7 +666,8 @@ Harness `logit-reference.R`, rule fixed in its header before any run: the binary
 intercepts' mean, log k, the mean expected value and the expected value at rows 1 to 5); each arm 8 chains of
 10000 kept after 1000 warmup at each of 4 seeds; PASS when all 128 |z| (means and sds, combined posterior MCSEs)
 are at most 4, a false fail about 0.8 percent. The rule's resolution is about 0.07 posterior sd on log k and
-0.02 to 0.04 elsewhere (bulk ESS per arm: least 8200 to 9600, median 100000 to 117000; R-hat at most 1.006).
+0.02 to 0.04 elsewhere (bulk ESS per arm: least 8165 to 9609, median 99106 to 116689; R-hat at most 1.0045 per
+arm, 1.0081 per seed).
 
 - The gate, route (a) on the shipped build against route (b): `VERDICT logit-reference [a ship vs b ship
   (gate)]: PASS (0 of 128 |z| over 4; largest |z| 3.25 on the mean, 1.98 on the sd; largest mean shift 0.0143
@@ -674,8 +675,8 @@ are at most 4, a false fail about 0.8 percent. The rule's resolution is about 0.
   itself across the two seed sets: PASS (largest 3.35, on the same random effect as the gate's 3.25).
 - Mutant (i) is caught: route (a) on `mut1` against route (b), `FAIL (1 of 128 |z| over 4; largest |z| 4.25 on
   the mean)`; at fresh seeds 5 to 8 for both arms, `FAIL (1 of 128; largest |z| 5.02)`. Both fails fall on the
-  expected value at rows 2 and 5, the two rows near 0.86, lowered by 0.02 to 0.03 posterior sd, with the mean
-  expected value's sd widened (|z| on the sd 3.3 to 3.5); against route (a) on the shipped build the same rows
+  expected value at rows 2 and 5, the two rows near 0.86, lowered by 0.02 to 0.03 posterior sd, with the
+  expected values' sds widened (|z| on the sd up to 3.45); against route (a) on the shipped build the same rows
   move the same way (seeds 1 to 4, largest |z| 3.82, a pass; seeds 5 to 8, 4.67, a fail). A bias this small is
   under what SBC resolves at N 2000; the reference route, at about 0.1 core-hour an arm, reaches it.
 - stan4bart's test suite with the branch built (`NOT_CRAN=true`, the x86 box): 1 of 4123 fails,
