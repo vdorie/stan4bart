@@ -557,12 +557,13 @@ for his ratification.
 ### S2 (2026-12-17, branch logistic-family-s2)
 
 Runs on the x86 box (i3-14100, Ubuntu 24.04, R 4.6.1, gcc 13.3), two cores, against stan4bart's package code at
-9dcb746 (for these runs the branch edited only benchmarks/; the C10 section below adds package code) and dbarts 26fef62a9 in its shipped build; the library is named in
-each row (`ship`, or `mut1` to `mut3` for the SBC mutants, built by `sbc-binary.R mutant-build`). Sizes and run
-order were set by an audit of the pilot costs, ahead of the runs: the mutants first, each stopping at the first
-100-replicate check it fails; a correct arm stops early only on a fail at a tenth of the threshold and passes only
-at full N; a passing mutant runs alone at n 400; the census adds a third test; the level bar's off arm at 25 fits
-unless an on fit passes 1.01. Raw outputs are not kept in the repository.
+9dcb746 (for these runs the branch edited only benchmarks/; the C10 section below adds package code) and dbarts
+26fef62a9 in its shipped build; the library is named in each row (`ship`, or `mut1` to `mut3` for the SBC mutants,
+built by `sbc-binary.R mutant-build`). Sizes and run order were set by an audit of the pilot costs, ahead of the
+runs: the mutants first, each stopping at the first 100-replicate check it fails; a correct arm stops early only on
+a fail at a tenth of the threshold and passes only at full N; a passing mutant runs alone at n 400; the census adds
+a third test; the level bar's off arm at 25 fits unless an on fit passes 1.01. Raw outputs are not kept in the
+repository.
 
 Triggers, for the maintainer, first:
 - C10 fires. Mutant (i), the trees reading omega drawn before the WALNUTS step moved eta on every other sweep,
