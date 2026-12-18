@@ -9,8 +9,12 @@
 # the control the walnuts-warmup census that found 5 of 32 chains stuck ran
 # at) and default sampler arguments. A chain is stuck when its sampling-phase
 # step size is under a tenth of the median chain's in its fit, or its lp__
-# bulk ESS is under 10 (the project's own thresholds). Pass: no logit chain
-# stuck (0 of 128 bounds the rate at 2.3 percent, one-sided 95 percent).
+# bulk ESS is under 10 (the plan's two tests, the project's own thresholds),
+# or its smallest bulk ESS over the fixed effects and the log group sds is
+# under 10 (a third test: lp__ moves with the forest under logit and with the
+# latents under probit, so a chain frozen in its parametric block can keep an
+# ordinary lp__ ESS). Pass: no logit chain stuck (0 of 128 bounds the rate at
+# 2.3 percent, one-sided 95 percent).
 #
 # far-start: test-31-warmup-far-start.R's binary design (n 200, two
 # coefficients and a forest on one column, 20 trees, init_r 30), a fit per
@@ -48,6 +52,23 @@ append_rows <- function(rows, outfile)
 
 library_name <- function() basename(dirname(find.package("stan4bart")))
 
+# Per chain, the smallest bulk ESS over the fixed effects and the log group
+# sds, the parameters a chain frozen in its parametric block would hold still
+# (lp__ keeps moving with the forest or the latents); "at" names the smallest.
+parameter_ess <- function(fit) {
+  fixef <- extract(fit, "fixef", combine_chains = FALSE)
+  draws <- lapply(dimnames(fixef)$predictor, function(p) fixef[p, , , drop = TRUE])
+  names(draws) <- dimnames(fixef)$predictor
+  Sigma <- extract(fit, "Sigma", combine_chains = FALSE)
+  for (g in names(Sigma)) for (i in seq_len(dim(Sigma[[g]])[1L]))
+    draws[[sprintf("log_sd %s:%s", g, dimnames(Sigma[[g]])[[1L]][i])]] <- 0.5 * log(Sigma[[g]][i, i, , ])
+  ess <- vapply(draws, function(d) apply(d, 2L, posterior::ess_bulk), numeric(ncol(draws[[1L]])))
+  ess <- matrix(ess, ncol = length(draws))
+  out <- apply(ess, 1L, min)
+  attr(out, "at") <- names(draws)[apply(ess, 1L, which.min)]
+  out
+}
+
 census <- function(link, seeds, outfile, control = CONTROL, chains = CENSUS_CHAINS) {
   tier <- if (identical(link, "logit")) "binary_multilevel_logit" else "binary_multilevel"
   tier_data <- build_tier_data(TIERS[[tier]])
@@ -63,14 +84,17 @@ census <- function(link, seeds, outfile, control = CONTROL, chains = CENSUS_CHAI
     step <- fit$adaptation$step_size
     lp <- fit$stan["lp__", , , drop = FALSE]
     ess <- vapply(seq_len(dim(lp)[3L]), function(cc) posterior::ess_bulk(lp[1L, , cc]), 0)
-    stuck <- step < STEP_FRACTION * median(step) | ess < ESS_FLOOR
+    par_ess <- parameter_ess(fit)
+    stuck_plan <- step < STEP_FRACTION * median(step) | ess < ESS_FLOOR
+    stuck <- stuck_plan | par_ess < ESS_FLOOR
     rows <- data.frame(kind = "census", link = link, seed = seed, chain = seq_along(step), step_size = step,
-                       step_ratio = step / median(step), lp_ess_bulk = ess, stuck = stuck, wall = wall,
+                       step_ratio = step / median(step), lp_ess_bulk = ess, par_ess_bulk = par_ess,
+                       par_ess_at = attr(par_ess, "at"), stuck_plan = stuck_plan, stuck = stuck, wall = wall,
                        library = library_name(), stringsAsFactors = FALSE)
     append_rows(rows, outfile)
-    cat(sprintf("census %s seed %d: %d of %d chains stuck (step / median %.3g to %.3g, lp__ ESS %.0f to %.0f), %.0f s\n",
-                link, seed, sum(stuck), length(stuck), min(rows$step_ratio), max(rows$step_ratio), min(ess),
-                max(ess), wall))
+    cat(sprintf("census %s seed %d: %d of %d chains stuck, %d by the plan's two tests (step / median %.3g to %.3g, lp__ ESS %.0f to %.0f, parameter ESS %.0f to %.0f), %.0f s\n",
+                link, seed, sum(stuck), length(stuck), sum(stuck_plan), min(rows$step_ratio), max(rows$step_ratio),
+                min(ess), max(ess), min(par_ess), max(par_ess), wall))
   }
 }
 
@@ -114,14 +138,16 @@ summarize_files <- function(files) {
   # a file holds one kind of row
   of_kind <- function(kind, columns)
     do.call(rbind, lapply(Filter(function(x) all(x$kind == kind), rows), function(x) x[columns]))
-  census_rows <- of_kind("census", c("link", "seed", "chain", "stuck", "step_ratio", "lp_ess_bulk"))
+  census_rows <- of_kind("census", c("link", "seed", "chain", "stuck", "stuck_plan", "step_ratio", "lp_ess_bulk",
+                                     "par_ess_bulk"))
   far_rows <- of_kind("far-start", c("link", "seed", "off", "max_z"))
   if (!is.null(census_rows) && nrow(census_rows)) {
     for (link in unique(census_rows$link)) {
       x <- census_rows[census_rows$link == link, ]
       upper <- 1 - 0.05^(1 / nrow(x))
-      cat(sprintf("census %s: %d of %d chains stuck over %d seeds (step / median min %.3g, lp__ ESS min %.0f)%s\n",
-                  link, sum(x$stuck), nrow(x), length(unique(x$seed)), min(x$step_ratio), min(x$lp_ess_bulk),
+      cat(sprintf("census %s: %d of %d chains stuck over %d seeds, %d by the plan's two tests (step / median min %.3g, lp__ ESS min %.0f, parameter ESS min %.0f)%s\n",
+                  link, sum(x$stuck), nrow(x), length(unique(x$seed)), sum(x$stuck_plan), min(x$step_ratio),
+                  min(x$lp_ess_bulk), min(x$par_ess_bulk),
                   if (!any(x$stuck)) sprintf("; one-sided 95%% upper bound on the rate %.1f%%", 100 * upper) else ""))
     }
     logit <- census_rows[census_rows$link == "logit", ]

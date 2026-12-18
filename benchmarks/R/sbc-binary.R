@@ -48,9 +48,10 @@
 #   Rscript benchmarks/R/sbc-binary.R smoke
 # fit runs SBC_WORKERS replicates at once (default 2, one core each) and
 # appends one row per replicate; with SBC_STOP_ON_FAIL=1 it stops once the
-# arm's rows in the file fail the pass rule, checked at every 100 rows (for a
-# mutant, whose failure is the expected result). SBC_LABEL tags the rows
-# (default "correct").
+# arm's rows in the file fail, checked at every 100 rows: at the pass rule's
+# threshold for a mutant, whose failure is the expected result, and at a tenth
+# of it for an arm labeled correct*, whose pass is decided only at full N.
+# SBC_LABEL tags the rows (default "correct").
 
 suppressMessages({
   library(stan4bart)
@@ -246,8 +247,18 @@ summarize_files <- function(files, pdf = NULL) {
                      bins_outside_99 = t$bins_outside_99, rank_z_mean = round(t$rank_z_mean, 3),
                      rank_z_sd = round(t$rank_z_sd, 3), fail = t$p <= ALPHA), row.names = FALSE)
     worst <- t[which.min(t$p), ]
-    cat(sprintf("VERDICT sbc-binary [%s]: %s at N = %d (smallest p %.3g, %s; threshold %.3g)\n", arm,
-                if (any(t$p <= ALPHA)) "FAIL" else "PASS", nrow(x), worst$p, worst$quantity, ALPHA))
+    failed <- any(t$p <= ALPHA)
+    cat(sprintf("VERDICT sbc-binary [%s]: %s at N = %d, %d short (smallest p %.3g, %s; threshold %.3g)\n", arm,
+                if (failed) "FAIL" else "PASS", nrow(x), sum(x$short), worst$p, worst$quantity, ALPHA))
+    if (failed && any(x$short)) {
+      # A fail is reread without the replicates that ended short of the ESS target.
+      kept <- x[!x$short, , drop = FALSE]
+      tk <- rank_tests(kept)
+      wk <- tk[which.min(tk$p), ]
+      cat(sprintf("  without the %d short replicates: %s at N = %d (smallest p %.3g, %s; %s)\n", sum(x$short),
+                  if (any(tk$p <= ALPHA)) "FAIL" else "PASS", nrow(kept), wk$p, wk$quantity,
+                  paste(sprintf("%s %.3g", tk$quantity[tk$p <= ALPHA], tk$p[tk$p <= ALPHA]), collapse = ", ")))
+    }
   }
   if (!is.null(pdf)) {
     grDevices::pdf(pdf, width = 11, height = 8.5)
@@ -275,6 +286,7 @@ run_fits <- function(datafile, first, last, outfile) {
   kept_max <- env_int("SBC_KEPT_MAX", 64000L)
   stop_on_fail <- identical(Sys.getenv("SBC_STOP_ON_FAIL"), "1")
   label <- Sys.getenv("SBC_LABEL", "correct")
+  stop_alpha <- if (startsWith(label, "correct")) ALPHA / 10 else ALPHA
   checked <- 0L
   for (batch in split(first:last, ceiling(seq_along(first:last) / workers))) {
     rows <- mclapply(batch, function(r) {
@@ -295,7 +307,7 @@ run_fits <- function(datafile, first, last, outfile) {
       if (nrow(mine) %/% 100L > checked) {
         checked <- nrow(mine) %/% 100L
         tests <- rank_tests(mine)
-        if (any(tests$p <= ALPHA)) {
+        if (any(tests$p <= stop_alpha)) {
           worst <- tests[which.min(tests$p), ]
           cat(sprintf("STOP %s %s: fails at N = %d (%s p %.3g, rank-normal mean %.3f sd %.3f)\n", label, sim$link,
                       nrow(mine), worst$quantity, worst$p, worst$rank_z_mean, worst$rank_z_sd))

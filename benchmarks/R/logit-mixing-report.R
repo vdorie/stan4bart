@@ -16,8 +16,13 @@
 #    bartc itself is not called: on bartCause main the route refuses a logit
 #    family until bartCause's slice of this plan lands, and the probit route
 #    reads the same fit. The truth is fixed (a nonlinear f of the covariates,
-#    a treatment effect varying with birth weight, site effects of sd 0.5); y
-#    is redrawn per replicate under each link from the same linear predictor.
+#    a treatment effect varying with birth weight, site effects of sd 0.5),
+#    its linear predictor on the probit scale; the logit arm's is that times
+#    qlogis(0.15) / qnorm(0.15), the scaling the logit baseline tier uses, so
+#    the two links draw about equally strong data. y is redrawn per replicate.
+#    The level bar's binary-logit cell instead draws from the probit cell's
+#    linear predictor (plogis in place of pnorm), weaker data on the
+#    probability scale, which may flatter logit's ESS there.
 #    Reported: ESS per second of the effect and of the expected value at the
 #    five rows, and the coverage and width of their 95 percent intervals
 #    against the truth.
@@ -90,9 +95,11 @@ interval_row <- function(draws, truth, prefix) {
 }
 
 ihdp_one <- function(truth, link, r) {
-  linkinv <- if (identical(link, "logit")) plogis else pnorm
-  p0 <- linkinv(truth$eta0)
-  p1 <- linkinv(truth$eta1)
+  logit <- identical(link, "logit")
+  linkinv <- if (logit) plogis else pnorm
+  scale <- if (logit) qlogis(0.15) / qnorm(0.15) else 1
+  p0 <- linkinv(scale * truth$eta0)
+  p1 <- linkinv(scale * truth$eta1)
   set.seed(1000L + r)
   p_obs <- ifelse(truth$z == 1, p1, p0)
   data <- data.frame(truth$x, z = truth$z, site = truth$site, y = rbinom(length(p_obs), 1L, p_obs))
