@@ -37,9 +37,9 @@
 # route b too.
 #
 # Size: KEPT 20000 at four seeds per arm. Mutant (i) shifts the expected value
-# at two rows by about 0.02 to 0.03 posterior sd, read at |z| near 4 on each
-# at 10000 kept draws, so caught there about 3 times in 4; at 20000 the
-# expected |z| is near 5.6 and the catch rate near 0.99.
+# at two nearly independent rows by about 0.02 posterior sd each, an expected
+# |z| of 4.5 to 5.2 at 20000 kept draws, so one run catches it 90 to 98 times
+# in 100; at 10000 kept draws 4 to 6 times in 10.
 #
 # Usage:
 #   Rscript benchmarks/R/logit-reference.R run <a|b> <seeds> <out.rds>
