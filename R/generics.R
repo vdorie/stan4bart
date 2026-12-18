@@ -246,8 +246,8 @@ get_samples <- function(expr, include_warmup, only_warmup)
 #
 # dbarts words its warning for a retired name by the function it was written
 # to, dbartsSpec, which a stan4bart caller never called: it was written in
-# bart_args, and is said so.
-eval_bart_spec <- function(spec_call, data, control, bart_env, range_supplied) {
+# bart_args, and is said so. A rebuild of a saved fit's data says neither again.
+eval_bart_spec <- function(spec_call, data, control, bart_env, range_supplied, rebuild = FALSE) {
   in_bart_args <- function(w) {
     message <- conditionMessage(w)
     if (!grepl(" has left 'dbartsSpec': ", message, fixed = TRUE)) return(invisible(NULL))
@@ -256,13 +256,12 @@ eval_bart_spec <- function(spec_call, data, control, bart_env, range_supplied) {
     warning(w)
     invokeRestart("muffleWarning")
   }
+  muffle <- function(w) invokeRestart("muffleWarning")
+  # a rebuild says again nothing the fit said
+  handlers <- list(dbartsDeprecatedWarning = if (rebuild) muffle else in_bart_args)
+  if (range_supplied || rebuild) handlers$dbartsScaleFallbackWarning <- muffle
   vars <- list(data.bart = data, control.bart = control, bart_env = bart_env)
-  if (range_supplied) {
-    withCallingHandlers(eval(spec_call, vars, environment()),
-                        dbartsScaleFallbackWarning = function(w) invokeRestart("muffleWarning"),
-                        dbartsDeprecatedWarning = in_bart_args)
-  } else withCallingHandlers(eval(spec_call, vars, environment()),
-                             dbartsDeprecatedWarning = in_bart_args)
+  do.call(withCallingHandlers, c(list(quote(eval(spec_call, vars, environment()))), handlers))
 }
 
 # The values the spec call's arguments read where the user wrote them, in an
@@ -286,7 +285,8 @@ rebuild_bart_data <- function(object) {
   if (length(object$weights) > 0L) data@weights <- object$weights
   for (name in names(spec$cut)) methods::slot(data, name) <- spec$cut[[name]]
   eval_bart_spec(spec$call, data, spec$control, spec$env,
-                 identical(object$range.route, "supplied") && !is.null(object$range.bart))$data
+                 identical(object$range.route, "supplied") && !is.null(object$range.bart),
+                 rebuild = TRUE)$data
 }
 
 # Builds the one dbarts sampler a restored fit drives, holding every chain:

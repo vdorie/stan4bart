@@ -625,8 +625,8 @@ local({
     expect_identical(which(made == pair[1L]), first, info = name)
     expect_identical(made[-first], rep_len(pair[2L], n - 1L), info = name)
 
-    data <- dbarts::dbartsData(y ~ x)
-    if (!is.null(w)) data@weights <- w
+    # the data object warns of rows held out by a weight of 0, which is the case here
+    data <- suppressWarnings(if (is.null(w)) dbarts::dbartsData(y ~ x) else dbarts::dbartsData(y ~ x, weights = w))
     control <- dbarts::dbartsControl(n.chains = 1L, n.samples = 1L, n.burn = 0L, n.thin = 1L,
                                      n.threads = 1L, updateState = FALSE)
     spec <- dbarts::dbartsSpec(data = data, control = control, family = gaussian(sigma = fixed(1)))
@@ -635,7 +635,7 @@ local({
     leaf_prior <- sampler$getLeafPrior()
     expect_identical(leaf_prior$response.scale, pair[2L] - pair[1L], info = name)
     expect_identical(leaf_prior$response.shift, mean(pair), info = name)
-    expect_identical(sampler$data@y, y, info = name)
+    expect_identical(unname(model.response(model.frame(sampler$data))), y, info = name)
   }
 })
 
@@ -649,8 +649,7 @@ local({
   y <- 10 * x[, 1L] + rnorm(n)
   for (positive in list(9L, integer())) {
     w <- replace(numeric(n), positive, 2)
-    data <- dbarts::dbartsData(y ~ x)
-    data@weights <- w
+    data <- suppressWarnings(dbarts::dbartsData(y ~ x, weights = w))
     control <- dbarts::dbartsControl(n.chains = 1L, n.samples = 1L, n.burn = 0L, n.thin = 1L,
                                      n.threads = 1L, updateState = FALSE)
     # creation itself warns on the slice's dbarts of rows in holding one value
@@ -664,8 +663,8 @@ local({
     expect_identical(leaf_prior$response.scale, pair[2L] - pair[1L], info = length(positive))
     expect_true(abs(leaf_prior$response.shift - mean(pair)) <= 4 * .Machine$double.eps * 17.5,
                 info = length(positive))
-    expect_identical(sampler$data@weights, w, info = length(positive))
-    expect_identical(sampler$data@y, y, info = length(positive))
+    expect_identical(model.weights(model.frame(sampler$data)), w, info = length(positive))
+    expect_identical(unname(model.response(model.frame(sampler$data))), y, info = length(positive))
     expect_identical(warned, 0L, info = length(positive))
   }
   # and a whole fit with a supplied pair

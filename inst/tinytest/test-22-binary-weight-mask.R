@@ -21,7 +21,7 @@ for (link in c("probit", "logit")) {
                    family = family, weights = a,
                    cores = 1, verbose = -1L, chains = 1, warmup = 3, iter = 6, seed = 11,
                    bart_args = list(n.trees = 5, keepTrees = TRUE))
-  membership <- function(sampler) sampler$data@weights
+  membership <- function(sampler) model.weights(model.frame(sampler$data))
   expect_identical(membership(stan4bart:::getBartSampler(fit)), a, info = link)
 
   # a masked row leaves the likelihood: substituting arbitrary labels at the
