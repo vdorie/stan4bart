@@ -905,3 +905,19 @@ expect_inherits(mk(quote(list(leaf.prior = normal(k = chi(, Inf))))), "mvbartFit
 # a kept sampler does not carry its outcome's data in its recorded call
 keptFit <- mk(quote(list(keepTrees = TRUE)))
 expect_true(all(vapply(keptFit$samplers, function(s) !is.data.frame(s$control@call$data), NA)))
+
+# the split counts are named by the columns the samplers split on: a factor is
+# one, a matrix term one per column
+local({
+  set.seed(3L)
+  n <- 60L
+  d <- data.frame(y1 = rnorm(n), y2 = rnorm(n), a = rnorm(n), b = rnorm(n),
+                  f = factor(sample(letters[1:3], n, TRUE)))
+  fitFor <- function(formula)
+    mvbart(formula, d, n.samples = 4L, n.burn = 2L, n.chains = 1L, n.trees = 5L, seed = 1L)
+  expect_identical(dimnames(fitFor(cbind(y1, y2) ~ a + f + b)$varcount)$predictor, c("a", "f", "b"))
+  matrixTerm <- fitFor(cbind(y1, y2) ~ poly(a, 2) + f + I(a * b))
+  expect_identical(dimnames(matrixTerm$varcount)$predictor,
+                   c("poly(a, 2).1", "poly(a, 2).2", "f", "I(a * b)"))
+  expect_identical(dim(matrixTerm$varcount)[1L], 4L)
+})

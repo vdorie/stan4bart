@@ -257,11 +257,16 @@ eval_bart_spec <- function(spec_call, data, control, bart_env, range_supplied, r
     invokeRestart("muffleWarning")
   }
   muffle <- function(w) invokeRestart("muffleWarning")
-  # a rebuild says again nothing the fit said
-  handlers <- list(dbartsDeprecatedWarning = if (rebuild) muffle else in_bart_args)
-  if (range_supplied || rebuild) handlers$dbartsScaleFallbackWarning <- muffle
   vars <- list(data.bart = data, control.bart = control, bart_env = bart_env)
-  do.call(withCallingHandlers, c(list(quote(eval(spec_call, vars, environment()))), handlers))
+  run <- function() eval(spec_call, vars, environment())
+  # a rebuild says again nothing the fit said
+  deprecated <- if (rebuild) muffle else in_bart_args
+  if (range_supplied || rebuild) {
+    withCallingHandlers(run(), dbartsScaleFallbackWarning = muffle,
+                        dbartsDeprecatedWarning = deprecated)
+  } else {
+    withCallingHandlers(run(), dbartsDeprecatedWarning = deprecated)
+  }
 }
 
 # The values the spec call's arguments read where the user wrote them, in an
