@@ -2,7 +2,10 @@
 
 Status: PLANNED 2026-12-13; revised 2026-12-13 from its blind critique (dbarts scratch/s4bfam-crit/report.md:
 H1, H2, M1 to M7, L1 to L7 all taken). Board item bartc-stan4bart-route-family (dbarts board vdorie/1),
-ruled dec-B925 ("(c)", 2026-12-12, with the close-out's correction C42). Not built.
+ruled dec-B925 ("(c)", 2026-12-12, with the close-out's correction C42). S0 landed in dbarts (d2ce64b0d); S1 landed
+in stan4bart (pull request 24, branch logistic-family-r1, merged 2026-12-15 as fe693b7). S2 was built and reviewed
+2026-12-17 to 2026-12-18 on branch logistic-family-s2 (Landing, below): C10 fired and its reference route was
+built; C9's coverage trigger was reported to the maintainer. S3 (bartCause) is not built.
 
 agent: one opus implementer for S0 (dbarts) and S1 (stan4bart), effort high; one opus reviewer who runs mutants
 on S0 and S1; a sonnet implementer and reviewer for S2 (gates) and S3 (bartCause).
@@ -54,7 +57,7 @@ the forest, and the Bernoulli-logit likelihood for the coefficients and group ef
   `ParametricModel::levelFactors`, `lowerLevels`, `splitLevel`; option `stan4bart.level_move`. It calls the chain
   view's `drawSharedLevelShift`, which dbarts answers DBARTS_UNSUPPORTED for a logistic sampler (level-shift-capi
   call C10: only gaussian with normal errors and probit were checked), and `drawSharedLevel` then turns the move
-  off for the fit. A logit fit therefore runs without the move unless S0 lands.
+  off for the fit. Before S0 a logit fit ran without the move; S0 has landed.
 - The level bar and its harness, benchmarks/R/bench-level.R, whose "binary" cell (probit) S2 copies under logit.
   With the move off the probit cell read 3 of 100 fits over R-hat 1.01 (bar: 5), so the move matters less for a
   binary response than for a gaussian one; the bar run decides, not this note.
@@ -441,7 +444,7 @@ Tiers from dbarts docs/plans/README.md, "Process by risk".
   gate); the latent draw moved after the trees, a sweep-order error the tests/cpp part cannot see: the
   gate's `logistic` arm fails it (13 to 18 standard errors out over six seeds at the offset's center of 3, in
   quick mode too, its batches full-size); in `logistic-latent` that order is valid and the arm passes it.
-  stan4bart's SBC with the move on and its on/off comparison (S2) add to that coverage. On landing,
+  stan4bart's SBC with the move on and its on/off comparison (S2, run) add to that coverage. On landing,
   stan4bart's binary_logit pin is re-recorded (Order, below).
 - S1, stan4bart, engine tier: sections 2 and 3, sites 1 to 11, and the S1 tests. Gates: the full tinytest suite
   (`NOT_CRAN=true`, at_home), test-reproducibility.R on dbarts' reference build with its earlier values unchanged,
@@ -466,8 +469,8 @@ Tiers from dbarts docs/plans/README.md, "Process by risk".
   and `args.trt`, the warning's removal, test-43 rewritten to pin each family's fit on both routes (group.by and
   parametric) and a refused family's stan4bart error (`gaussian(sigma = fixed(1))` included, which must reach
   stan4bart's refusal and not an R error about an unused argument), the weights message, DESCRIPTION's stan4bart
-  floor, NEWS. Gates: the bartCause test files touched, then its full suite in CI. Lands after S1 merges into
-  stan4bart main.
+  floor, NEWS. Gates: the bartCause test files touched, then its full suite in CI. Lands after S1, which has merged
+  into stan4bart main.
 
 Order: S0 and S1 build in parallel (S1's tests take the move off where dbarts answers UNSUPPORTED); S2 after both;
 stan4bart's feature merges once, after S2's records; bartCause after that. When S0 lands on dbarts main, the
