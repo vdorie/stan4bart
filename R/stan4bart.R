@@ -115,7 +115,7 @@ stan4bart <-
   if (is.character(y) && !identical(family_asked$family, "gaussian")) {
     values <- unique(y[!is.na(y)])
     if (length(values) == 2L) {
-      shown <- paste0(deparse(formula[[2L]]), collapse = "")
+      shown <- paste0(deparse(formula[[2L]], backtick = TRUE), collapse = "")
       if (!inherits(formula, "formula") || nchar(shown) > 60L) shown <- "y"
       stop(character_response_refusal(values, shown), call. = FALSE)
     }
