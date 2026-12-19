@@ -13,6 +13,21 @@ family_choices <- "use gaussian, binomial (link \"logit\" or \"probit\"), \"prob
 # columns of successes and failures included.
 not_binary_response <- "family binomial needs a response of 0 and 1"
 
+# The refusal of a response of two character values, whose sort order, which
+# depends on the locale, would pick the success. The sentence is dbarts' own,
+# which does not export it: keep the two alike. 'values' are listed in code
+# point order, the same in every locale, and 'response' is the response as the
+# formula wrote it.
+character_response_refusal <- function(values, response) {
+  code <- function(x) paste0(deparse(x), collapse = "")
+  values <- sort(values, method = "radix")
+  paste0("the response must be binary, and a character response does not say ",
+         "which value is the success: write factor(", response, ", levels = ",
+         code(rev(values)), ") if ", code(values[1L]), " is the success, or factor(",
+         response, ", levels = ", code(values), ") if ", code(values[2L]),
+         " is, or 0/1")
+}
+
 # The environment the argument is evaluated in, over 'env', where it was
 # written.
 family_vocabulary <- function(env) {

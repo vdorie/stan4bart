@@ -111,6 +111,15 @@ stan4bart <-
   if (is.factor(y) && identical(family_asked$family, "gaussian"))
     stop("family gaussian cannot fit a factor response; use binomial for a factor of two levels",
          call. = FALSE)
+  # two character values do not say which is the success
+  if (is.character(y) && !identical(family_asked$family, "gaussian")) {
+    values <- unique(y[!is.na(y)])
+    if (length(values) == 2L) {
+      shown <- paste0(deparse(formula[[2L]]), collapse = "")
+      if (!inherits(formula, "formula") || nchar(shown) > 60L) shown <- "y"
+      stop(character_response_refusal(values, shown), call. = FALSE)
+    }
+  }
   # a two-level factor is coded as glm codes it, its first level 0
   if (is.factor(y) && nlevels(y) == 2L) y <- y != levels(y)[1L]
   # binomial reads numbers, a logical or a factor, as glm does

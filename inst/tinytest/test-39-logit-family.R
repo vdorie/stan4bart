@@ -82,16 +82,23 @@ for (written in list(quote(poisson()), quote(nbinom()), quote(ordinal()), quote(
 expect_identical(refused(quote(poisson())), paste0("stan4bart cannot fit family \"poisson\"", choices))
 
 # binomial needs a 0/1 response, of numbers, a logical or a factor, as glm
-# reads it; text is refused before R would read it as numbers
+# reads it; text is refused before R would read it as numbers, two values of it
+# with the message of the character response (test-41)
 not_binary <- "family binomial needs a response of 0 and 1"
 df$text <- ifelse(df$yb == 1, "yes", "no")
 df$digits <- as.character(df$yb)
+df$text3 <- c("a", "b", "c")[seq_len(nrow(df)) %% 3L + 1L]
 for (formula in list(y ~ bart(u + v) + x, cbind(yb, 1 - yb) ~ bart(u + v) + x, f3 ~ bart(u + v) + x,
-                     text ~ bart(u + v) + x, digits ~ bart(u + v) + x))
+                     text3 ~ bart(u + v) + x))
   for (family in list(binomial(), binomial("probit")))
     expect_identical(tryCatch(stan4bart(formula, df, family = family, iter = 0L), error = conditionMessage,
                               warning = conditionMessage),
                      not_binary, info = deparse(formula))
+for (formula in list(text ~ bart(u + v) + x, digits ~ bart(u + v) + x))
+  for (family in list(binomial(), binomial("probit")))
+    expect_true(startsWith(tryCatch(stan4bart(formula, df, family = family, iter = 0L), error = conditionMessage),
+                           "the response must be binary, and a character response does not say"),
+                info = deparse(formula))
 # gaussian does not fit a factor's codes, as dbarts' gaussian does not
 for (formula in list(f3 ~ bart(u + v) + x, factor(yb) ~ bart(u + v) + x))
   expect_identical(tryCatch(stan4bart(formula, df, family = gaussian, iter = 0L), error = conditionMessage),

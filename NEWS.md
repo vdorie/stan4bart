@@ -491,6 +491,12 @@
 
 ## Bug fixes
 
+* A response of two character values is refused with a message that writes the
+  two `factor()` calls and 0/1 from its values, as dbarts refuses it; it
+  stopped with "missing value where TRUE/FALSE needed". Which value was the
+  success cannot be read from text, whose sort order depends on the locale. A
+  factor (its second level the success), a logical and 0/1 fit as before.
+
 * A fit kept with `bart_args = list(keepTrees = TRUE)` and saved with
   `saveRDS()` predicts and gives its trees when read back. 0.0-13 held the
   trees only in the session that made the fit, and a fit read back stopped
