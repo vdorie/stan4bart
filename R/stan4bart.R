@@ -350,7 +350,6 @@ stan4bart <-
       result$test$frame[["(weights)"]] <- test_weights
     
     result$bartData@x.test <- testDataFrames$X.bart
-    result$bartData@testUsesRegularOffset <- FALSE
     
     result$test$X.bart <- NULL
   }
