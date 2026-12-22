@@ -158,10 +158,12 @@ stan4bart(formula,
   \code{treatment} fit; under \code{na.omit} and \code{na.exclude} the row is
   dropped from the test sample. Without it, the formula's \code{offset()}
   terms and the \code{offset} argument are evaluated on the test rows, as
-  \code{\link{lm}} reads them on new rows and \code{\link[dbarts]{bart}}
-  reads them on test rows; an \code{offset} that cannot be evaluated there (a
-  vector given for the training rows, or a column \code{test} lacks) is
-  refused, asking for \code{offset_test}. Given, it adds to the formula's
+  \code{\link[dbarts]{bart}} reads them. An \code{offset} given as a plain
+  vector has values for the training rows only and is never copied onto the
+  test rows, however many there are: the fit stops and asks for
+  \code{offset_test}, as it does for an \code{offset} that names a column
+  \code{test} lacks. If the test rows are the training rows, give the same
+  vector as \code{offset_test}. Given, it adds to the formula's
   \code{offset()} terms at the test rows, as \code{predict}'s \code{offset}
   does, and takes the place of what the \code{offset} argument would give
   there. For a \code{treatment} fit it defaults to the fit's own

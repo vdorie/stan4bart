@@ -64,10 +64,13 @@
   \item{offset}{optional vector added to the predictions at \code{newdata}:
   one number, or one per row of \code{newdata}, none missing. The fit's
   \code{offset()} terms and \code{offset} argument are evaluated on
-  \code{newdata} as well, and this adds to them; an \code{offset} argument
-  that cannot be evaluated there is refused unless this is given. It is refused
-  without \code{newdata}, where the draws are at the training rows and the
-  fit's offset.}
+  \code{newdata} as well, and this adds to them. An \code{offset} argument
+  given as a plain vector has values for the training rows only: it is never
+  copied onto \code{newdata}, however many rows that has, so this must be
+  given, and it is used in place of the fit's vector. The same holds for an
+  \code{offset} argument that cannot be evaluated on \code{newdata}. This is
+  refused without \code{newdata}, where the draws are at the training rows and
+  the fit's offset.}
   \item{weights}{optional weights for the \code{"ppd"} draws: one number, or one
   per row of \code{newdata} or, with no \code{newdata}, of the training sample,
   in place of the fit's; a logical is read as 1 and 0, as in

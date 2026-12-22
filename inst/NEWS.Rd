@@ -226,15 +226,17 @@
             found", as in 0.0-13; it now fits. A \code{test} fit left the test
             rows' offset at zero when \code{offset_test} was \code{NULL}; the
             \code{offset()} terms and the \code{offset} argument are now
-            evaluated on the test rows, as \code{lm()} and \code{bart()} do on
-            new rows, and an \code{offset} that cannot be evaluated there
-            stops the fit, asking for \code{offset_test}. \code{predict()}
-            reads them on \code{newdata} the same way, and an \code{offset}
-            given adds to them.
-      \item \code{predict()} with \code{newdata} now stops, naming
-            \code{offset}, when the fit's \code{offset} argument was a plain
-            vector it cannot evaluate on \code{newdata}, unless \code{offset}
-            is given; 0.0-13 left the fit's offset out of such predictions.
+            evaluated on the test rows, as \code{bart()} does, and an
+            \code{offset} that cannot be evaluated there stops the fit, asking
+            for \code{offset_test}. \code{predict()} reads them on
+            \code{newdata} the same way, and an \code{offset} given adds to
+            them.
+      \item An \code{offset} given as a plain vector has values for the
+            training rows only and is never copied onto other rows, however
+            many there are: a \code{test} fit stops and asks for
+            \code{offset_test}, and \code{predict()} with \code{newdata} for
+            \code{offset}, which is used in place of the fit's vector. 0.0-13
+            left the fit's offset out of such predictions.
       \item \code{predict()} with a missing value in \code{offset} now stops,
             naming the rows, where its draws were missing silently, and
             \code{predict()} without \code{newdata} given \code{offset} now

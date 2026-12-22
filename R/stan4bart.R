@@ -181,7 +181,9 @@ stan4bart <-
     offset_env <- environment(formula)
     if (is.null(offset_env)) offset_env <- parent.frame()
     result$offset_expr <- freeze_weights_expression(mc[["offset"]], names(data), offset_env)
-    result$offset_label <- paste(deparse(mc[["offset"]], width.cutoff = 500L), collapse = "")
+    result$offset_training_rows <- holds_training_rows(result$offset_expr, data, offset_env)
+    if (is.language(mc[["offset"]]))
+      result$offset_label <- paste(deparse(mc[["offset"]], width.cutoff = 500L), collapse = "")
   }
   if (!is.null(glmod$X)) {
     result$X <- glmod$X
@@ -249,12 +251,12 @@ stan4bart <-
       offset_test <- Reduce(`+`, Filter(Negate(is.null), counterfactual_offset))
     } else {
       # offset() terms and the offset argument are evaluated on the test rows,
-      # as lm and bart() read them on new rows
+      # as bart() reads them on new rows
       offset_test <- model.offset(testDataFrames$frame)
       argument <- offset_argument_value(result, test, n_test)
       if (identical(argument, FALSE))
-        stop("the fit's 'offset' was given as ", result$offset_label,
-             ", which cannot be evaluated on the rows of 'test'; give 'offset_test' for them", call. = FALSE)
+        refuse_offset_elsewhere(result, "test", "give 'offset_test' for them",
+                                same_rows = ", the same values if they are the training rows")
       if (!is.null(argument))
         offset_test <- if (is.null(offset_test)) argument else offset_test + argument
       if (!is.null(offset_test)) {
@@ -794,14 +796,79 @@ refuse_weight_values <- function(weights, is_bernoulli, what) {
   invisible(NULL)
 }
 
+# Whether an offset expression, its names outside the columns of 'data' read
+# (freeze_weights_expression), holds one value for each training row that was
+# not read from those columns: a plain vector, d$o, or such a vector beside a
+# column in o + z. Its values are then those rows' own, however many rows it
+# meets. One number belongs to every row, as does what reads only columns, or a
+# constant that is not one value per training row; a vector of another length
+# that a column indexes is a table, and one of the training rows' length,
+# indexed by anything, is theirs. The rule is dbarts' for its own fits.
+holds_training_rows <- function(expr, data, env) {
+  # a part that draws random numbers leaves the stream as it was
+  seed <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
+  on.exit(if (!is.null(seed)) assign(".Random.seed", seed, envir = globalenv())
+          else if (exists(".Random.seed", envir = globalenv(), inherits = FALSE))
+            rm(".Random.seed", envir = globalenv()))
+  # the count of values of a part that reads no column, 0 where it has none
+  count <- function(e)
+    tryCatch(suppressWarnings(NROW(eval(e, NULL, env))), error = function(e) 0L)
+  reads_column <- function(e) {
+    if (is.symbol(e))
+      return(as.character(e) %in% names(data))
+    if (!is.call(e))
+      return(FALSE)
+    head <- if (is.symbol(e[[1L]])) as.character(e[[1L]]) else ""
+    if (head %in% c("::", ":::", "function"))
+      return(FALSE)
+    # the name after $ or @ is a member's
+    parts <- if (head %in% c("$", "@")) as.list(e)[2L] else as.list(e)[-1L]
+    any(vapply(parts, reads_column, NA))
+  }
+  if (!reads_column(expr))
+    return(count(expr) != 1L)
+  n <- NROW(data[[1L]])
+  holds <- function(e) {
+    if (is.symbol(e))
+      return(FALSE)
+    if (!reads_column(e))
+      return(count(e) == n)
+    parts <- as.list(e)[-1L]
+    if (is.symbol(e[[1L]]) && as.character(e[[1L]]) %in% c("[", "[[") && !reads_column(parts[[1L]]))
+      return(count(parts[[1L]]) == n || any(vapply(parts[-1L], holds, NA)))
+    any(vapply(parts, holds, NA))
+  }
+  n > 1L && holds(expr)
+}
+
+# Stops where the fit's offset argument has no value on the rows of the
+# argument named 'rows' (offset_argument_value): what it is, why not, and what
+# to give, in dbarts' words for its own fits. 'same_rows' ends the message where
+# the offset belongs to the training rows, saying how those are asked for.
+refuse_offset_elsewhere <- function(object, rows, ..., same_rows) {
+  label <- object$offset_label
+  of_training <- isTRUE(object$offset_training_rows)
+  stop(errorCondition(paste0(
+    "the fit's 'offset' was given as ",
+    if (is.null(label)) "a numeric vector"
+    else paste0("'", if (nchar(label) > 60L) paste0(substr(label, 1L, 57L), "...") else label, "'"),
+    if (of_training) ", which has one value for each training row and none for the rows of '"
+    else ", which cannot be evaluated on the rows of '",
+    rows, "'; ", ..., if (of_training) same_rows),
+    class = "stan4bartOffsetRowsError"))
+}
+
 # The fit's offset argument evaluated on new rows: its expression, with each
 # name that is not a column of the fit's data read as it stood at the fit,
 # evaluated on the rows given. NULL where the fit had no offset argument,
-# FALSE where it cannot be evaluated there (a column is missing, or the value
-# is not one number or one per row), else one number per row.
+# FALSE where it has no value there (it belongs to the training rows, as many
+# as the new ones or not; a column is missing; or the value is not one number
+# or one per row), else one number per row.
 offset_argument_value <- function(object, data, n) {
   if (is.null(object$offset_expr))
     return(NULL)
+  if (isTRUE(object$offset_training_rows))
+    return(FALSE)
   if (is.matrix(data))
     data <- as.data.frame(data)
   env <- environment(object$formula)

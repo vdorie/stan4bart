@@ -1341,12 +1341,14 @@ predict.stan4bartFit <-
   
   if (type %in% c("ev", "ppd")) {
     # the fit's offset at the new rows, as predict.lm forms it: its offset()
-    # terms and its offset argument evaluated there, plus the offset given
+    # terms and its offset argument evaluated there, plus the offset given. An
+    # argument with no value there, as a plain vector, which is the training
+    # rows' own, is refused unless an offset is given, which stands in for it
     fit_offset <- model.offset(testData$frame)
     argument <- offset_argument_value(object, newdata, n_rows)
     if (identical(argument, FALSE) && is.null(mc[["offset"]]))
-      stop("the fit's 'offset' was given as ", object$offset_label,
-           ", which cannot be evaluated on the rows of 'newdata'; give 'offset' for them", call. = FALSE)
+      refuse_offset_elsewhere(object, "newdata", "give predict an 'offset' for them",
+                              same_rows = ", or leave 'newdata' out if they are the training rows")
     if (is.numeric(argument))
       fit_offset <- if (is.null(fit_offset)) argument else fit_offset + argument
     given <- if (is.null(mc[["offset"]])) NULL else offset

@@ -317,10 +317,11 @@ expect_identical(extract(f_expr, sample = "test"), extract(f_expr_given, sample 
 # an argument that cannot be read on the test rows is refused, naming offset_test
 ov <- rnorm(n)
 expect_error(fit_it(dof, y ~ bart(x1 + x2) + z, offset = quote(ov), test = dtt5),
-             "the fit's 'offset' was given as ov, which cannot be evaluated on the rows of 'test'; give 'offset_test' for them",
+             paste0("the fit's 'offset' was given as 'ov', which has one value for each training row and none for the ",
+                    "rows of 'test'; give 'offset_test' for them, the same values if they are the training rows"),
              fixed = TRUE)
 expect_error(fit_it(dof, y ~ bart(x1 + x2) + z, offset = quote(o5), test = dtt5[, names(dtt5) != "o5"]),
-             "cannot be evaluated on the rows of 'test'", fixed = TRUE)
+             "'o5', which cannot be evaluated on the rows of 'test'; give 'offset_test' for them", fixed = TRUE)
 expect_inherits(fit_it(dof, y ~ bart(x1 + x2) + z, offset = quote(ov), test = dtt5, offset_test = 3), "stan4bartFit")
 # predict() on the same rows agrees with the test sample, the offset given
 # adding to the fit's
@@ -356,8 +357,60 @@ expect_true(all(extract(f_badd, sample = "test") != extract(f_bterm, sample = "t
 expect_equal(predict(f_bterm, dtt5, type = "ev", offset = 0.5), extract(f_badd, sample = "test"),
              check.attributes = FALSE, tolerance = 1e-8)
 f_vec <- fit_it(dof, y ~ bart(x1 + x2) + z, offset = quote(ov))
-expect_error(predict(f_vec, dtt5), "cannot be evaluated on the rows of 'newdata'; give 'offset' for them", fixed = TRUE)
+expect_error(predict(f_vec, dtt5),
+             paste0("the fit's 'offset' was given as 'ov', which has one value for each training row and none for the ",
+                    "rows of 'newdata'; give predict an 'offset' for them, or leave 'newdata' out if they are the ",
+                    "training rows"), fixed = TRUE)
 expect_inherits(predict(f_vec, dtt5, offset = 3), "array")
+# a plain vector belongs to the training rows: it is never copied onto other
+# rows, as many as the training ones or not, and an offset given for the new
+# rows stands in for it
+d_same <- dof[n:1, ]
+for (rows in list(d_same, dtt5, dtt5[1L, ])) {
+  expect_error(fit_it(dof, y ~ bart(x1 + x2) + z, offset = quote(ov), test = rows),
+               "none for the rows of 'test'; give 'offset_test' for them", fixed = TRUE)
+  expect_error(predict(f_vec, rows, type = "ev"), "none for the rows of 'newdata'", fixed = TRUE)
+}
+parts_at <- function(fit, rows)
+  predict(fit, rows, type = "indiv.bart") + predict(fit, rows, type = "indiv.fixef")
+expect_equal(predict(f_vec, d_same, type = "ev", offset = ov[n:1]), parts_at(f_vec, d_same) + ov[n:1],
+             tolerance = 1e-10)
+expect_equal(predict(f_vec, d_same, type = "ev", offset = 3), parts_at(f_vec, d_same) + 3, tolerance = 1e-10)
+f_vec_test <- fit_it(dof, y ~ bart(x1 + x2) + z, offset = quote(ov), test = d_same, offset_test = ov[n:1])
+expect_equal(extract(f_vec_test, sample = "test"), extract(f_vec, sample = "train")[n:1, ],
+             check.attributes = FALSE, tolerance = 1e-10)
+# the values alone, a vector within an expression of the columns, and one
+# indexed by a column are the training rows' as well
+d_same$i <- seq_len(n)
+dof$i <- seq_len(n)
+lookup <- c(a = 1, b = 2, c = 3)
+for (offset_arg in list(ov, quote(ov + z), quote(dof$o5), quote(dof[, "o5"]), quote(ov[i]))) {
+  f_own <- fit_it(dof, y ~ bart(x1 + x2) + z, offset = offset_arg)
+  label <- if (is.numeric(offset_arg)) "given as a numeric vector, which has" else
+    paste0("given as '", deparse(offset_arg), "', which has")
+  expect_error(predict(f_own, d_same), label, fixed = TRUE)
+  expect_equal(predict(f_own, d_same, type = "ev", offset = 1), parts_at(f_own, d_same) + 1, tolerance = 1e-10)
+}
+# an expression of the columns is read on the new rows, and an offset given
+# adds to it; so is one with a number or a table from outside the data
+two <- 2
+for (offset_arg in list(quote(o5), quote(o5 / two), quote(lookup[as.character(f)]))) {
+  f_read <- fit_it(dof, y ~ bart(x1 + x2) + z, offset = offset_arg)
+  at_new <- as.vector(eval(offset_arg, d_same))
+  expect_equal(predict(f_read, d_same, type = "ev"), parts_at(f_read, d_same) + at_new, tolerance = 1e-10)
+  expect_equal(predict(f_read, d_same, type = "ev", offset = 1), parts_at(f_read, d_same) + at_new + 1,
+               tolerance = 1e-10)
+}
+# the training rows themselves are as they were, and a treatment fit's
+# counterfactual rows, which are the fit's own, keep the vector
+expect_identical(predict(f_vec, type = "ev"), extract(f_vec, "ev"))
+f_vec_trt <- fit_it(dof, y ~ bart(x1 + x2) + tr + (1 | g), offset = quote(ov), treatment = quote(tr))
+expect_equal(as.vector(f_vec_trt$test$offset), ov)
+# reading what kind of offset it is leaves the random number stream alone
+set.seed(11)
+before <- .Random.seed
+expect_true(stan4bart:::holds_training_rows(quote(z + rnorm(n)), dof, environment()))
+expect_identical(.Random.seed, before)
 f_trt <- fit_it(dof, y ~ bart(x1 + x2) + tr + (1 | g) + offset(o5), treatment = quote(tr))
 f_trt0 <- fit_it(dof, y ~ bart(x1 + x2) + tr + (1 | g) + offset(o5), treatment = quote(tr), offset_test = 0)
 expect_identical(extract(f_trt, sample = "test"), extract(f_trt0, sample = "test"))
