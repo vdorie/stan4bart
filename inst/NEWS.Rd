@@ -237,6 +237,9 @@
             \code{offset_test}, and \code{predict()} with \code{newdata} for
             \code{offset}, which is used in place of the fit's vector. 0.0-13
             left the fit's offset out of such predictions.
+      \item \code{predict()} stops where \code{offset} is neither one number
+            nor one per row of \code{newdata}. Another length was recycled to
+            the rows.
       \item \code{predict()} with a missing value in \code{offset} now stops,
             naming the rows, where its draws were missing silently, and
             \code{predict()} without \code{newdata} given \code{offset} now

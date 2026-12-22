@@ -1355,14 +1355,16 @@ predict.stan4bartFit <-
     if (!is.null(given)) {
       if (!is.numeric(given) && !(is.logical(given) && all(is.na(given))))
         stop("'offset' must be numeric", call. = FALSE)
+      if (!length(given) %in% c(1L, n_rows))
+        stop("'offset' must be one number or one per row of 'newdata' (", n_rows, ")", call. = FALSE)
+      given <- as.double(given)
       offset <- if (is.null(fit_offset)) given else fit_offset + given
     } else {
       offset <- if (is.null(fit_offset)) 0 else fit_offset
     }
     if (anyNA(offset)) {
       # a missing offset would leave its row's draws missing, silently
-      rows <- if (is.null(dim(offset))) which(is.na(rep_len(offset, n_rows)))
-              else which(apply(is.na(offset), 1L, any))
+      rows <- which(is.na(rep_len(offset, n_rows)))
       stop(missing_test_rows_message("offset", rows, "'newdata' and 'offset'", "newdata row"), call. = FALSE)
     }
   }

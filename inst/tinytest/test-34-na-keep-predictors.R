@@ -447,8 +447,12 @@ expect_error(predict(f_pred, nd, type = "ev", offset = c(NA, 1:5)),
 expect_error(predict(f_pred, nd, type = "ppd", offset = c(1, NA, NA, 4:6)),
              "the offsets of the newdata rows 2, 3 are missing", fixed = TRUE)
 expect_equal(rowMeans(predict(f_pred, nd, type = "ev", offset = 1:6) - ev0), as.double(1:6), tolerance = 1e-8)
-expect_error(predict(f_pred, nd, type = "ev", offset = matrix(c(NA, rep(1, 11)), 6L)),
-             "the offset of newdata row 1 is missing", fixed = TRUE)
+# it is one number or one per row, and is not recycled to the rows
+for (offset_arg in list(c(0, 100), 1:3, 1:12, matrix(0, 6L, 2L), numeric()))
+  for (type in c("ev", "ppd"))
+    expect_error(predict(f_pred, nd, type = type, offset = offset_arg),
+                 "'offset' must be one number or one per row of 'newdata' (6)", fixed = TRUE)
+expect_equal(predict(f_pred, nd, type = "ev", offset = 2), ev0 + 2, tolerance = 1e-10)
 expect_error(predict(f_pred, type = "ev", offset = 1), "'offset' is read only with 'newdata'", fixed = TRUE)
 expect_identical(predict(f_pred, type = "ev"), extract(f_pred, "ev"))
 
