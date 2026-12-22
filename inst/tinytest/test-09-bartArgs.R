@@ -198,6 +198,7 @@ s4bRefusals <- c(
   family = "use stan4bart's own 'family' argument",
   control = "stan4bart builds the BART control itself; give its settings as bart_args entries",
   data = "stan4bart builds the BART data from the formula and 'data'",
+  active = "to leave rows out, give them weight 0 in 'weights' or drop them from 'data'",
   parentEnv = "stan4bart resolves the BART formula where it was called",
   updateState = "stan4bart keeps each sampler's state itself",
   keepTrainingFits = "stan4bart keeps each draw's fits; use store = \"trees\" to drop them from the fit, or keep_fits = FALSE to store no draws",

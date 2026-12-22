@@ -681,6 +681,8 @@ stan4bart_fit <-
             family = "use stan4bart's own 'family' argument",
             control = "stan4bart builds the BART control itself; give its settings as bart_args entries",
             data = "stan4bart builds the BART data from the formula and 'data'",
+            # it would leave rows out of the BART component alone
+            active = "to leave rows out, give them weight 0 in 'weights' or drop them from 'data'",
             parentEnv = "stan4bart resolves the BART formula where it was called"))
 
   # every bart_args name has to be consumed by something below - either a
