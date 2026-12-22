@@ -75,7 +75,9 @@ range_fixed_block <- function(object, rows_in, w, forest = TRUE)
   x_bart <- as.matrix(object$bartData@x)
   # dbarts marks an unordered factor's column with 1
   is_factor <- object$bartData@varTypes == 1L
-  factor_levels <- attr(object$bartData@x, "factor.levels")
+  # a factor has the levels dbarts coded it by, and a character column, which
+  # is characters here, was coded by the ones as.factor gives
+  bart_frame <- model.frame(object$bartData)
   added <- list()
   left_out <- character()
   factors <- list()
@@ -96,7 +98,7 @@ range_fixed_block <- function(object, rows_in, w, forest = TRUE)
     present <- sort(unique(value))[-1L]
     if (length(present) == 0L) next
     indicators <- outer(value, present, "==") + 0
-    colnames(indicators) <- paste0(name, factor_levels[[j]][present + 1L])
+    colnames(indicators) <- paste0(name, levels(as.factor(bart_frame[[name]]))[present + 1L])
     added[[length(added) + 1L]] <- indicators
     factors[[name]] <- value
   }

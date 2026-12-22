@@ -176,6 +176,20 @@ local({
   expect_identical(grep("^f", columns$added, value = TRUE), c("fb", "fc"))
   expect_identical(columns$dropped, c("one", "su", "xcopy"))
   expect_identical(nrow(columns$X), length(rows))
+
+  # the names are of the levels the column holds: a character column's, those
+  # of a factor made in the formula, and of one that declares a level no row
+  # holds
+  named <- d
+  named$ch <- c("w", "u", "v")[rep_len(1:3, n)]
+  named$declared <- factor(named$ch, levels = c("none", "w", "v", "u"))
+  fit0 <- suppressWarnings(stan4bart(
+    y ~ x + bart(u + ch + declared + factor(ch, levels = c("v", "u", "w"))), named, iter = 0L))
+  columns <- stan4bart:::range_fixed_block(fit0, seq_len(n), rep_len(1, n))
+  made <- "factor(ch, levels = c(\"v\", \"u\", \"w\"))"
+  expect_identical(columns$added, c("u", "chv", "chw"))
+  expect_identical(columns$dropped, paste0(rep(c("declared", made), each = 2L), c("v", "u", "u", "w")))
+  expect_identical(unname(columns$X[, "chw"]), as.double(named$ch == "w"))
 })
 
 # a forest holding only the model's own column: the fit is the model's own,
