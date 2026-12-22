@@ -239,7 +239,8 @@
             left the fit's offset out of such predictions.
       \item \code{predict()} stops where \code{offset} is neither one number
             nor one per row of \code{newdata}. Another length was recycled to
-            the rows.
+            the rows. 0.0-13 also took an array with a value for each row,
+            sample and chain, which its help did not mention; that stops too.
       \item \code{predict()} with a missing value in \code{offset} now stops,
             naming the rows, where its draws were missing silently, and
             \code{predict()} without \code{newdata} given \code{offset} now
