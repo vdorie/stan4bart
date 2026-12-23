@@ -159,7 +159,7 @@ stan4bart <-
   # which a fit saved from an installation that keeps source would hold whole.
   na_recorded <- if (keeps_predictors(na.action)) "na.keepPredictors" else na.action
   result <- nlist(y, weights, offset, offset_type = offset_type,
-                  frame = glmod$fr, formula, na.action = na_recorded,
+                  frame = glmod$fr, formula = glmod$formula, na.action = na_recorded,
                   call = mc, family, bartData)
   # The columns of 'data' the weights expression names: test data and new data
   # are read for weights only where they hold every one.

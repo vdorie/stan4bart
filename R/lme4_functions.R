@@ -24,6 +24,22 @@
 keeps_predictors <- function(na.action)
   identical(na.action, dbarts::na.keepPredictors) || identical(na.action, "na.keepPredictors")
 
+# The formula with each '.' written out as the columns of 'data' that no
+# variable of the response names, which is what lm reads it as. Every later
+# read is of a frame, and a frame holds a transformed response, log(y), as a
+# column of its own that a '.' would take for a predictor.
+write_out_dot <- function(formula, data)
+{
+  if ("." %not_in% all.names(formula) || length(formula) != 3L)
+    return(formula)
+  columns <- setdiff(names(data), all.vars(formula[[2L]]))
+  if (length(columns) == 0L)
+    return(formula)
+  columns <- Reduce(function(sum, column) call("+", sum, column), lapply(columns, as.name))
+  formula[[3L]] <- do.call(substitute, list(formula[[3L]], list(. = call("(", columns))))
+  formula
+}
+
 # 'response_refusal' is the message for a response of more than one column.
 glFormula <- function(formula, data = NULL, subset, weights, 
     na.action, offset, contrasts = NULL,
@@ -43,7 +59,7 @@ glFormula <- function(formula, data = NULL, subset, weights,
     checkCtrlLevels(cstr, control[[cstr]])
     denv <- checkFormulaData(formula, data,
                              checkLHS = control$check.formula.LHS == "stop")
-    mc$formula <- formula <- as.formula(formula, env = denv)
+    mc$formula <- formula <- write_out_dot(as.formula(formula, env = denv), data)
     m <- match(c("data", "subset", "weights", "na.action", "offset", 
                  "mustart", "etastart"),
                names(mf), 0L)
