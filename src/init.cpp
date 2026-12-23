@@ -94,9 +94,10 @@ namespace {
   
   // THE HANDLE: a dbarts_sampler* is the address in an R dbartsSampler
   // object's external pointer - the sampler is built in R, which takes every
-  // model - read here with R_ExternalPtrAddr. A null address is the state a saveRDS/readRDS round trip
-  // leaves behind, and is refused rather than dereferenced - which is what
-  // makes the R-side liveness probe (bart_pointer_is_live, generics.R) work.
+  // model - read here with R_ExternalPtrAddr. A null address is the state a
+  // saveRDS/readRDS round trip leaves behind, and is refused rather than
+  // dereferenced - which is what makes the R-side liveness probe
+  // (bart_pointer_is_live, generics.R) work.
   dbarts_sampler* bartSamplerFromExpression(SEXP samplerExpr, const char* name)
   {
     if (TYPEOF(samplerExpr) != EXTPTRSXP)
