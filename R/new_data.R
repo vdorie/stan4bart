@@ -218,11 +218,11 @@ frame_columns_as_names <- function(x, object)
 {
   columns <- names(object$frame)
   variables <- as.list(attr(terms(object), "variables"))[-1L]
-  labels <- vapply(variables, function(v) paste(deparse(v, width.cutoff = 500L), collapse = ""), "")
+  labels <- column_names(attr(terms(object), "variables"))
   held <- vapply(variables, is.call, TRUE) & labels %in% columns
   if (inherits(x, "terms")) {
     own <- as.list(attr(x, "variables"))[-1L]
-    own_labels <- vapply(own, function(v) paste(deparse(v, width.cutoff = 500L), collapse = ""), "")
+    own_labels <- column_names(attr(x, "variables"))
     predvars <- as.list(attr(x, "predvars"))
     for (i in which(vapply(own, is.call, TRUE) & own_labels %in% columns))
       predvars[[i + 1L]] <- as.name(own_labels[i])

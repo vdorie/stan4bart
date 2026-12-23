@@ -105,3 +105,67 @@ withCallingHandlers(
     invokeRestart("muffleWarning")
   })
 expect_true(any(grepl("variable(s) 'the x' that appear", warned, fixed = TRUE)))
+
+# a transformation that keeps something of the fit's rows, scale's center or
+# poly's coefficients, means at new rows what it meant at those: each fit
+# predicts as one of the columns made beforehand does
+basis <- poly(d$x, 2)
+made <- function(data) {
+  data$sx <- (data$x - mean(d$x)) / sd(d$x)
+  data[c("p1", "p2")] <- as.data.frame(unclass(predict(basis, data$x)))
+  data$sy <- (data$y - mean(d$y)) / sd(d$y)
+  data
+}
+new <- d[1:10, ]
+new$x <- new$x + 0.5
+new$y <- NULL
+expect_same_at_new_rows <- function(written, columns, ...) {
+  one <- fit(written, d, test = new, ...)
+  other <- fit(columns, made(d), test = made(cbind(new, y = 0)), ...)
+  expect_equal(ev(one), ev(other))
+  expect_equal(ev(one, sample = "test"), ev(other, sample = "test"))
+  expect_equal(unname(predict(one, new, type = "ev")),
+               unname(predict(other, made(cbind(new, y = 0)), type = "ev")))
+}
+expect_same_at_new_rows(y ~ (1 | g) + bart(scale(x)), y ~ (1 | g) + bart(sx))
+expect_same_at_new_rows(y ~ (1 | g) + bart(scale(x) + w), y ~ (1 | g) + bart(sx + w))
+expect_same_at_new_rows(y ~ (1 | g) + bart(poly(x, 2) + w), y ~ (1 | g) + bart(p1 + p2 + w))
+expect_same_at_new_rows(scale(y) ~ (1 | g) + bart(x + w), sy ~ (1 | g) + bart(x + w))
+one <- fit(y ~ w + (1 | g) + bart(scale(x) + z), d, treatment = z)
+other <- fit(y ~ w + (1 | g) + bart(sx + z), made(d), treatment = z)
+expect_equal(ev(one, sample = "test"), ev(other, sample = "test"))
+# and in the fixed part, beside a factor
+expect_same_at_new_rows(y ~ scale(x) + f + (1 | g) + bart(w), y ~ sx + f + (1 | g) + bart(w))
+
+# under a name that needs backticks, inside bart() as well
+for (name in c("the x", "a`b", "a\\b")) {
+  named <- d
+  names(named)[names(named) == "x"] <- name
+  call <- y ~ (1 | g) + bart(scale(X) + log(Y) + w)
+  one <- eval(substitute(fit(F, named), list(F = do.call(substitute, list(call, list(
+    X = as.name(name), Y = quote(v)))))))
+  other <- fit(y ~ (1 | g) + bart(scale(x) + log(v) + w), d)
+  expect_equal(ev(one), ev(other), info = name)
+  expect_equal(unname(predict(one, named[1:5, ], type = "ev")),
+               unname(predict(other, d[1:5, ], type = "ev")), info = name)
+}
+
+# a response that needs backticks, taken out of '.' in bart(), predicts as a
+# plain one does
+ys <- d
+names(ys)[1L] <- "the y"
+one <- fit(`the y` ~ (1 | g) + bart(. - g - `the y`), ys, test = ys[1:5, ])
+other <- fit(y ~ (1 | g) + bart(. - g - y), d, test = d[1:5, ])
+expect_equal(ev(one, sample = "test"), ev(other, sample = "test"))
+expect_equal(unname(predict(one, ys[1:5, ], type = "ev")),
+             unname(predict(other, d[1:5, ], type = "ev")))
+
+# a test row lacking both an offset() value and a grouping factor that no fixed
+# term reads is dropped, not refused for its offset
+test <- d[1:10, ]
+test$w[1L] <- NA
+test$g[1L] <- NA
+expect_equal(
+  ev(fit(y ~ offset(`the w`) + `the x` + (1 | `the g`) + bart(`the z`), spaced(d),
+         test = spaced(test)), sample = "test"),
+  ev(fit(y ~ offset(w) + x + (1 | g) + bart(z), d, test = test), sample = "test"))

@@ -97,6 +97,7 @@ glFormula <- function(formula, data = NULL, subset, weights,
     RHSForm(mf$formula) <- RHSForm(fixedform)
     fixedfr <- eval(mf, parent.frame())
     fixedterms <- attr(fixedfr, "terms")
+    attr(attr(fr, "terms"), "variables.fixed") <- attr(fixedterms, "variables")
     attr(attr(fr, "terms"), "predvars.fixed") <- attr(fixedterms, "predvars")
     attr(attr(fr, "terms"), "varnames.fixed") <- getVariableNames(fixedterms)
     attr(fr, "na.action.fixed") <- attr(fixedfr, "na.action")
@@ -109,9 +110,10 @@ glFormula <- function(formula, data = NULL, subset, weights,
     mf$na.action <- na.action
     bartfr <- eval(mf, parent.frame())
     bartterms <- attr(bartfr, "terms")
+    attr(attr(fr, "terms"), "variables.bart") <- attr(bartterms, "variables")
     attr(attr(fr, "terms"), "predvars.bart") <- attr(bartterms, "predvars")
-    attr(attr(fr, "terms"), "varnames.bart") <- getVariableNames(bartterms)
     bart_columns <- getVariableNames(bartterms)
+    attr(attr(fr, "terms"), "varnames.bart") <- bart_columns
     bartlevels <- lapply(bart_columns, function(n) levels(bartfr[[n]]))
     names(bartlevels) <- bart_columns
     attr(attr(fr, "terms"), "levels.bart") <- bartlevels
@@ -124,6 +126,7 @@ glFormula <- function(formula, data = NULL, subset, weights,
     mf$na.action <- na_parametric
     ranfr <- eval(mf, parent.frame())
     ranterms <- attr(ranfr, "terms")
+    attr(attr(fr, "terms"), "variables.random") <- attr(ranterms, "variables")
     attr(attr(fr, "terms"), "predvars.random") <- attr(ranterms, "predvars")
     attr(attr(fr, "terms"), "varnames.random") <- getVariableNames(ranterms)
     attr(fr, "na.action.random") <- attr(ranfr, "na.action")
@@ -208,12 +211,6 @@ glFormula <- function(formula, data = NULL, subset, weights,
       is.call(v) && !identical(v[[1L]], as.name("offset")), logical(1L))
     if (any(is_transform))
       bartform <- sub_frame_columns(bartform, bartvars[is_transform], bartvarnames[is_transform])
-
-    # dbarts reads the response's name back as code, which a name that needs
-    # backticks is only when it stands in parentheses
-    response <- bartform[[2L]]
-    if (is.symbol(response) && make.names(as.character(response)) != as.character(response))
-      bartform[[2L]] <- call("(", response)
 
     # dbartsData can't handle columns in the model frame not in the formula terms, so we
     # pull out  "(offset)" if it exists
@@ -1541,35 +1538,13 @@ terms.stan4bartFit <- function(x, ...)
   if (type == "all")
     return(terms)
   
-  if (type == "fixed") {
-    tt <- terms.formula(formula(x, type = "fixed"), data = x$frame)
-    attr(tt, "predvars") <- attr(terms, "predvars.fixed")
-  } else if (type == "random") {
-    tt <- terms.formula(subbars(formula(x, type = "random")), data = x$frame)
-    attr(tt, "predvars") <- attr(terms, "predvars.random")
-  } else if (type == "bart") {
-    tt <- terms.formula(formula(x, type = "bart"), data = x$frame)
-    pred_vars <- attr(terms, "predvars.bart")
-    attr(tt, "predvars") <- pred_vars
-    
-    # bart, when used with a . variable expansion, can end up
-    # trying to build a frame with the offset variable. This
-    # doesn't work with the dbarts model frame functions, so we
-    # strip out anything that isn't in predvars
-    term_labels <- attr(tt, "term.labels")
-    extra_terms <- term_labels[term_labels %not_in% as.character(pred_vars)[-1L]]
-    if (length(extra_terms) > 0L)
-      tt <- strip_extra_terms(tt, extra_terms)
-  }
-  # Possibly re-order terms in case they apepared in a different order in
-  # the original, which happens if, for example, a variable appears in the
-  # fixed formula and again in the bart one (or in a . expression)
-  
-  vnames  <- as.character(attr(tt, "variables"))
-  pvnames <- as.character(attr(tt, "predvars"))
-  attr(tt, "variables")[vnames %in% pvnames] <- attr(tt, "variables")[match(pvnames, vnames)]
-  
-  tt
+  part_formula <- formula(x, type = type)
+  if (type == "random")
+    part_formula <- subbars(part_formula)
+
+  part_terms(terms.formula(part_formula, data = x$frame),
+             attr(terms, paste0("variables.", type)),
+             attr(terms, paste0("predvars.", type)))
 }
 
 model.frame.stan4bartFit <- function(formula, ...)
@@ -1581,9 +1556,9 @@ model.frame.stan4bartFit <- function(formula, ...)
   
   if (type == "fixed") {
     # can return a lot of useless junk
-    frame <- frame[column_names(attr(terms(formula), "predvars.fixed"))]
+    frame <- frame[column_names(attr(terms(formula), "variables.fixed"))]
   } else if (type == "random") {
-    frame <- frame[column_names(attr(terms(formula), "predvars.random"))]
+    frame <- frame[column_names(attr(terms(formula), "variables.random"))]
   } else if (type == "bart") {
     frame <- frame[attr(terms(formula), "varnames.bart")]
   }

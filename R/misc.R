@@ -50,18 +50,25 @@ column_names <- function(variables)
   vapply(as.list(variables)[-1L], function(v)
     paste(deparse(v, width.cutoff = 500L), collapse = ""), "")
 
-strip_extra_terms <- function(terms, extra_terms) {
-  attr(terms, "term.labels") <- setdiff(attr(terms, "term.labels"), extra_terms)
+# 'terms', read from a part's formula over the fit's frame, made into the terms
+# the fit read for that part: its 'variables', in the fit's order, with their
+# 'predvars', and no term of any other variable, which a '.' finds in the frame.
+# Variables are matched by name, since a predvar need not read as its variable,
+# as scale(x) carries its center and scale.
+part_terms <- function(terms, variables, predvars) {
+  kept <- match(column_names(variables), column_names(attr(terms, "variables")))
   factors <- attr(terms, "factors")
-  attr(terms, "factors") <-
-    factors[setdiff(rownames(factors), extra_terms), setdiff(colnames(factors), extra_terms)]
-  
-  variables <- attr(terms, "variables")
-  attr(terms, "variables") <-
-    variables[as.character(variables) %not_in% extra_terms]
-  
-  terms <- strip_extra_terms_from_language(terms, extra_terms)
-  
+  if (length(factors) > 0L) {
+    used <- colSums(factors[-kept, , drop = FALSE] != 0L) == 0L
+    attr(terms, "factors") <- factors[kept, used, drop = FALSE]
+    attr(terms, "term.labels") <- attr(terms, "term.labels")[used]
+    attr(terms, "order") <- attr(terms, "order")[used]
+  }
+  offsets <- which(vapply(as.list(variables)[-1L], function(v)
+    is.call(v) && identical(v[[1L]], as.name("offset")), logical(1L)))
+  attr(terms, "offset") <- if (length(offsets) > 0L) offsets
+  attr(terms, "variables") <- variables
+  attr(terms, "predvars") <- predvars
   terms
 }
 

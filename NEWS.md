@@ -493,8 +493,7 @@
 
 * A column whose name needs backticks, such as `` `the x` ``, is now found in a
   formula and in `treatment`; 0.0-13.1 stopped with "object 'the x' not found".
-  A transformation of such a column inside `bart()`, as in
-  `` bart(log(`the x`)) ``, still stops.
+  So is one inside a transformation, as in `` bart(log(`the x`)) ``.
 
 * A response of two character values is refused with a message that writes the
   two `factor()` calls and 0/1 from its values, as dbarts refuses it; it
@@ -639,6 +638,9 @@
 * A variable that enters `bart()` only inside a transform, as in
   `bart(log(v) + f)` or `bart(I(v^2))`, now fits; it used to stop with
   "object 'v' not found". So does a transformed response such as `log(y)`.
+  `predict()` and `test` read new rows the same way: `scale(x)` and
+  `poly(x, 2)` keep the fit's center and coefficients, in `bart()` and in the
+  fixed part, where 0.0-13.1 stopped on `scale(x)`.
 
 * `weights` beside a row dropped for a missing value no longer stop the fit
   ("weights must be of length equal to ..."). Under `na.exclude`, `extract()`,
