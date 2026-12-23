@@ -81,25 +81,17 @@ glFormula <- function(formula, data = NULL, subset, weights,
     na_parametric <- if (keep_predictors) stats::na.exclude else na.action
     mf$na.action <- na_parametric
 
+    # the columns of a frame that some term reads, the response aside
     getVariableNames <- function(terms) {
-      # variables contains everything, even if there is a . - XX construction
-      # Subtracted out terms don't appear in the term labels.
-      
+      # "variables" holds everything, even what a . - XX construction removes,
+      # which no term then reads
       factors <- attr(terms, "factors")
-      if (NROW(factors) > 0L) result <- rownames(factors)[rowSums(factors) > 0L]
-      else result <- attr(terms, "term.labels")
-
-      variables <- as.character(attr(terms, "variables"))[-1L]
-      response <- attr(terms, "response")
-       
-      if (length(response) > 0L) {
-        response <- variables[response]
-        setdiff(result, response)
-      } else {
-        result
-      }
+      if (NROW(factors) == 0L) return(character(0L))
+      used <- rowSums(factors) > 0L
+      used[attr(terms, "response")] <- FALSE
+      column_names(attr(terms, "variables"))[used]
     }
-    
+
     fixedform <- formula
     RHSForm(fixedform) <- nobart(nobars(RHSForm(fixedform)))
     RHSForm(mf$formula) <- RHSForm(fixedform)
@@ -119,9 +111,9 @@ glFormula <- function(formula, data = NULL, subset, weights,
     bartterms <- attr(bartfr, "terms")
     attr(attr(fr, "terms"), "predvars.bart") <- attr(bartterms, "predvars")
     attr(attr(fr, "terms"), "varnames.bart") <- getVariableNames(bartterms)
-    bartlevels <-
-      lapply(colnames(attr(bartterms, "factors")), function(n) levels(bartfr[[n]]))
-    names(bartlevels) <- colnames(attr(bartterms, "factors"))
+    bart_columns <- getVariableNames(bartterms)
+    bartlevels <- lapply(bart_columns, function(n) levels(bartfr[[n]]))
+    names(bartlevels) <- bart_columns
     attr(attr(fr, "terms"), "levels.bart") <- bartlevels
     attr(fr, "na.action.bart") <- attr(bartfr, "na.action")
     
@@ -217,9 +209,15 @@ glFormula <- function(formula, data = NULL, subset, weights,
     if (any(is_transform))
       bartform <- sub_frame_columns(bartform, bartvars[is_transform], bartvarnames[is_transform])
 
+    # dbarts reads the response's name back as code, which a name that needs
+    # backticks is only when it stands in parentheses
+    response <- bartform[[2L]]
+    if (is.symbol(response) && make.names(as.character(response)) != as.character(response))
+      bartform[[2L]] <- call("(", response)
+
     # dbartsData can't handle columns in the model frame not in the formula terms, so we
     # pull out  "(offset)" if it exists
-    bartprednames <- as.character(attr(bartterms, "predvars"))[-1L]
+    bartprednames <- column_names(attr(bartterms, "variables"))
     if (any(names(bartfr) %not_in% bartprednames)) {
       keepcols <- names(bartfr) %in% bartprednames
       bartfr <- bartfr[,keepcols, drop = FALSE]
@@ -1583,9 +1581,9 @@ model.frame.stan4bartFit <- function(formula, ...)
   
   if (type == "fixed") {
     # can return a lot of useless junk
-    frame <- frame[as.character(attr(terms(formula), "predvars.fixed"))[-1L]]
+    frame <- frame[column_names(attr(terms(formula), "predvars.fixed"))]
   } else if (type == "random") {
-    frame <- frame[as.character(attr(terms(formula), "predvars.random"))[-1L]]
+    frame <- frame[column_names(attr(terms(formula), "predvars.random"))]
   } else if (type == "bart") {
     frame <- frame[attr(terms(formula), "varnames.bart")]
   }

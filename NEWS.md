@@ -491,6 +491,11 @@
 
 ## Bug fixes
 
+* A column whose name needs backticks, such as `` `the x` ``, is now found in a
+  formula and in `treatment`; 0.0-13.1 stopped with "object 'the x' not found".
+  A transformation of such a column inside `bart()`, as in
+  `` bart(log(`the x`)) ``, still stops.
+
 * A response of two character values is refused with a message that writes the
   two `factor()` calls and 0/1 from its values, as dbarts refuses it; it
   stopped with "missing value where TRUE/FALSE needed". Which value was the

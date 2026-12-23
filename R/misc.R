@@ -43,6 +43,13 @@ strip_extra_terms_from_language <- function(expr, extra_terms) {
   expr
 }
 
+# The names a model frame gives the variables of 'variables', the call list(...)
+# a terms object holds as its "variables" or "predvars": a column name stands as
+# it is, `a b` as "a b", where as.character() of the call keeps the backticks
+column_names <- function(variables)
+  vapply(as.list(variables)[-1L], function(v)
+    paste(deparse(v, width.cutoff = 500L), collapse = ""), "")
+
 strip_extra_terms <- function(terms, extra_terms) {
   attr(terms, "term.labels") <- setdiff(attr(terms, "term.labels"), extra_terms)
   factors <- attr(terms, "factors")
