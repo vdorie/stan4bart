@@ -1,4 +1,8 @@
-PKG_CPPFLAGS = -I"include" -I"../inst/include" -DEIGEN_NO_DEBUG -DDBARTS_USE_STUBS
+# DBARTS_REQUIRE_EXACT_ABI: until dbarts 1.0-0 is released its header changes
+# under one version number, so a binary built against another header stops at
+# load and asks for a rebuild. Delete it at the 1.0-0 release: from then an
+# added function changes the token and breaks nothing here.
+PKG_CPPFLAGS = -I"include" -I"../inst/include" -DEIGEN_NO_DEBUG -DDBARTS_USE_STUBS -DDBARTS_REQUIRE_EXACT_ABI
 
 CXX_STD = CXX20
 SOURCES = bart_util.cpp callback_test.cpp init.cpp logdensity_export.cpp parametric_control.cpp rc_bounds.c rc_util.c walnuts_sampler.cpp

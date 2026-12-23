@@ -826,8 +826,9 @@ stan4bart_fit <-
     save_raw_parameters = as.integer(isTRUE(getOption("stan4bart.save_raw_parameters")))
   )
 
-  # chunk and fail_chain are for tests: a run length, which cannot move a
-  # draw, and a chain whose parametric step is made to fail
+  # chunk, fail_chain and stop_chain are for tests: a run length, which cannot
+  # move a draw, a chain whose parametric step is made to fail and one whose
+  # sweep hook stops the run
   control.common <- nlist(iter, warmup, verbose, refresh, link = link_code,
                           offset, offset_type, response = as.double(object$y),
                           weights = as.double(weights),
@@ -838,6 +839,7 @@ stan4bart_fit <-
                           callback_length = callback$length,
                           chunk = test_option_count("stan4bart.chunk"),
                           fail_chain = test_option_count("stan4bart.fail_chain"),
+                          stop_chain = test_option_count("stan4bart.stop_chain"),
                           logit_reference = logit_reference)
 
   if (verbose > 0L)

@@ -93,8 +93,8 @@ namespace {
   };
   
   // THE HANDLE: a dbarts_sampler* is the address in an R dbartsSampler
-  // object's external pointer (dbarts.h has no creation entry), read here with
-  // R_ExternalPtrAddr. A null address is the state a saveRDS/readRDS round trip
+  // object's external pointer - the sampler is built in R, which takes every
+  // model - read here with R_ExternalPtrAddr. A null address is the state a saveRDS/readRDS round trip
   // leaves behind, and is refused rather than dereferenced - which is what
   // makes the R-side liveness probe (bart_pointer_is_live, generics.R) work.
   dbarts_sampler* bartSamplerFromExpression(SEXP samplerExpr, const char* name)
@@ -106,6 +106,14 @@ namespace {
     if (result == NULL)
       Rf_error("%s called on NULL external pointer", name);
     return result;
+  }
+
+  /// What the sampler is and holds, without the per-forest facts.
+  dbarts_sampler_info bartSamplerInfo(const dbarts_sampler* sampler)
+  {
+    dbarts_sampler_info info = DBARTS_SAMPLER_INFO_INIT;
+    DBARTS_R_CHECK(dbarts_sampler_getInfo(sampler, &info));
+    return info;
   }
 
   /// A compiled callback, the context it is passed and the count of values it
@@ -234,6 +242,10 @@ namespace {
     /// SIZE_MAX for none. Set only by tests, through the
     /// stan4bart.fail_chain option.
     std::size_t failChain;
+    /// The chain whose sweep hook stops the run at its first iteration, or
+    /// SIZE_MAX for none. Set only by tests, through the
+    /// stan4bart.stop_chain option.
+    std::size_t stopChain;
 
     std::vector<ParametricChain> chains;
 
@@ -254,7 +266,7 @@ namespace {
       callback(R_NilValue), callbackEnv(R_NilValue), callbackTakesThree(false),
       callbackLength(SIZE_MAX), compiledCallback(),
       chunkLength(0),
-      failChain(SIZE_MAX), isWarmup(true), chunkBase(0), storageLength(1)
+      failChain(SIZE_MAX), stopChain(SIZE_MAX), isWarmup(true), chunkBase(0), storageLength(1)
     {
     }
     /// Whether the response is 0 or 1, which has no residual standard
@@ -266,8 +278,10 @@ namespace {
       return userOffset != NULL && offsetType == OFFSET_BART;
     }
     ~Sampler() {
-      // first, so that no run can reach the chains it would call into
-      if (bartSampler != NULL) dbarts_sampler_destroy(bartSampler);
+      // First, so that no run can reach the chains it would call into. The
+      // status is dropped: this runs from a finalizer, where no R error may
+      // be raised.
+      if (bartSampler != NULL && dbarts_sampler_destroy(bartSampler) < 0) { }
     }
   };
   
@@ -505,6 +519,7 @@ namespace {
   {
     Sampler& sampler(*static_cast<Sampler*>(context));
     if (sweepIndex % sampler.bartThin != 0) return 0;
+    if (view->chainIndex == sampler.stopChain) return 1;
     ParametricChain& chain(sampler.chains[view->chainIndex]);
     try {
       if (view->chainIndex == sampler.failChain)
@@ -721,14 +736,26 @@ namespace {
     }
   }
 
+  /// Raises a run that did not end in DBARTS_OK, whose results are not to be
+  /// used. A run that the hook or the draw callback failed raises the chain's
+  /// own account of it; an interrupt or a failure of the sampler raises as
+  /// dbarts states it; and a run stopped early, which no fit asks for, is an
+  /// error.
+  void raiseRunFailure(const Sampler& sampler, dbarts_status status)
+  {
+    if (status == DBARTS_CALLBACK_FAILED) raiseChainFailure(sampler);
+    DBARTS_R_CHECK(status);
+    if (status != DBARTS_OK) Rf_error("internal error: the BART run stopped early");
+  }
+
   /// Points every chain's compiled results at nothing.
   void clearCompiledResults(Sampler& sampler)
   {
     for (ParametricChain& chain : sampler.chains) chain.compiledResults = NULL;
   }
 
-  /// Runs every chain for \p numSamples draws and raises the failure of any
-  /// chain that failed. A jump out of the run, an interrupt's or that
+  /// Runs every chain for \p numSamples draws and raises a run that did not
+  /// succeed (raiseRunFailure). A jump out of the run, an interrupt's or a
   /// failure's, first clears every chain's compiled results, since the
   /// vectors they point into belong to the phase the jump abandons.
   void runChains(Sampler& sampler, std::size_t numSamples, SEXP unwindToken)
@@ -740,8 +767,8 @@ namespace {
     R_UnwindProtect(
       [](void* data) -> SEXP {
         const Run& run(*static_cast<const Run*>(data));
-        dbarts_sampler_run(run.sampler->bartSampler, 0, run.numSamples, NULL);
-        raiseChainFailure(*run.sampler);
+        raiseRunFailure(*run.sampler,
+                        dbarts_sampler_run(run.sampler->bartSampler, 0, run.numSamples, NULL));
         return R_NilValue;
       }, &run,
       [](void* data, Rboolean jump) {
@@ -861,12 +888,13 @@ extern "C" {
 
     dbarts_sampler* bartSampler = bartSamplerFromExpression(bartSamplerExpr,
                                                             "stan4bart_create");
-    std::size_t numChains = dbarts_sampler_numChains(bartSampler);
-    std::size_t n = dbarts_sampler_numObservations(bartSampler);
+    const dbarts_sampler_info info = bartSamplerInfo(bartSampler);
+    std::size_t numChains = info.numChains;
+    std::size_t n = info.numObservations;
     sampler.numObservations = n;
-    sampler.numTestObservations =
-      dbarts_sampler_numTestObservations(bartSampler);
-    sampler.numPredictors = dbarts_sampler_numPredictors(bartSampler);
+    sampler.numTestObservations = info.numTestObservations;
+    sampler.numPredictors = info.numPredictors;
+    sampler.kIsSampled = info.kIsSampled != 0;
     if (sampler.response.size() != n)
       Rf_error("internal error: the response has " SIZE_T_SPECIFIER " values for " SIZE_T_SPECIFIER " rows",
                sampler.response.size(), n);
@@ -907,9 +935,8 @@ extern "C" {
     sampler.bartSampler = bartSampler;
     
     // a verbose control prints the initial summary during creation
-    dbarts_sampler_setVerbose(bartSampler, 0, 100);
-    dbarts_sampler_setTreeStorage(bartSampler, 0, 0);
-    sampler.kIsSampled = dbarts_sampler_kIsSampled(bartSampler) != 0;
+    DBARTS_R_CHECK(dbarts_sampler_setVerbose(bartSampler, 0, 100));
+    DBARTS_R_CHECK(dbarts_sampler_setTreeStorage(bartSampler, 0, 0));
     
     // every chain starts from the one offset
     double* initialOffset = sampler.chains[0].bartOffset.data();
@@ -936,11 +963,11 @@ extern "C" {
     
     // The response range is fixed before creation, on the R side, and shared
     // by every chain: no offset set here or in a sweep re-derives it.
-    dbarts_sampler_setOffset(bartSampler, initialOffset, false);
+    DBARTS_R_CHECK(dbarts_sampler_setOffset(bartSampler, initialOffset, false));
     if (!sampler.responseIsBinary())
-      dbarts_sampler_setSigma(bartSampler, sigma_init);
+      DBARTS_R_CHECK(dbarts_sampler_setSigma(bartSampler, sigma_init));
 
-    dbarts_sampler_sampleTreesFromPrior(bartSampler);
+    DBARTS_R_CHECK(dbarts_sampler_sampleTreesFromPrior(bartSampler));
 
     // Each iteration runs on the chain's own thread: the hook takes the
     // parametric step and the draw callback records the draw and hands it
@@ -951,11 +978,10 @@ extern "C" {
     unsigned int channels = DBARTS_DRAW_TRAIN | DBARTS_DRAW_VARCOUNT;
     if (sampler.numTestObservations > 0) channels |= DBARTS_DRAW_TEST;
     if (sampler.link == ResponseLink::probit || sampler.logitReference) channels |= DBARTS_DRAW_LATENTS;
-    dbarts_sampler_setDrawCallback(bartSampler, recordDraw, &sampler, channels);
+    DBARTS_R_CHECK(dbarts_sampler_setDrawCallback(bartSampler, recordDraw, &sampler, channels));
     PROTECT(allocateChainResults(sampler, 1));
     for (ParametricChain& chain : sampler.chains) chain.fitRmse.assign(1, 0.0);
-    dbarts_sampler_run(bartSampler, 0, 1, NULL);
-    raiseChainFailure(sampler);
+    raiseRunFailure(sampler, dbarts_sampler_run(bartSampler, 0, 1, NULL));
 
     SEXP compiledExpr = rc_getListElement(commonControlExpr, "compiled_callback");
     if (compiledExpr != R_NilValue)
@@ -963,7 +989,7 @@ extern "C" {
         rc_getInt(rc_getListElement(commonControlExpr, "callback_length"), "callback_length",
           RC_VALUE | RC_GEQ, 1, RC_END)));
 
-    if (dbarts_sampler_setSweepHook(bartSampler, stepParametric, &sampler) == 0)
+    if (dbarts_sampler_setSweepHook(bartSampler, stepParametric, &sampler) != DBARTS_OK)
       Rf_error("internal error: the BART sampler does not take a chain's own offset");
 
     UNPROTECT(2);
@@ -985,15 +1011,17 @@ extern "C" {
 
     if (!Rf_isReal(x_testExpr)) Rf_error("x.test must be of type real");
 
+    const dbarts_sampler_info info = bartSamplerInfo(fit);
+
     rc_assertDimConstraints(x_testExpr, "dimensions of x_test", RC_LENGTH | RC_EQ, rc_asRLength(2),
                             RC_NA,
-                            RC_VALUE | RC_EQ, static_cast<int>(dbarts_sampler_numPredictors(fit)),
+                            RC_VALUE | RC_EQ, static_cast<int>(info.numPredictors),
                             RC_END);
     int numThreads = rc_getInt(numThreadsExpr, "num_threads", RC_VALUE | RC_GEQ, 1, RC_END);
     int* dims = INTEGER(Rf_getAttrib(x_testExpr, R_DimSymbol));
 
-    size_t numChains = dbarts_sampler_numChains(fit);
-    size_t numSamples = dbarts_sampler_numSavedSamples(fit);
+    size_t numChains = info.numChains;
+    size_t numSamples = info.numSavedSamples;
     // without kept draws dbarts would write the live trees' n x chains values
     if (numSamples == 0) Rf_error("internal error: the BART sampler holds no kept trees");
     size_t numTestObservations = static_cast<size_t>(dims[0]);
@@ -1003,10 +1031,9 @@ extern "C" {
                static_cast<int>(numChains), -1);
 
     dbarts_predictor_source x_test = dbarts_dense_predictor_source(
-      REAL(x_testExpr), numTestObservations, dbarts_sampler_numPredictors(fit));
-    if (dbarts_sampler_predict(fit, &x_test, NULL, static_cast<size_t>(numThreads),
-                               REAL(result)) == 0)
-      Rf_error("internal error: the BART sampler cannot predict");
+      REAL(x_testExpr), numTestObservations, info.numPredictors);
+    DBARTS_R_CHECK(dbarts_sampler_predict(fit, &x_test, NULL, static_cast<size_t>(numThreads),
+                                          REAL(result)));
 
     UNPROTECT(1);
 
@@ -1017,11 +1044,17 @@ extern "C" {
   {
     dbarts_sampler* fit = bartSamplerFromExpression(bartSamplerExpr, "printTrees");
     
-    size_t numChains  = dbarts_sampler_numChains(fit);
-    size_t numSamples = dbarts_sampler_numSavedSamples(fit);
     // the BART component is a single forest, so every forest-indexed entry
     // below names forest 0
-    size_t numTrees   = dbarts_sampler_numTrees(fit, 0);
+    dbarts_forest_info forest = DBARTS_FOREST_INFO_INIT;
+    dbarts_sampler_info info = DBARTS_SAMPLER_INFO_INIT;
+    info.forests = &forest;
+    info.forestsLength = 1;
+    DBARTS_R_CHECK(dbarts_sampler_getInfo(fit, &info));
+
+    size_t numChains  = info.numChains;
+    size_t numSamples = info.numSavedSamples;
+    size_t numTrees   = forest.numTrees;
 
     size_t numChainIndices  = Rf_isNull(chainIndicesExpr)  ? numChains  : rc_getLength(chainIndicesExpr);
     size_t numSampleIndices = Rf_isNull(sampleIndicesExpr) ? numSamples : rc_getLength(sampleIndicesExpr);
@@ -1059,11 +1092,17 @@ extern "C" {
       for (size_t i = 0; i < numTreeIndices; ++i) treeIndices[i] = static_cast<size_t>(i_treeIndices[i] - 1);
     }
     
-    dbarts_sampler_printTrees(fit, 0, chainIndices, numChainIndices, sampleIndices, numSampleIndices, treeIndices, numTreeIndices, 0);
+    // the status is raised after the index arrays are freed, since the raise
+    // jumps past anything after it
+    const dbarts_status status = dbarts_sampler_printTrees(fit, 0, chainIndices, numChainIndices,
+      sampleIndices, numSampleIndices, treeIndices, numTreeIndices, 0);
 
     delete [] treeIndices;
     delete [] sampleIndices;
     delete [] chainIndices;
+
+    DBARTS_R_CHECK(status);
+
     
     return R_NilValue;
   }
@@ -1123,8 +1162,8 @@ extern "C" {
     }
     
     if (sampler.keepTrees)
-      dbarts_sampler_setTreeStorage(sampler.bartSampler, isWarmup ? 0 : 1,
-                                   isWarmup ? 0 : static_cast<std::size_t>(numIter));
+      DBARTS_R_CHECK(dbarts_sampler_setTreeStorage(sampler.bartSampler, isWarmup ? 0 : 1,
+        isWarmup ? 0 : static_cast<std::size_t>(numIter)));
     
     if (sampler.verbose > 0)
       Rprintf("starting %s, %d draws\n", isWarmup ? "warmup" : "sampling", numIter);
@@ -1291,20 +1330,30 @@ extern "C" {
   {
     dbarts_sampler* bartSampler = bartSamplerFromExpression(bartSamplerExpr, "levelMoveSupported");
     int status = probeNotRun;
-    if (dbarts_sampler_setSweepHook(bartSampler, probeLevelMove, &status) == 0)
+    if (dbarts_sampler_setSweepHook(bartSampler, probeLevelMove, &status) != DBARTS_OK)
       Rf_error("internal error: the BART sampler takes no sweep hook");
-    // the run reports no status and may raise an error; the hook, which holds
-    // this frame's status, is cleared on either way out
+    // a warning after the run can jump out of it; the hook, which holds this
+    // frame's status, is cleared on either way out
+    struct Probe {
+      dbarts_sampler* sampler;
+      dbarts_status ran;
+      dbarts_status cleared;
+    } probe = { bartSampler, DBARTS_OK, DBARTS_OK };
     SEXP unwindToken = PROTECT(R_MakeUnwindCont());
     R_UnwindProtect(
       [](void* data) -> SEXP {
-        dbarts_sampler_run(static_cast<dbarts_sampler*>(data), 0, 1, NULL);
+        Probe& probe(*static_cast<Probe*>(data));
+        probe.ran = dbarts_sampler_run(probe.sampler, 0, 1, NULL);
         return R_NilValue;
-      }, bartSampler,
+      }, &probe,
       [](void* data, Rboolean /* jump */) {
-        dbarts_sampler_setSweepHook(static_cast<dbarts_sampler*>(data), NULL, NULL);
-      }, bartSampler, unwindToken);
+        Probe& probe(*static_cast<Probe*>(data));
+        probe.cleared = dbarts_sampler_setSweepHook(probe.sampler, NULL, NULL);
+      }, &probe, unwindToken);
     UNPROTECT(1);
+    DBARTS_R_CHECK(probe.ran);
+    DBARTS_R_CHECK(probe.cleared);
+    if (probe.ran != DBARTS_OK) Rf_error("internal error: the BART run stopped early");
     if (status == probeNotRun)
       Rf_error("internal error: the BART sampler ran no sweep for the level move's probe");
     if (status != DBARTS_OK && status != DBARTS_UNSUPPORTED)
@@ -1388,6 +1437,9 @@ void initializeSamplerFromExpression(Sampler& sampler, SEXP commonControlExpr)
   int failChain = rc_getInt(rc_getListElement(commonControlExpr, "fail_chain"), "fail_chain",
     RC_VALUE | RC_GEQ, 0, RC_VALUE | RC_DEFAULT, 0, RC_END);
   sampler.failChain = failChain > 0 ? static_cast<std::size_t>(failChain - 1) : SIZE_MAX;
+  int stopChain = rc_getInt(rc_getListElement(commonControlExpr, "stop_chain"), "stop_chain",
+    RC_VALUE | RC_GEQ, 0, RC_END);
+  sampler.stopChain = stopChain > 0 ? static_cast<std::size_t>(stopChain - 1) : SIZE_MAX;
 }
 
 /// The text a cppXPtr pointer records for a reference argument, \p text, as
