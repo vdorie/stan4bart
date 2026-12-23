@@ -282,7 +282,7 @@ namespace {
       // First, so that no run can reach the chains it would call into. The
       // status is dropped: this runs from a finalizer, where no R error may
       // be raised.
-      if (bartSampler != NULL && dbarts_sampler_destroy(bartSampler) < 0) { }
+      if (bartSampler != NULL) static_cast<void>(dbarts_sampler_destroy(bartSampler));
     }
   };
   
@@ -1104,7 +1104,6 @@ extern "C" {
 
     DBARTS_R_CHECK(status);
 
-    
     return R_NilValue;
   }
   
