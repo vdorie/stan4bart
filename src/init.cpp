@@ -1143,8 +1143,9 @@ extern "C" {
     // Each chain's buffers hold the phase's draws when the fit keeps them,
     // else a callback's run of them, which it reads when the run returns, or
     // else the latest draw alone. The draws land in R vectors PROTECTed here,
-    // so a dbarts entry that raises mid-phase - an interrupt, or a warning a
-    // handler turns into an error - leaves nothing for this frame to free.
+    // so a jump mid-phase - the raise of a run that did not succeed, or a
+    // warning a handler turns into an error - leaves nothing for this frame to
+    // free.
     const std::size_t runLength = hasRCallback ? callbackRunLength(sampler) : 0;
     std::size_t numStorageSamples = sampler.keepFits ? static_cast<std::size_t>(numIter) :
       hasRCallback ? std::min(static_cast<std::size_t>(numIter), runLength) : 1;

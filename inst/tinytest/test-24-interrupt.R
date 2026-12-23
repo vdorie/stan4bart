@@ -58,6 +58,22 @@ for (threads in 1:2) {
   expect_equal(after$stan, before$stan)
 }
 
+# the probe for the level move runs one sweep of its own: an interrupt inside it
+# is an interrupt, and the sampler answers the probe afterwards
+local({
+  sampler <- dbarts::dbarts(y ~ X1 + X2, df,
+                            control = dbarts::dbartsControl(n.chains = 1L, n.threads = 1L,
+                                                            updateState = FALSE))
+  probe <- function()
+    .Call(stan4bart:::C_stan4bart_level_move_supported, sampler$getPointer())
+  on.exit(countHooks(interruptAfterPolls = 0L))
+  countHooks(interruptAfterPolls = 1L)
+  expect_equal(tryCatch(probe(), interrupt = function(cond) class(cond), error = conditionMessage),
+               c("interrupt", "condition"))
+  countHooks(interruptAfterPolls = 0L)
+  expect_true(probe())
+})
+
 # a monotone component whose leaf-order counts are slow warns once per fit:
 # warmup, sampling and every chain run on one sampler, and dbarts warns once
 # per sampler
