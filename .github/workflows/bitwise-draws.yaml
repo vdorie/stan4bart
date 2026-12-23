@@ -57,7 +57,7 @@ jobs:
         shell: Rscript {0}
         run: |
           install.packages("remotes", repos = "https://cloud.r-project.org")
-          remotes::install_github("vdorie/dbarts@main", upgrade = "never",
+          remotes::install_github("vdorie/dbarts@header-stage-r2", upgrade = "never",
                                   configure.args = Sys.getenv("REFERENCE_BUILD"))
 
       - uses: r-lib/actions/setup-r-dependencies@v2
@@ -75,13 +75,13 @@ jobs:
         run: |
           tips <- suppressWarnings(
             system2("git", c("ls-remote", "https://github.com/vdorie/dbarts.git",
-                             "refs/heads/main"), stdout = TRUE))
+                             "refs/heads/header-stage-r2"), stdout = TRUE))
           tip <- if (length(tips) > 0L) sub("\\s.*$", "", tips[1L]) else ""
           installed <- utils::packageDescription("dbarts")$RemoteSha
           if (!identical(dbarts:::buildInfo()$mode, "reference") ||
               (nzchar(tip) && !identical(installed, tip))) {
             cat("dbarts is not the reference build of the branch tip - reinstalling\n")
-            remotes::install_github("vdorie/dbarts@main", upgrade = "never", force = TRUE,
+            remotes::install_github("vdorie/dbarts@header-stage-r2", upgrade = "never", force = TRUE,
                                     configure.args = Sys.getenv("REFERENCE_BUILD"))
           }
           cat("dbarts mode", dbarts:::buildInfo()$mode, "\n")

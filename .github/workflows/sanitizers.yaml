@@ -75,7 +75,7 @@ jobs:
           # dbarts is built from source here, so it is instrumented too - which
           # matters, since this package drives its engine through the C API and
           # a finding could land on either side of that boundary
-          remotes::install_github("vdorie/dbarts@main", upgrade = "never")
+          remotes::install_github("vdorie/dbarts@header-stage-r2", upgrade = "never")
 
       - name: Install stan4bart under sanitizers
         run: R CMD INSTALL --preclean .

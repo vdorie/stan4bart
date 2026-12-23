@@ -60,7 +60,7 @@ jobs:
         shell: Rscript {0}
         run: |
           install.packages("remotes", repos = "https://cloud.r-project.org")
-          remotes::install_github("vdorie/dbarts@main", upgrade = "never")
+          remotes::install_github("vdorie/dbarts@header-stage-r2", upgrade = "never")
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
@@ -83,7 +83,7 @@ jobs:
         run: |
           tips <- suppressWarnings(
             system2("git", c("ls-remote", "https://github.com/vdorie/dbarts.git",
-                             "refs/heads/main"), stdout = TRUE))
+                             "refs/heads/header-stage-r2"), stdout = TRUE))
           tip <- if (length(tips) > 0L) sub("\\s.*$", "", tips[1L]) else ""
           installed <- utils::packageDescription("dbarts")$RemoteSha
           if (!nzchar(tip)) {
@@ -92,7 +92,7 @@ jobs:
           } else if (!identical(installed, tip)) {
             cat("installed dbarts", if (is.null(installed)) "<none>" else installed,
                 "is not branch tip", tip, "- reinstalling\n")
-            remotes::install_github("vdorie/dbarts@main", upgrade = "never",
+            remotes::install_github("vdorie/dbarts@header-stage-r2", upgrade = "never",
                                     force = TRUE)
           } else {
             cat("dbarts already at branch tip", tip, "\n")
@@ -124,7 +124,7 @@ jobs:
         shell: Rscript {0}
         run: |
           install.packages("remotes", repos = "https://cloud.r-project.org")
-          remotes::install_github("vdorie/dbarts@main", upgrade = "never")
+          remotes::install_github("vdorie/dbarts@header-stage-r2", upgrade = "never")
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
@@ -147,7 +147,7 @@ jobs:
         run: |
           tips <- suppressWarnings(
             system2("git", c("ls-remote", "https://github.com/vdorie/dbarts.git",
-                             "refs/heads/main"), stdout = TRUE))
+                             "refs/heads/header-stage-r2"), stdout = TRUE))
           tip <- if (length(tips) > 0L) sub("\\s.*$", "", tips[1L]) else ""
           installed <- utils::packageDescription("dbarts")$RemoteSha
           if (!nzchar(tip)) {
@@ -156,7 +156,7 @@ jobs:
           } else if (!identical(installed, tip)) {
             cat("installed dbarts", if (is.null(installed)) "<none>" else installed,
                 "is not branch tip", tip, "- reinstalling\n")
-            remotes::install_github("vdorie/dbarts@main", upgrade = "never",
+            remotes::install_github("vdorie/dbarts@header-stage-r2", upgrade = "never",
                                     force = TRUE)
           } else {
             cat("dbarts already at branch tip", tip, "\n")
