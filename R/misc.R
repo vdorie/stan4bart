@@ -50,6 +50,12 @@ column_names <- function(variables)
   vapply(as.list(variables)[-1L], function(v)
     paste(deparse(v, width.cutoff = 500L), collapse = ""), "")
 
+# The variables the fit read for a part, 'terms' being its frame's. A fit saved
+# by 0.0-13 recorded only their predvars, which read as the variables in every
+# formula it could fit.
+part_variables <- function(terms, type)
+  attr(terms, paste0("variables.", type)) %ORifNULL% attr(terms, paste0("predvars.", type))
+
 # 'terms', read from a part's formula over the fit's frame, made into the terms
 # the fit read for that part: its 'variables', in the fit's order, with their
 # 'predvars', and no term of any other variable, which a '.' finds in the frame.

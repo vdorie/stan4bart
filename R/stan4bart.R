@@ -264,8 +264,8 @@ stan4bart <-
         # row counts as missing its offset only where its other parametric
         # values are present, as in training
         frame <- testDataFrames$frame
-        own <- intersect(unique(c(column_names(attr(terms(result), "variables.fixed")),
-                                  column_names(attr(terms(result), "variables.random")))),
+        own <- intersect(unique(c(column_names(part_variables(terms(result), "fixed")),
+                                  column_names(part_variables(terms(result), "random")))),
                          names(frame))
         own <- own[!startsWith(own, "offset(")]
         incomplete <- !stats::complete.cases(frame[, own, drop = FALSE])

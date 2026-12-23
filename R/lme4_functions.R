@@ -1543,7 +1543,7 @@ terms.stan4bartFit <- function(x, ...)
     part_formula <- subbars(part_formula)
 
   part_terms(terms.formula(part_formula, data = x$frame),
-             attr(terms, paste0("variables.", type)),
+             part_variables(terms, type),
              attr(terms, paste0("predvars.", type)))
 }
 
@@ -1556,9 +1556,9 @@ model.frame.stan4bartFit <- function(formula, ...)
   
   if (type == "fixed") {
     # can return a lot of useless junk
-    frame <- frame[column_names(attr(terms(formula), "variables.fixed"))]
+    frame <- frame[column_names(part_variables(terms(formula), "fixed"))]
   } else if (type == "random") {
-    frame <- frame[column_names(attr(terms(formula), "variables.random"))]
+    frame <- frame[column_names(part_variables(terms(formula), "random"))]
   } else if (type == "bart") {
     frame <- frame[attr(terms(formula), "varnames.bart")]
   }
