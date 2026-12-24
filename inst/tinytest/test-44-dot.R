@@ -64,15 +64,14 @@ expect_identical(dimnames(extract(one, "varcount")), dimnames(extract(other, "va
 expect_equal(predict(one, two[1:5, ]), predict(other, two[1:5, ]))
 
 # a variable '.' brought in and the formula took back out is no predictor, and
-# an interaction's variables both are
+# an interaction is refused
 for (formula in c(cbind(log(a), b) ~ . - w, cbind(log(a), b) ~ x + w - w,
                   cbind(log(a), b) ~ . - x:w - w, cbind(log(a), b) ~ x - 1)) {
   fitted_mv <- mv(formula)
   expect_identical(dimnames(extract(fitted_mv, "varcount"))$predictor, "x")
   expect_equal(predict(fitted_mv, two[1:5, ]), predict(mv(cbind(log(a), b) ~ x), two[1:5, ]))
 }
-expect_identical(dimnames(extract(mv(cbind(log(a), b) ~ x:w), "varcount"))$predictor,
-                 c("x", "w"))
+expect_error(mv(cbind(log(a), b) ~ x:w), "interaction terms")
 expect_error(mv(cbind(log(a), b) ~ x + offset(w)), "does not take an offset() term",
              fixed = TRUE)
 
