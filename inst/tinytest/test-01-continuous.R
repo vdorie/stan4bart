@@ -392,5 +392,6 @@ expect_equal(attr(terms, "varnames.random"), character())
 expect_equal(nrow(fit$frame), sum(df$train == TRUE))
 
 
-expect_true(setequal(colnames(fit$test$frame), colnames(df)))
+# the response the formula subtracts is not read from the test rows
+expect_true(setequal(colnames(fit$test$frame), setdiff(colnames(df), "y")))
 expect_equal(nrow(fit$test$frame), sum(df$train == FALSE))
