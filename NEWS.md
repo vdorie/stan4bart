@@ -255,7 +255,8 @@
   `stan_glmer()`: `gaussian`, or `binomial` with the `"logit"` or the
   `"probit"` link, also spelled `"logistic"` and `"probit"` (or `logistic()`
   and `probit()`) as dbarts spells them. The default, `NULL`, follows the
-  response as before: probit for a 0/1 response, gaussian otherwise. A logit
+  response as before: probit for a 0/1 response, gaussian otherwise, as does
+  `"auto"`. A logit
   fit draws the BART component with dbarts' logistic model and the parametric
   component under the Bernoulli-logit likelihood; `extract()`, `fitted()` and
   `predict()` report its probabilities by `plogis`. A family or link it cannot
@@ -490,6 +491,16 @@
   one-chain fit's trees in 0.0-13.1.
 
 ## Bug fixes
+
+* A formula given as a string is fit; 0.0-13.1 stopped with "bart model
+  requires a response variable".
+
+* A setting for the trees written inside `bart()`, as in `bart(w, k = 2)`, is
+  refused with a message that points to `bart_args`, before anything is fit.
+
+* `predict()` warns that an `offset` given with `type = "indiv.fixef"`,
+  `"indiv.ranef"` or `"indiv.bart"` is not used; 0.0-13.1 left it out without a
+  word.
 
 * A column whose name needs backticks, such as `` `the x` ``, is now found in a
   formula and in `treatment`; 0.0-13.1 stopped with "object 'the x' not found".

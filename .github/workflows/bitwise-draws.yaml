@@ -7,7 +7,8 @@
 #
 # A pull request that means to move draws carries the label "draws-move": the
 # job is skipped, and the snapshot's values are regenerated in the same pull
-# request. Adding or removing the label runs the workflow again.
+# request. Adding or removing the label runs the workflow again. The label also
+# serves where the base cannot be compiled or run, so nothing can be compared.
 name: bitwise-draws
 
 on:
