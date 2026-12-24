@@ -96,6 +96,9 @@ mvbart <-
   ## as "exclude".
   mfCall$na.action <- na.action
   mfCall$drop.unused.levels <- TRUE
+  # '.' written out as for stan4bart(), so that subtracting an outcome from it
+  # is read without a warning from terms()
+  mfCall$formula <- write_out_dot(stats::as.formula(formula), data)
   mfCall[[1L]] <- quote(stats::model.frame)
   mf <- eval(mfCall, parent.frame())
   mt <- attr(mf, "terms")

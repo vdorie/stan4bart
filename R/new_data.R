@@ -19,14 +19,14 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
   # the variables the user's formula named, as the fit read them
   formula_env <- environment(formula(object))
   if (is.null(formula_env)) formula_env <- baseenv()
-  formula <- subbart(subbars(formula(object)))
-  formula[[2L]] <- NULL
-  formula <- read_columns(formula)
+  formula <- read_columns(subbart(subbars(formula(object))))
   environment(formula) <- formula_env
   
   delete_weights <- FALSE
   weights_name <- NULL
-  mf_call <- quote(stats::model.frame(formula = formula, data = newdata, na.action = "na.pass"))
+  # terms() reads which variables the right-hand side has, so that a response
+  # the formula also subtracts there, as in y ~ . - y, is not one of them
+  mf_call <- quote(stats::model.frame(formula = rows_terms, data = newdata, na.action = "na.pass"))
   # weights given as a value, as do.call writes them, name no variable
   if (is.name(object$call$weights)) {
     weights_name <- as.character(object$call$weights)
@@ -38,6 +38,7 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
     }
   }
   
+  rows_terms <- delete.response(terms(formula))
   result <- list(frame = eval(mf_call))
   
   # A row the fit dropped is dropped here whatever it holds: its factor values,
@@ -60,12 +61,12 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
         orig.fixed.levs[[n]] <- orig.fixed.levs[[n]][orig.fixed.levs[[n]] %in% as.character(fixed.frame[[n]][kept])]
     }
 
-    terms <- delete.response(read_columns(terms(object, type = "fixed")))
+    terms.fixed <- delete.response(read_columns(terms(object, type = "fixed")))
     if (delete_weights)
-      terms <- delete.weights(terms, weights_name)
+      terms.fixed <- delete.weights(terms.fixed, weights_name)
     
     mf.fixed <- suppressWarnings(
-      model.frame(terms, newdata,
+      model.frame(terms.fixed, newdata,
                   na.action = na.action.parametric, xlev = orig.fixed.levs)
     )
         
@@ -162,9 +163,8 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
       mf.fixed <- mf.fixed[all_rows[fixed_rows],,drop = FALSE]
     }
     
-    rhs.fixed <- formula(substitute(~R, list(R = RHSForm(formula(object, type = "fixed")))))
     X.col.dropped <- attr(object$X, "col.dropped")
-    X <- fixed_model_matrix(rhs.fixed, mf.fixed, attr(object$X, "contrasts"))
+    X <- fixed_model_matrix(terms.fixed, mf.fixed, attr(object$X, "contrasts"))
     # the training design's columns, which hold neither the intercept nor the
     # offset, are what the dropped indices count
     keepcols <- colnames(X) %not_in% c("(Intercept)", "`(offset)`")
