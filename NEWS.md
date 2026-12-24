@@ -495,6 +495,9 @@
   formula and in `treatment`; 0.0-13.1 stopped with "object 'the x' not found".
   So is one inside a transformation, as in `` bart(log(`the x`)) ``.
 
+* `formula()` of a fit now writes out a `.`, as it does for `lm`; `print()`
+  shows the formula as you wrote it.
+
 * A response of two character values is refused with a message that writes the
   two `factor()` calls and 0/1 from its values, as dbarts refuses it; it
   stopped with "missing value where TRUE/FALSE needed". Which value was the

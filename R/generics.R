@@ -1421,10 +1421,14 @@ warn_if_leapfrog_high <- function(object) {
   invisible(NULL)
 }
 
+# a fit saved by 0.0-13 holds the formula as written under 'formula'
+written_formula <- function(x)
+  if (is.null(x$formula_written)) x$formula else x$formula_written
+
 print.stan4bartFit <- function(x, ...)
 {
   cat("stan4bart model fit\n")
-  cat("formula: ", paste(deparse(x$formula), collapse = " "), "\n", sep = "")
+  cat("formula: ", paste(deparse(written_formula(x)), collapse = " "), "\n", sep = "")
   cat("family:  ", family_label(x$family), "\n", sep = "")
   if (!is.null(x$stan)) {
     dims <- dim(x$stan)
@@ -1440,7 +1444,7 @@ summary.stan4bartFit <- function(object, ...)
 {
   warn_if_leapfrog_high(object)
 
-  result <- list(call = object$call, formula = object$formula,
+  result <- list(call = object$call, formula = written_formula(object),
                  family = family_label(object$family),
                  dim = if (!is.null(object$stan)) dim(object$stan)[2L:3L] else NULL,
                  adaptation = object$adaptation[intersect(

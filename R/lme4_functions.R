@@ -30,7 +30,10 @@ keeps_predictors <- function(na.action)
 # column of its own that a '.' would take for a predictor.
 write_out_dot <- function(formula, data)
 {
-  if ("." %not_in% all.names(formula) || length(formula) != 3L)
+  if (length(formula) != 3L)
+    return(formula)
+  formula[[3L]] <- drop_response(formula[[3L]], formula[[2L]])
+  if ("." %not_in% all.names(formula))
     return(formula)
   columns <- setdiff(names(data), all.vars(formula[[2L]]))
   if (length(columns) == 0L)
@@ -38,6 +41,24 @@ write_out_dot <- function(formula, data)
   columns <- Reduce(function(sum, column) call("+", sum, column), lapply(columns, as.name))
   formula[[3L]] <- do.call(substitute, list(formula[[3L]], list(. = call("(", columns))))
   formula
+}
+
+# 'expr', a formula's right-hand side, less every term subtracted from it that
+# names the response, which lm drops: left in, it is a variable that new rows
+# would have to hold. Only the formula's own operators are walked, so that
+# arithmetic inside a term stays as written.
+drop_response <- function(expr, response)
+{
+  if (!is.call(expr) || !is.name(expr[[1L]]) ||
+      as.character(expr[[1L]]) %not_in% c("+", "-", "*", ":", "/", "^", "%in%", "(", "bart"))
+    return(expr)
+  if (identical(expr[[1L]], quote(`-`)) && length(expr) == 3L &&
+      (identical(expr[[3L]], response) ||
+       (is.name(expr[[3L]]) && as.character(expr[[3L]]) %in% all.vars(response))))
+    return(drop_response(expr[[2L]], response))
+  for (i in seq_along(expr)[-1L])
+    expr[[i]] <- drop_response(expr[[i]], response)
+  expr
 }
 
 # 'response_refusal' is the message for a response of more than one column.

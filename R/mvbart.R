@@ -112,7 +112,9 @@ mvbart <-
   outcome.names <- colnames(Y)
   if (is.null(outcome.names)) outcome.names <- paste0("y", seq_len(q))
 
-  Xdf <- mf[-attr(mt, "response")]
+  if (!is.null(attr(mt, "offset")))
+    stop("'mvbart' does not take an offset() term in 'formula'", call. = FALSE)
+  Xdf <- mvbart_predictor_columns(delete.response(mt), mf[-attr(mt, "response")])
   if (ncol(Xdf) == 0L) stop("model has no predictors")
 
   factorCols <- vapply(Xdf, is.factor, logical(1L))
@@ -498,8 +500,23 @@ mvbart_draw_covariance <- function(E, state, prior)
 ## predictors. A missing value is left for each sampler to take or refuse
 ## under dbarts's rule (taken in a column that had missing values in training).
 mvbart_frame_new <- function(terms, xlevels, newdata, na.action)
-  model.frame(delete.response(terms), as.data.frame(newdata), na.action = na.action,
-              xlev = xlevels)
+{
+  terms <- delete.response(terms)
+  mvbart_predictor_columns(terms, model.frame(terms, as.data.frame(newdata),
+                                              na.action = na.action, xlev = xlevels))
+}
+
+## The columns of 'frame', which holds the variables of 'terms' in order, that
+## some term reads: a variable the formula takes back out, as s in '. - s', is in
+## the frame and is no predictor. The frame's record of its omitted rows is kept.
+mvbart_predictor_columns <- function(terms, frame)
+{
+  factors <- attr(terms, "factors")
+  read <- if (length(factors) > 0L) which(rowSums(factors != 0) > 0L) else 0L
+  kept <- frame[read]
+  attr(kept, "na.action") <- attr(frame, "na.action")
+  kept
+}
 
 ## Rows of 'x' along its first dimension on the rows given, as stats::naresid
 ## returns them for a matrix: a row 'omit' records as "exclude" holds NA.

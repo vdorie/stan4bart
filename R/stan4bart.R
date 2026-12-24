@@ -161,6 +161,9 @@ stan4bart <-
   result <- nlist(y, weights, offset, offset_type = offset_type,
                   frame = glmod$fr, formula = glmod$formula, na.action = na_recorded,
                   call = mc, family, bartData)
+  # print() shows the formula as it was written, its '.' with it, where
+  # formula() has it written out, as lm's does
+  result$formula_written <- stats::as.formula(formula)
   # The columns of 'data' the weights expression names: test data and new data
   # are read for weights only where they hold every one.
   # d$w and d@w read a vector from an object, not a column of the data

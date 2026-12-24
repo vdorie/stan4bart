@@ -62,3 +62,41 @@ one <- mv(cbind(log(a), b) ~ .)
 other <- mv(cbind(log(a), b) ~ x + w)
 expect_identical(dimnames(extract(one, "varcount")), dimnames(extract(other, "varcount")))
 expect_equal(predict(one, two[1:5, ]), predict(other, two[1:5, ]))
+
+# a variable '.' brought in and the formula took back out is no predictor, and
+# an interaction's variables both are
+for (formula in c(cbind(log(a), b) ~ . - w, cbind(log(a), b) ~ x + w - w,
+                  cbind(log(a), b) ~ . - x:w - w, cbind(log(a), b) ~ x - 1)) {
+  fitted_mv <- mv(formula)
+  expect_identical(dimnames(extract(fitted_mv, "varcount"))$predictor, "x")
+  expect_equal(predict(fitted_mv, two[1:5, ]), predict(mv(cbind(log(a), b) ~ x), two[1:5, ]))
+}
+expect_identical(dimnames(extract(mv(cbind(log(a), b) ~ x:w), "varcount"))$predictor,
+                 c("x", "w"))
+expect_error(mv(cbind(log(a), b) ~ x + offset(w)), "does not take an offset() term",
+             fixed = TRUE)
+
+# the response subtracted is dropped, as lm drops it
+expect_same_fit(y ~ . - y - g - u + (1 | g) + bart(u),
+                y ~ x + w + (1 | g) + bart(u))
+expect_same_fit(y ~ x - y + (1 | g) + bart(. - y - g - x - w),
+                y ~ x + (1 | g) + bart(u))
+expect_same_fit(log(y) ~ x - y + (1 | g) + bart(u),
+                log(y) ~ x + (1 | g) + bart(u))
+
+# '.' is written out as lm writes it, its columns in parentheses
+for (formula in c(y ~ . - g, y ~ .:x, y ~ w - ., y ~ .^2)) {
+  expect_identical(deparse(stan4bart:::write_out_dot(formula, d)),
+                   deparse(formula(terms(formula, data = d))))
+}
+
+# formula() writes '.' out, as lm's does; print() and summary() show what was
+# written
+dotted <- fit(y ~ . - g - u + (1 | g) + bart(u))
+expect_false("." %in% all.names(formula(dotted)))
+shown <- "formula: y ~ . - g - u + (1 | g) + bart(u)"
+expect_true(shown %in% capture.output(print(dotted)))
+expect_true(shown %in% capture.output(print(summary(dotted))))
+# a fit saved without the written formula shows the one it holds
+dotted$formula_written <- NULL
+expect_false(shown %in% capture.output(print(dotted)))
