@@ -275,3 +275,11 @@ expect_equal(localK(), literalK)
 expect_inherits(s4prior(quote(list(n.trees = 3, leaf.prior = normal(k = chi)))), "stan4bartFit")
 expect_equal(s4prior(quote(list(n.trees = 3, split.probs = dart(rho = num.vars - 1))))$bart_train,
              s4prior(quote(list(n.trees = 3, split.probs = dart(rho = 2))))$bart_train)
+
+# settings for the trees written inside bart() in the formula are refused
+# before anything is evaluated, naming bart_args
+for (f in list(y ~ X4 + bart(X1, k = 2) + (1 | g.1), y ~ X4 + bart(X1, X2) + (1 | g.1),
+               y ~ X4 + bart(k = 2) + (1 | g.1), y ~ X4 + bart() + (1 | g.1),
+               y ~ X4 + bart(X1 + X2, n.trees = 2) + (1 | g.1), "y ~ bart(X1, k = 2) + X4")) {
+  expect_error(stan4bart(f, df, iter = 0L), "'bart_args'", info = deparse(f))
+}

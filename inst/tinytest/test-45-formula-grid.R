@@ -5,6 +5,7 @@
 set.seed(1); n <- 40L
 d <- data.frame(y = exp(rnorm(n)), x = rnorm(n), u = rnorm(n), w = rnorm(n), z = rnorm(n), g = gl(4L, 10L), g2 = gl(2L, 1L, 40L))
 d$u <- exp(d$u)
+d$`v 1` <- rnorm(n)
 # a plain response and one written from two variables; the other transformed
 # responses at home
 responses <- c("y", "log(y/u)")
@@ -28,16 +29,23 @@ for (r in responses) for (v in c("y", "u", "1")) {
   cases[[length(cases) + 1L]] <- list(r, paste("x + g2 -", v), "w", 3L, paste("x + bart(w) + g2 -", v))
   cases[[length(cases) + 1L]] <- list(r, paste("x +", v, "-", v), "w", 3L, paste("x + (bart(w) +", v, ") -", v))
 }
+for (r in responses) {
+  # a name that needs backticks, an offset() term, and a term removed after the
+  # random effect
+  cases[[length(cases) + 1L]] <- list(r, "x + `v 1`", "`v 1` + w", 1L, "x + `v 1` + bart(`v 1` + w)")
+  cases[[length(cases) + 1L]] <- list(r, "x + offset(z)", "w", 1L, "x + offset(z) + bart(w)")
+  cases[[length(cases) + 1L]] <- list(r, "x + u - u", "w", 1L, "x + u + bart(w)", "- u")
+}
 formulaOf <- function(r, rhs) as.formula(paste(r, "~", rhs), env = globalenv())
 predictorsOf <- function(tt) {
   f <- attr(tt, "factors")
   if (length(f) == 0L) return(character())
-  sort(rownames(f)[rowSums(f) > 0L])
+  sort(gsub("`", "", rownames(f)[rowSums(f) > 0L]))
 }
 differing <- character()
 for (case in cases) {
   r <- case[[1L]]; p <- case[[2L]]; b <- case[[3L]]
-  formula <- formulaOf(r, paste(case[[5L]], "+ (1 | g)"))
+  formula <- formulaOf(r, paste(case[[5L]], "+ (1 | g)", if (length(case) > 5L) case[[6L]]))
   # terms() itself warns where the response is subtracted from a written sum
   wantFixed <- suppressWarnings(terms(formulaOf(r, p), data = d))
   wantBart <- predictorsOf(suppressWarnings(terms(formulaOf(r, b), data = d)))
@@ -78,17 +86,18 @@ expect_identical(differing, character(), info = paste(head(differing, 5L), colla
 # ---- mvbart ----
 set.seed(1); n <- 30L
 d <- data.frame(a = exp(rnorm(n)), b = exp(rnorm(n)), x = rnorm(n), u = rnorm(n), w = rnorm(n))
+d$`v 1` <- rnorm(n)
 responses <- c("cbind(a, b)", "cbind(log(a), b)", "cbind(a/b, b)")
 rhs <- c("x", "x + u - u", "x + a - a", "x*u - u", "x - a", "x:u - a", "(x + u)^2 - u", "-1 + x", "x - 1 + u - u",
          "(x + u - u)*w", ".", ". - w", ". - a", ". - w - x:u", "x + (u - u)", "x - (u + a)", "x*a - a - x:a",
-         "a - a + x", "x + x - x + u", "-a + x", "x + (a - a) + u", ". - . + x", ". - w + w - u", "x %in% u - x", ".^2 - w", "x/u - x")
+         "a - a + x", "x + x - x + u", "`v 1` + x", "-a + x", "x + (a - a) + u", ". - . + x", ". - w + w - u", "x %in% u - x", ".^2 - w", "x/u - x")
 differing <- character()
 for (r in responses) for (p in rhs) {
   f <- as.formula(paste(r, "~", p), env = globalenv())
   # terms() itself warns where an outcome is subtracted from '.'
   tt <- suppressWarnings(terms(f, data = d))
   factors <- attr(tt, "factors")
-  want <- if (length(factors)) rownames(factors)[rowSums(factors) > 0L] else character()
+  want <- if (length(factors)) gsub("`", "", rownames(factors)[rowSums(factors) > 0L]) else character()
   if (any(want %in% all.vars(f[[2L]]))) next
   warned <- character()
   got <- tryCatch(withCallingHandlers({
@@ -98,8 +107,28 @@ for (r in responses) for (p in rhs) {
       if (!is.null(predict(m, d[1:3, ])) && !identical(dim(predict(m, d[1:3, ]))[1L], 3L)) "predict")
   }, warning = function(w) { warned <<- c(warned, conditionMessage(w)); invokeRestart("muffleWarning") }), error = function(e) paste("ERROR", conditionMessage(e)))
   if (length(want) == 0L && any(grepl("no predictors", got))) got <- NULL
+  if (any(attr(tt, "order") > 1L))
+    got <- if (any(grepl("^ERROR interaction terms", got))) NULL else "interaction not refused"
   problems <- c(got, unique(warned))
   if (length(problems))
     differing <- c(differing, paste(deparse(f), "|", paste(problems, collapse = " ; ")))
 }
 expect_identical(differing, character(), info = paste(head(differing, 5L), collapse = "\n"))
+
+# ---- formulas given as strings ----
+# read where the call is made, so a variable local to the caller is found
+local({
+  set.seed(1); n <- 30L
+  d <- data.frame(y = rnorm(n), v = rnorm(n), w = rnorm(n), g = gl(3L, 10L))
+  local({
+    scale <- 2
+    fit <- stan4bart("y ~ I(scale * v) + bart(w) + (1 | g)", d, iter = 0L)
+    expect_identical(colnames(fit$X), "I(scale * v)")
+    m <- mvbart("cbind(y, v) ~ I(scale * w)", d, n.samples = 2L, n.burn = 1L, n.chains = 1L, n.trees = 2L)
+    expect_identical(dimnames(extract(m, "varcount"))$predictor, "I(scale * w)")
+  })
+  expect_error(mvbart(cbind(y, v) ~ bart(w), d), "takes no bart\\(\\)")
+  expect_error(mvbart(cbind(y, v) ~ bart(w, k = 2), d), "'bart_args'")
+  for (f in list(cbind(y, v) ~ w:g, cbind(y, v) ~ w * g, cbind(y, v) ~ w / g))
+    expect_error(mvbart(f, d), "interaction terms", info = deparse(f))
+})

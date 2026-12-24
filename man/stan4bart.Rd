@@ -60,7 +60,9 @@ stan4bart(formula,
   \item{formula}{a \code{\link{formula}} object, or one that can be coerced to
   that type. Terms on the right-hand-side of the formula that are encased in
   a symbolic call to \code{bart()} will be used to create the non-parametric
-  component. Terms that use the \code{\link[lme4]{lmer}}-style grouping syntax
+  component. \code{bart()} takes only the predictors; settings for its trees go
+  in \code{bart_args}. A formula given as a string is read where the call is
+  made. Terms that use the \code{\link[lme4]{lmer}}-style grouping syntax
   will be added as parametric, hierarchical varying intercepts and slopes. All
   other terms will be added as fixed effects. A fixed-effect formula without an
   intercept that holds a factor as a main effect, as in \code{0 + f}, is fit as
@@ -82,7 +84,8 @@ stan4bart(formula,
   argument is read as written, so these need nothing attached. With
   \code{NULL}, the default, the family follows the response: binomial with the
   probit link for a response of 0 and 1, a logical one or a factor of two
-  levels, and gaussian otherwise. Under
+  levels, and gaussian otherwise. \code{"auto"}, as
+  \code{\link[dbarts]{bart}} takes it, is the same as \code{NULL}. Under
   binomial the response must be one of those; a factor's first level is 0, as
   in \code{glm}. A gaussian family fits a response of 0 and 1 as a linear
   probability model, and refuses a factor response. Other families and links, binomial counts given as

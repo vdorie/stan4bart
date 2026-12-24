@@ -87,6 +87,14 @@ stan4bart <-
   gl_call$control <- make_glmerControl()
   gl_call$data <- data
   gl_call$na.action <- na.action
+  # a formula given as a string is read as if written where the call is
+  if (is.character(formula)) {
+    formula <- stats::as.formula(formula, env = caller)
+    gl_call$formula <- formula
+  }
+  if (has_bart_settings(formula))
+    stop("bart() in a formula takes only the predictors, as in bart(x1 + x2); give settings for ",
+         "the trees, such as k, in 'bart_args', as in bart_args = list(k = 2)", call. = FALSE)
   # a response of two columns, successes and failures, is a count
   if (identical(family_asked$family, "binomial"))
     gl_call$response_refusal <- not_binary_response

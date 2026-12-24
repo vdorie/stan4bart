@@ -1,5 +1,20 @@
 "%not_in%" <- function(x, table) match(x, table, nomatch = 0L) <= 0L
 
+# Whether a formula holds a bart() call with more than the predictors in it. A
+# second argument, or one named other than 'x', is a setting for the trees, and
+# model.frame would run the call as a fit of its own before stopping.
+has_bart_settings <- function(expr) {
+  if (!is.call(expr)) return(FALSE)
+  if (identical(expr[[1L]], quote(bart)) &&
+      (length(expr) != 2L || any(names(expr)[2L] %not_in% c("", "x"))))
+    return(TRUE)
+  for (i in seq_along(expr)[-1L]) {
+    if (!identical(expr[[i]], quote(expr = )) && has_bart_settings(expr[[i]]))
+      return(TRUE)
+  }
+  FALSE
+}
+
 # Every symbol appearing in function position anywhere in an expression.
 called_names <- function(expr) {
   if (!is.call(expr)) return(character())

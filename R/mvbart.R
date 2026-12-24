@@ -86,6 +86,12 @@ mvbart <-
     stop("'seed' must be NULL or one integer", call. = FALSE)
 
   ## ---- model frame (multivariate LHS, e.g. cbind(y1, y2) ~ x) -------------
+  ## a formula given as a string is read as if written where the call is
+  formula <- stats::as.formula(formula, env = parent.frame())
+  if ("bart" %in% called_names(formula))
+    stop("'mvbart' takes no bart() in 'formula'; write the predictors as they are, as in ",
+         "cbind(y1, y2) ~ x1 + x2, and give settings for the trees, such as k, in 'bart_args'",
+         call. = FALSE)
   if (!is.null(data)) data <- as.data.frame(data)
   mfCall <- match.call(expand.dots = FALSE)
   keep <- match(c("formula", "data", "subset", "na.action"), names(mfCall), 0L)
@@ -98,7 +104,7 @@ mvbart <-
   mfCall$drop.unused.levels <- TRUE
   # '.' written out as for stan4bart(), so that subtracting an outcome from it
   # is read without a warning from terms()
-  mfCall$formula <- write_out_dot(stats::as.formula(formula), data)
+  mfCall$formula <- write_out_dot(formula, data)
   mfCall[[1L]] <- quote(stats::model.frame)
   mf <- eval(mfCall, parent.frame())
   mt <- attr(mf, "terms")
@@ -117,6 +123,11 @@ mvbart <-
 
   if (!is.null(attr(mt, "offset")))
     stop("'mvbart' does not take an offset() term in 'formula'", call. = FALSE)
+  ## refused as dbarts refuses them for bart(): an interaction has no column
+  if (any(attr(mt, "order") > 1L))
+    stop("interaction terms (a:b, a*b, a/b, a %in% b, (a + b)^2) are not supported in ",
+         "'formula'; write each predictor as its own term - poly(), ns() and log() are supported",
+         call. = FALSE)
   Xdf <- mvbart_predictor_columns(delete.response(mt), mf[-attr(mt, "response")])
   if (ncol(Xdf) == 0L) stop("model has no predictors")
 

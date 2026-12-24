@@ -42,7 +42,9 @@ mvbart(formula,
   \item{formula}{a \code{\link{formula}} whose left-hand side is a multivariate
   response with at least two columns, e.g. \code{cbind(y1, y2) ~ x1 + x2}. The
   right-hand side gives the predictors every outcome's trees use; factors are
-  split by level subsets, as in \code{\link[dbarts]{dbarts}}.}
+  split by level subsets, as in \code{\link[dbarts]{dbarts}}. Interaction terms,
+  such as \code{x1:x2}, are refused: the trees find interactions themselves. A
+  formula given as a string is read where the call is made.}
   \item{data}{an optional data frame containing the variables in the formula.}
   \item{subset}{an optional vector selecting rows; see
   \code{\link{model.frame}}.}
