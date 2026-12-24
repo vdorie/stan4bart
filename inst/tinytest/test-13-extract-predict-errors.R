@@ -171,4 +171,6 @@ for (type in c("indiv.fixef", "indiv.bart")) {
 }
 expect_warning(predict(fit.full, df, type = "indiv.ranef", offset = 1), "arguments not used: 'offset'")
 expect_silent(predict(fit.trees, df, type = "indiv.bart", offset = NULL))
+none <- NULL
+expect_silent(predict(fit.trees, df, type = "indiv.bart", offset = none))
 expect_silent(predict(fit.trees, df, type = "ev", offset = 1))

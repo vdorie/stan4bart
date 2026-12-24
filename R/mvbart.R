@@ -88,7 +88,9 @@ mvbart <-
   ## ---- model frame (multivariate LHS, e.g. cbind(y1, y2) ~ x) -------------
   ## a formula given as a string is read as if written where the call is
   formula <- stats::as.formula(formula, env = parent.frame())
-  if ("bart" %in% called_names(formula))
+  ## 'bart' used as a function, told by counting names: an R walk of the formula
+  ## runs out of stack on a long sum of terms
+  if (sum(all.names(formula) == "bart") > sum(all.vars(formula, unique = FALSE) == "bart"))
     stop("'mvbart' takes no bart() in 'formula'; write the predictors as they are, as in ",
          "cbind(y1, y2) ~ x1 + x2, and give settings for the trees, such as k, in 'bart_args'",
          call. = FALSE)

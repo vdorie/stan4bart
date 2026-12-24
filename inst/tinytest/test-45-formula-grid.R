@@ -132,3 +132,12 @@ local({
   for (f in list(cbind(y, v) ~ w:g, cbind(y, v) ~ w * g, cbind(y, v) ~ w / g))
     expect_error(mvbart(f, d), "interaction terms", info = deparse(f))
 })
+
+# a long formula written out term by term is still taken
+local({
+  set.seed(1)
+  d <- as.data.frame(matrix(rnorm(5L * 2002L), 5L))
+  f <- reformulate(names(d)[-(1:2)], response = quote(cbind(V1, V2)))
+  m <- mvbart(f, d, n.samples = 1L, n.burn = 0L, n.chains = 1L, n.trees = 1L, sigest = c(1, 1), seed = 1L)
+  expect_identical(dim(extract(m, "varcount"))[1L], 2000L)
+})
