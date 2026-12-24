@@ -5,7 +5,10 @@
 set.seed(1); n <- 40L
 d <- data.frame(y = exp(rnorm(n)), x = rnorm(n), u = rnorm(n), w = rnorm(n), z = rnorm(n), g = gl(4L, 10L), g2 = gl(2L, 1L, 40L))
 d$u <- exp(d$u)
-responses <- c("y", "log(y)", "log(y/u)", "I(y + x)")
+# a plain response and one written from two variables; the other transformed
+# responses at home
+responses <- c("y", "log(y/u)")
+if (at_home()) responses <- c(responses, "log(y)", "I(y + x)")
 fixed <- c("x", "x + u - u", "x + y - y", "x*u - u", "x - y", "x + u - y", "x:u - y", "(x + u)^2 - u",
            "(x + y)^2 - y", "-1 + x", "x - 1 + u - u", "(x + u - u)*z", ". - w - z - g", ". - y - w - z - g",
            ". - w - z - g + u - u", "x + (u - u)", "x - (u + y)", "x*y - y - x:y", "x + u:y - y",
@@ -48,7 +51,9 @@ for (case in cases) {
   warned <- character()
   got <- tryCatch(suppressMessages(withCallingHandlers({
     fit <- stan4bart(formula, d, chains = 1L, cores = 1L, iter = 4L, warmup = 2L, seed = 2L, verbose = -1L,
-                     test = d[1:3, ], bart_args = list(n.trees = 2L, keepTrees = TRUE))
+                     test = d[1:3, ], bart_args = list(n.trees = 2L, keepTrees = TRUE),
+                     # the range a mixed model gives is lme4's, and its absence warns
+                     bart_range = "response")
     ev <- extract(fit, "ev")
     problems <- c(
       if (!identical(as.character(colnames(fit$X)), as.character(wantX))) paste("fixed", toString(colnames(fit$X)), "want", toString(wantX)),
@@ -68,7 +73,7 @@ for (case in cases) {
   if (length(problems) > 0L)
     differing <- c(differing, paste(deparse(formula), "|", paste(problems, collapse = " ; ")))
 }
-expect_identical(differing, character())
+expect_identical(differing, character(), info = paste(head(differing, 5L), collapse = "\n"))
 
 # ---- mvbart ----
 set.seed(1); n <- 30L
@@ -97,4 +102,4 @@ for (r in responses) for (p in rhs) {
   if (length(problems))
     differing <- c(differing, paste(deparse(f), "|", paste(problems, collapse = " ; ")))
 }
-expect_identical(differing, character())
+expect_identical(differing, character(), info = paste(head(differing, 5L), collapse = "\n"))
