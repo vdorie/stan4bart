@@ -498,6 +498,9 @@
 * `formula()` of a fit now writes out a `.`, as it does for `lm`; `print()`
   shows the formula as you wrote it.
 
+* A term subtracted right after `bart()`, as `u` in `y ~ bart(w) - u + x`,
+  stays subtracted; 0.0-13.1 fit it as a predictor.
+
 * A response of two character values is refused with a message that writes the
   two `factor()` calls and 0/1 from its values, as dbarts refuses it; it
   stopped with "missing value where TRUE/FALSE needed". Which value was the
