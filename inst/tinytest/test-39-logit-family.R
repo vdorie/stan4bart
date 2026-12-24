@@ -276,3 +276,8 @@ if (at_home() && requireNamespace("lme4", quietly = TRUE)) local({
   probit <- lme4::glmer(y ~ x + z + (1 | g), data, family = binomial("probit"))
   expect_true(abs(mean(draws["x", ]) - lme4::fixef(probit)[["x"]]) > 3 * sd(draws["x", ]))
 })
+
+# "auto", which dbarts takes, follows the response as NULL does
+expect_identical(label(shape(family = "auto")), "binomial [probit]")
+expect_identical(label(stan4bart(y ~ bart(u + v) + x + (1 | g), df, family = "auto", iter = 0L)),
+                 "gaussian [identity]")

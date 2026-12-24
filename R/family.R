@@ -48,7 +48,8 @@ family_vocabulary <- function(env) {
 
 # The family the argument as written, 'expr' in 'env', asks for, as a stats
 # family object: binomial(link = "logit"), binomial(link = "probit") or
-# gaussian(); NULL where it asks for none, which follows the response. Refuses
+# gaussian(); NULL where it asks for none, or for "auto", which follows the
+# response. Refuses
 # anything else, before any fit.
 resolve_family <- function(expr, env) {
   if (is.null(expr)) return(NULL)
@@ -62,6 +63,7 @@ resolve_family <- function(expr, env) {
   if (is.character(value) && length(value) == 1L && !is.na(value)) {
     return(switch(value,
                   gaussian = gaussian(),
+                  auto = NULL,
                   binomial = , logistic = binomial(link = "logit"),
                   probit = binomial(link = "probit"),
                   cannot_fit(value)))

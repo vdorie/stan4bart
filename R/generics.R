@@ -1284,6 +1284,9 @@ predict.stan4bartFit <-
                        indiv.bart  = "bart",
                        "all")
   testData <- getTestDataFrames(object, newdata, type = testFrames)
+  if (type %not_in% c("ev", "ppd") && !is.null(mc[["offset"]]) && !is.null(offset))
+    warning("arguments not used: 'offset' (type = \"", type,
+            "\" does not add it; only \"ev\" and \"ppd\" do)", call. = FALSE)
   # A draw reads the weights given, or with none the fit's weights read from
   # the new data's columns; new data without them draw at weight 1.
   n_rows <- nrow(testData$frame)

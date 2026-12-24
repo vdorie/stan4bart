@@ -160,3 +160,15 @@ expect_equal(extract(fit.full), extract(fit.full, type = "ev"))
 expect_equal(extract(fit.full, type = extract_types), extract(fit.full, type = "ev"))
 expect_equal(fitted(fit.full), fitted(fit.full, type = "ev"))
 expect_equal(fitted(fit.full, type = fitted_types), fitted(fit.full, type = "ev"))
+
+# the types that are one part of the model say a given offset is not used ----
+
+for (type in c("indiv.fixef", "indiv.bart")) {
+  msg <- named_warning(part <- predict(fit.trees, df, type = type, offset = 1))
+  expect_identical(msg, paste0("arguments not used: 'offset' (type = \"", type,
+                               "\" does not add it; only \"ev\" and \"ppd\" do)"))
+  expect_identical(part, predict(fit.trees, df, type = type))
+}
+expect_warning(predict(fit.full, df, type = "indiv.ranef", offset = 1), "arguments not used: 'offset'")
+expect_silent(predict(fit.trees, df, type = "indiv.bart", offset = NULL))
+expect_silent(predict(fit.trees, df, type = "ev", offset = 1))
