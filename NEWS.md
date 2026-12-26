@@ -231,7 +231,8 @@
   `rstanarm` is attached, since the names are `stan4bart`'s own functions in
   these arguments. `autoscale = FALSE` gives the old reading, and so does a
   prior written `rstanarm::normal()`. A scale or rate that is written is read
-  as written, as before.
+  as written, as before; `autoscale = TRUE` beside it keeps the scaling and
+  changes the number.
 
   The rule holds for every prior on the coefficients, for `hs()` and
   `hs_plus()` where no `slab_scale` is written; these two and

@@ -273,6 +273,25 @@ for (case in list(alist(exponential(), exponential(1 / sd(df$y))), alist(normal(
   case[[1L]]$autoscale <- FALSE
   expect_true(differs(target(in_units(response = 10000), case[[1L]]), target(df, case[[1L]])), info = info)
 }
+# With autoscale = TRUE the number written takes the place of the default's, and
+# the scaling stays, under every prior; hs's other scale leaves it on.
+for (prior in alist(normal(0, 3, TRUE), student_t(4, 0, 3, TRUE), cauchy(0, 3, TRUE), laplace(0, 3, TRUE),
+                    lasso(1, 0, 3, TRUE), product_normal(1, 0, 3, TRUE)))
+  expect_equal(c(eval(bquote(target_of(df, prior = .(prior))))$prior_scale), 3 * unit, tolerance = 1e-12,
+               info = deparse(prior))
+expect_equal(c(target_of(df, prior = product_normal(2, 0, 3, TRUE))$prior_scale), 3 * sqrt(unit), tolerance = 1e-12)
+for (prior in alist(hs(slab_scale = 3, autoscale = TRUE), hs_plus(slab_scale = 3, autoscale = TRUE),
+                    hs(global_scale = 0.1), hs_plus(global_scale = 0.1))) {
+  info <- deparse(prior)
+  target <- eval(bquote(target_of(df, prior = .(prior))))
+  expect_equal(c(target$prior_scale), 1 / sd_x, tolerance = 1e-12, info = info)
+  expect_equal(target$slab_scale, (if (is.null(prior$slab_scale)) 2.5 else 3) * sd(df$y), tolerance = 1e-12,
+               info = info)
+  expect_equal(target$global_prior_scale, if (is.null(prior$global_scale)) 0.01 else 0.1, info = info)
+}
+for (prior in alist(exponential(1 / 3, TRUE), normal(0, 3, TRUE), student_t(4, 0, 3, TRUE), cauchy(0, 3, TRUE)))
+  expect_equal(c(eval(bquote(target_of(df, prior_aux = .(prior))))$prior_scale_for_aux), 3 * sd(df$y),
+               tolerance = 1e-12, info = deparse(prior))
 # A scale or rate that is written is in the units of the data, whatever they
 # are, for the coefficients and for sigma.
 for (response in c(1, 10000)) {
@@ -374,9 +393,11 @@ refused(quote(fit_call(prior = hs_plus(df2 = NULL))), "hs_plus() needs a positiv
 refused(quote(fit_call(prior = list(dist = "hs", df = 1))), "hs() needs global_df to be one positive number")
 refused(quote(fit_call(prior = laplace(0, -1))), "laplace() needs a positive scale")
 refused(quote(fit_call(prior = laplace(0, Inf))), "laplace() needs a finite scale; for a flat prior use prior = NULL")
-refused(quote(fit_call(prior = normal(0, c(1, Inf)))), "normal() needs a finite scale; for a flat prior use prior = NULL")
+refused(quote(fit_call(prior = normal(0, c(1, Inf)))),
+        "normal() needs a finite scale; for a flat prior use prior = NULL")
 refused(quote(fit_call(prior = student_t(3, Inf))), "student_t() needs a finite location")
-refused(quote(fit_call(prior_aux = cauchy(0, Inf))), "cauchy() needs a finite scale; for a flat prior use prior_aux = NULL")
+refused(quote(fit_call(prior_aux = cauchy(0, Inf))),
+        "cauchy() needs a finite scale; for a flat prior use prior_aux = NULL")
 refused(quote(fit_call(prior_aux = student_t(Inf))), "student_t() needs a finite df")
 refused(quote(fit_call(prior_aux = exponential(Inf))), "exponential() needs a finite rate")
 refused(quote(fit_call(prior = laplace("0"))), "laplace() needs a numeric location")

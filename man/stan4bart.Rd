@@ -360,10 +360,16 @@ stan4bart(formula,
   To give a prior in the response's own units, write its scale: with a response
   in dollars, \code{prior = normal(0, 5000)} has a standard deviation of 5,000
   dollars per unit of the predictor. A scale you write is never rescaled unless
-  you add \code{autoscale = TRUE}, which multiplies it in the same way;
-  \code{autoscale = FALSE} with no scale takes 2.5 or 1 as it is. For
-  \code{hs} and \code{hs_plus} the scale to write is \code{slab_scale}. A
-  \code{location} is always read as written. \code{print} and \code{summary} of the fit show
+  you add \code{autoscale = TRUE}.
+
+  To keep the scaling and change the number, write the scale and add
+  \code{autoscale = TRUE}: \code{prior = normal(0, 1, autoscale = TRUE)} has a
+  standard deviation of 1, in place of 2.5, standard deviations of the response
+  per standard deviation of the predictor. \code{autoscale = FALSE} with no
+  scale takes 2.5 or 1 as it is. For \code{hs} and \code{hs_plus} the scale to
+  write is \code{slab_scale}, which alone turns the scaling off:
+  \code{hs(global_scale = 0.1)} keeps it. A \code{location} is always read as
+  written. \code{print} and \code{summary} of the fit show
   the prior and the scales used.
 
   Under \code{hs} and \code{hs_plus} it is \code{slab_scale} that is
@@ -405,7 +411,9 @@ stan4bart(formula,
   \code{prior_aux = exponential(1 / 5000)} has a mean of 5,000 dollars. A scale
   or rate you write is never rescaled unless you add \code{autoscale = TRUE},
   which multiplies the scale, or divides the rate, by that standard deviation.
-  In \code{rstanarm} a scale or rate that is not
+  So to keep the scaling and change the number, write
+  \code{prior_aux = exponential(2, autoscale = TRUE)}, whose mean is half the
+  standard deviation of the response. In \code{rstanarm} a scale or rate that is not
   written is 1 as it is; \code{autoscale = FALSE} gives that prior.}
   \item{prior_covariance}{the prior on the random effect covariance matrices:
   \code{decov(regularization = 1, concentration = 1, shape = 1, scale = 1)},
@@ -1080,6 +1088,14 @@ fit <- stan4bart(
     prior = normal(0, 10), prior_aux = exponential(1 / 2),
     verbose = -1, chains = 1, iter = 10, bart_args = list(n.trees = 5))
 fit # shows the priors used
+
+# The same scaling by the data as the default's, with another number: 1
+# standard deviation of the response, in place of 2.5, per one of the predictor.
+fit <- stan4bart(
+    y ~ X4 + (1 | g.2) + bart(. - g.1 - g.2 - X4), data = df,
+    prior = normal(0, 1, autoscale = TRUE),
+    verbose = -1, chains = 1, iter = 10, bart_args = list(n.trees = 5))
+fit
 
 \dontrun{
 # A compiled callback: the mean of the test fits at each draw, compiled in
