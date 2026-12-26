@@ -1,13 +1,14 @@
 # The priors a fit used, kept in the fit and shown by print() and summary().
 
-# The priors on the coefficients, 'prior', and on sigma, 'sigma_prior', read
-# off the resolved arguments once their scales are those the sampler takes.
-# Each is its constructor's list, or one of dist "flat". An autoscaled one adds
-# 'sd_y', for a continuous response, and each scale the data changed, by its
-# name behind 'adjusted_': the one each coefficient's prior has in the units of
-# the data, by predictor, or under QR by rotated predictor. Under QR 'prior'
-# says so by a 'QR' of TRUE. A model without coefficients, or without sigma, has
-# no such prior.
+# The priors on the coefficients, 'prior', and on sigma, 'prior_aux', read off
+# the resolved arguments once their scales are those the sampler takes. Each is
+# its constructor's list, or one of dist "flat". An autoscaled one adds 'sd_y',
+# for a continuous response, and each scale the data changed, by its name behind
+# 'adjusted_': the one each coefficient's prior has in the units of the data, by
+# predictor, or under QR by rotated predictor. Under QR 'prior' says so by a
+# 'QR' of TRUE. A model without coefficients has a 'prior' that is NULL, an
+# entry all the same: without one, fit$prior would complete to 'prior_aux'. A
+# model without sigma has no 'prior_aux'.
 used_priors <- function(stan_args, ss, x)
 {
   used <- function(prior, adjusted) {
@@ -22,7 +23,7 @@ used_priors <- function(stan_args, ss, x)
   by_coef <- function(scale)
     if (stan_args$QR) as.vector(scale) else setNames(as.vector(scale), colnames(x))
 
-  result <- list()
+  result <- list(prior = NULL)
   if (ncol(x) > 0L)
     result$prior <- used(stan_args$prior,
       if (isTRUE(stan_args$prior$dist %in% c("hs", "hs_plus")))
@@ -31,7 +32,7 @@ used_priors <- function(stan_args, ss, x)
       else list(scale = by_coef(stan_args$prior_scale)))
   if (stan_args$QR && !is.null(result$prior)) result$prior$QR <- TRUE
   if (!is.null(ss))
-    result$sigma_prior <- used(stan_args$prior_aux, list(scale = as.vector(stan_args$prior_scale_for_aux)))
+    result$prior_aux <- used(stan_args$prior_aux, list(scale = as.vector(stan_args$prior_scale_for_aux)))
   result
 }
 
@@ -80,7 +81,7 @@ format_prior <- function(prior, of)
     adjusted <- prior[[paste0("adjusted_", field)]]
     # the global scale is a multiple of sigma, so of the response's units already
     sd_y <- if (field != "global_scale") prior$sd_y
-    if (is.null(adjusted) || is.null(c(sd_y, over_x(adjusted)))) next
+    if (is.null(adjusted) || is.null(c(sd_y, over_x(adjusted))) || any(is.infinite(adjusted))) next
     rule <- if (constructor == "exponential") "rate / sd(y)"
             else if (constructor == "product_normal")
               paste0("scale * (", if (is.null(sd_y)) "1" else "sd(y)", over_x(adjusted), ")^(1 / df)")
@@ -92,4 +93,4 @@ format_prior <- function(prior, of)
 }
 
 format_priors <- function(fit)
-  c(format_prior(fit[["prior"]], "coefficients"), format_prior(fit[["sigma_prior"]], "sigma"))
+  c(format_prior(fit[["prior"]], "coefficients"), format_prior(fit[["prior_aux"]], "sigma"))

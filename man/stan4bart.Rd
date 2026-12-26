@@ -316,16 +316,18 @@ stan4bart(formula,
     1 is no longer close to the t
     \item \code{cauchy(location = 0, scale = NULL, autoscale = is.null(scale))}
     \item \code{hs(df = 1, global_df = 1, global_scale = 0.01, slab_df = 4,
-    slab_scale = NULL, autoscale = is.null(slab_scale))}, the horseshoe: it
-    pulls most coefficients close to zero and leaves a few large ones nearly as
-    they are, as long as those are not large beside \code{slab_scale}. A smaller
+    slab_scale = NULL, autoscale = is.null(slab_scale) || identical(slab_scale,
+    Inf))}, the horseshoe: it pulls most coefficients close to zero and leaves a
+    few large ones nearly as they are, as long as those are not large beside
+    \code{slab_scale}. A smaller
     \code{global_scale} pulls all of them harder, and the slab, a t
     distribution with \code{slab_df} degrees of freedom and scale
-    \code{slab_scale}, limits how large one can be
+    \code{slab_scale}, limits how large one can be. \code{slab_scale = Inf}
+    is the horseshoe without a slab
     \item \code{hs_plus(df1 = 1, df2 = 1, global_df = 1, global_scale = 0.01,
-    slab_df = 4, slab_scale = NULL, autoscale = is.null(slab_scale))}, the
-    horseshoe with a second scale for each coefficient, which separates small
-    from large more sharply
+    slab_df = 4, slab_scale = NULL, autoscale = is.null(slab_scale) ||
+    identical(slab_scale, Inf))}, the horseshoe with a second scale for each
+    coefficient, which separates small from large more sharply
     \item \code{laplace(location = 0, scale = NULL,
     autoscale = is.null(scale))}, the
     double exponential distribution, with more mass near its location and in its
@@ -353,15 +355,20 @@ stan4bart(formula,
   2.5, or 1 for \code{product_normal}, times the standard deviation of a
   continuous response over that of the predictor, so the units of neither
   matter; for a binary response it is over that of the predictor alone. The
-  response's is taken over the rows of positive weight. A scale you write is
-  read as written, in the units of the response per unit of the predictor.
-  \code{autoscale} says otherwise: \code{TRUE} multiplies the scale you write
-  in the same way, and \code{FALSE} takes 2.5 or 1 as it is. A \code{location}
-  is always read as written. \code{print} and \code{summary} of the fit show
+  response's is taken over the rows of positive weight.
+
+  To give a prior in the response's own units, write its scale: with a response
+  in dollars, \code{prior = normal(0, 5000)} has a standard deviation of 5,000
+  dollars per unit of the predictor. A scale you write is never rescaled unless
+  you add \code{autoscale = TRUE}, which multiplies it in the same way;
+  \code{autoscale = FALSE} with no scale takes 2.5 or 1 as it is. For
+  \code{hs} and \code{hs_plus} the scale to write is \code{slab_scale}. A
+  \code{location} is always read as written. \code{print} and \code{summary} of the fit show
   the prior and the scales used.
 
   Under \code{hs} and \code{hs_plus} it is \code{slab_scale} that is
-  multiplied so. \code{global_scale}, a multiple of the residual standard
+  multiplied so; \code{Inf}, which has no units, counts as none written.
+  \code{global_scale}, a multiple of the residual standard
   deviation in units of the response already, is divided by the predictor's
   standard deviation. Under \code{product_normal} the coefficient's standard
   deviation, \code{scale^df}, is what is multiplied, whatever \code{df} is.
@@ -393,10 +400,12 @@ stan4bart(formula,
   \code{NULL} is a flat (improper) prior, as in \code{rstanarm}. As for
   \code{prior}, one written without a scale follows the data: its scale is the
   standard deviation of the response over the rows of positive weight, and for
-  \code{exponential} the rate is 1 over it. A scale or rate you write is read
-  as written, in the units of the response, unless you add
-  \code{autoscale = TRUE}, which multiplies the scale, or divides the rate, by
-  that standard deviation. In \code{rstanarm} a scale or rate that is not
+  \code{exponential} the rate is 1 over it. To give a prior in the response's
+  own units, write its scale or rate: with a response in dollars,
+  \code{prior_aux = exponential(1 / 5000)} has a mean of 5,000 dollars. A scale
+  or rate you write is never rescaled unless you add \code{autoscale = TRUE},
+  which multiplies the scale, or divides the rate, by that standard deviation.
+  In \code{rstanarm} a scale or rate that is not
   written is 1 as it is; \code{autoscale = FALSE} gives that prior.}
   \item{prior_covariance}{the prior on the random effect covariance matrices:
   \code{decov(regularization = 1, concentration = 1, shape = 1, scale = 1)},
@@ -923,15 +932,15 @@ stan4bart(formula,
   \item{\code{callback}}{samples returned by an optional callback function}
   
   Other items:
-  \item{\code{prior}, \code{sigma_prior}}{the priors on the fixed effect
+  \item{\code{prior}, \code{prior_aux}}{the priors on the fixed effect
   coefficients and on the residual standard deviation, each as the list its
   constructor makes, with \code{dist} \code{"flat"} for a flat one, and
   \code{QR} \code{TRUE} under \code{QR = TRUE}. One scaled
   by the data also holds the standard deviation of the response,
   \code{sd_y}, and the scales used, \code{adjusted_scale}, or
   \code{adjusted_global_scale} and \code{adjusted_slab_scale} for \code{hs}
-  and \code{hs_plus}. \code{prior} is absent for a model without fixed
-  effects, \code{sigma_prior} for a binary response}
+  and \code{hs_plus}. \code{prior} is \code{NULL} for a model without
+  fixed effects, \code{prior_aux} for a binary response}
   \item{\code{mixing}}{named vector of the split R-hats of the checked
   quantities: \code{sigma}, one \dQuote{\var{group} sd} per grouping factor
   term, and \code{fit}; \code{NA} for one that could not be computed}
@@ -1062,6 +1071,15 @@ y.hat <- fitted(fit)
 
 # posterior means of the random effects
 ranef.hat <- fitted(fit, type = "ranef")
+
+# Priors in the response's own units: a scale or rate that is written is read
+# as written, here a coefficient of about 10 or less and a mean of 2 for sigma.
+# Without one, as in the fit above, the prior follows the data.
+fit <- stan4bart(
+    y ~ X4 + (1 | g.2) + bart(. - g.1 - g.2 - X4), data = df,
+    prior = normal(0, 10), prior_aux = exponential(1 / 2),
+    verbose = -1, chains = 1, iter = 10, bart_args = list(n.trees = 5))
+fit # shows the priors used
 
 \dontrun{
 # A compiled callback: the mean of the test fits at each draw, compiled in

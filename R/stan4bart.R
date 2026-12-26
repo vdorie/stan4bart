@@ -448,7 +448,7 @@ stan4bart <-
 
   # the priors with the scales the fit used
   priors <- attr(chain_results, "priors")
-  for (name in names(priors)) result[[name]] <- priors[[name]]
+  result[names(priors)] <- priors
 
   mixing <- fit_mixing(result)
   if (length(mixing) > 0L) result$mixing <- mixing

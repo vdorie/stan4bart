@@ -249,7 +249,7 @@ autoscale_coef_prior <- function(prior, ss, x, QR)
   autoscaled <- prior$prior_dist > 0L && prior$prior_autoscale
   if (prior$prior_dist_name %in% c("hs", "hs_plus")) {
     prior$prior_scale <- coef_prior_scale(prior$prior_scale, autoscaled, NULL, x, QR)
-    if (autoscaled && !is.null(ss)) prior$slab_scale <- max(1e-12, ss * prior$slab_scale)
+    if (autoscaled && !is.null(ss) && is.finite(prior$slab_scale)) prior$slab_scale <- max(1e-12, ss * prior$slab_scale)
   } else if (prior$prior_dist_name %in% "product_normal") {
     unit <- coef_prior_scale(rep(1, ncol(x)), autoscaled, ss, x, QR)
     prior$prior_scale <- prior$prior_scale * unit^(1 / prior$prior_df)

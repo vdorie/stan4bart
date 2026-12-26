@@ -33,6 +33,8 @@ default_prior_coef_gaussian = function() {
 # The constructors of the priors on the coefficients and on sigma are
 # rstanarm's but for the scale: one that is not written follows the data, where
 # rstanarm reads its default as it is.
+# An infinite slab_scale, the horseshoe without a slab, has no units and so
+# counts as not written: the global scale still follows the predictors.
 normal <- function(location = 0, scale = NULL, autoscale = is.null(scale)) {
   validate_parameter_value(scale)
   validate_autoscale(autoscale)
@@ -51,7 +53,8 @@ cauchy <- function(location = 0, scale = NULL, autoscale = is.null(scale)) {
 }
 
 hs <- function(df = 1, global_df = 1, global_scale = 0.01,
-               slab_df = 4, slab_scale = NULL, autoscale = is.null(slab_scale)) {
+               slab_df = 4, slab_scale = NULL,
+               autoscale = is.null(slab_scale) || identical(slab_scale, Inf)) {
   validate_parameter_value(df)
   validate_parameter_value(global_df)
   validate_parameter_value(global_scale)
@@ -63,7 +66,8 @@ hs <- function(df = 1, global_df = 1, global_scale = 0.01,
 }
 
 hs_plus <- function(df1 = 1, df2 = 1, global_df = 1, global_scale = 0.01,
-                    slab_df = 4, slab_scale = NULL, autoscale = is.null(slab_scale)) {
+                    slab_df = 4, slab_scale = NULL,
+                    autoscale = is.null(slab_scale) || identical(slab_scale, Inf)) {
   validate_parameter_value(df1)
   validate_parameter_value(df2)
   validate_parameter_value(global_df)

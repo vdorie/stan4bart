@@ -237,7 +237,7 @@
   `hs_plus()` where no `slab_scale` is written; these two and
   `product_normal()` gain the argument `autoscale`. `print()` and `summary()`
   now show the prior of the coefficients and that of sigma, with the scales
-  used, and the fit holds them as `fit$prior` and `fit$sigma_prior`.
+  used, and the fit holds them as `fit$prior` and `fit$prior_aux`.
 
 ## Deprecated
 
@@ -500,6 +500,9 @@
   for a binary response all but `product_normal` ended the session. A call that
   used `hs` or `hs_plus` should be run again. An argument that does not fit its
   prior is refused, as in "hs() needs slab_df to be one positive number".
+  `hs(slab_scale = Inf)` is the horseshoe without a slab. An infinite scale in
+  another prior, which stopped with an internal message, is refused in words
+  that name the flat prior, `prior = NULL`.
 
 * The response of a row of weight 0 no longer moves a continuous fit. The
   default priors on the fixed effects and on the residual standard deviation

@@ -211,6 +211,24 @@ for (prior in alist(hs(), hs_plus())) {
   expect_same_target(target, eval(bquote(target_of(divided, prior = .(prior)))), info)
 }
 
+# An infinite slab is none: the posterior is that of a slab too wide to matter,
+# and the global scale still follows the predictors, one of small sd among them.
+small <- df
+small$x2 <- df$x2 * 1e-4
+for (prior in alist(hs(), hs_plus())) for (family in list(gaussian(), binomial("logit"))) {
+  slab <- function(slab_scale) {
+    prior$slab_scale <- slab_scale
+    if (is.finite(slab_scale)) prior$autoscale <- TRUE
+    eval(bquote(target_of(small, prior = .(prior), family = family,
+                          formula = .(if (family$family == "gaussian") y ~ x1 + x2 + (1 | g) + bart(xb)
+                                      else yb ~ x1 + x2 + (1 | g) + bart(xb)))))
+  }
+  info <- paste(deparse(prior), family$family)
+  expect_equal(slab(Inf)$slab_scale, Inf, info = info)
+  expect_equal(c(slab(Inf)$prior_scale), 1 / c(sd_x[1L], sd(small$x2)), tolerance = 1e-12, info = info)
+  expect_same_target(slab(Inf), slab(1e20), info)
+}
+
 # each df of hs_plus reaches the sampler, a value for each coefficient
 target <- target_of(df, prior = hs_plus(c(1, 3), c(4, 2)))
 expect_equal(c(target$prior_df), c(1, 3))
@@ -255,11 +273,18 @@ for (case in list(alist(exponential(), exponential(1 / sd(df$y))), alist(normal(
   case[[1L]]$autoscale <- FALSE
   expect_true(differs(target(in_units(response = 10000), case[[1L]]), target(df, case[[1L]])), info = info)
 }
+# A scale or rate that is written is in the units of the data, whatever they
+# are, for the coefficients and for sigma.
+for (response in c(1, 10000)) {
+  target <- target_of(in_units(response, 1000), prior = normal(0, 5000), prior_aux = exponential(1 / 5000))
+  expect_identical(c(target$prior_scale), c(5000, 5000), info = response)
+  expect_equal(c(target$prior_scale_for_aux), 5000, tolerance = 1e-15, info = response)
+}
 # the note on stan_args comes once a session
 assign("stan_args", NULL, envir = stan4bart:::.message_env)
 expect_warning(legacy <- fit_call(stan_args = list(prior = normal(), prior_aux = normal())), "deprecated")
 expect_true(legacy$prior$autoscale)
-expect_true(legacy$sigma_prior$autoscale)
+expect_true(legacy$prior_aux$autoscale)
 
 # ---- the prior a fit shows -------------------------------------------------
 shown <- function(fit) {
@@ -297,6 +322,10 @@ expect_identical(shown(fit_call(prior_aux = student_t(3)))[3:4], c(
 expect_identical(shown(fit_call(prior_aux = exponential(2, autoscale = TRUE)))[3:4], c(
   "prior on sigma: exponential(rate = 2, autoscale = TRUE)",
   paste0("  rate used: ", number(2 / sd(df$y)), " (rate / sd(y), sd(y) = ", sd_y, ")")))
+expect_identical(shown(fit_call(prior = hs(slab_scale = Inf)))[1:2], c(
+  paste0("prior on coefficients: hs(df = 1, global_df = 1, global_scale = 0.01, slab_df = 4, slab_scale = Inf, ",
+         "autoscale = TRUE)"),
+  paste0("  global_scale used: ", used(0.01 / sd_x), " (global_scale / sd(x))")))
 # as written
 expect_identical(shown(fit_call(prior = hs_plus(2, 3, slab_scale = 1), prior_aux = cauchy(0, 2))), c(
   "prior on coefficients: hs_plus(df1 = 2, df2 = 3, global_df = 1, global_scale = 0.01, slab_df = 4, slab_scale = 1)",
@@ -312,8 +341,11 @@ expect_identical(shown(fit_call(prior = list(), prior_aux = list())),
 expect_identical(shown(binary(quote(laplace()))), c(
   "prior on coefficients: laplace(location = 0, scale = 2.5, autoscale = TRUE)",
   paste0("  scale used: ", used(2.5 / sd_x), " (scale / sd(x))")))
-expect_identical(shown(fit_call(y ~ (1 | g) + bart(xb), prior_aux = exponential(1))),
-                 "prior on sigma: exponential(rate = 1)")
+without <- fit_call(y ~ (1 | g) + bart(xb), prior_aux = exponential(1))
+expect_identical(shown(without), "prior on sigma: exponential(rate = 1)")
+# where 'prior' is an entry, which $ does not complete to 'prior_aux'
+expect_true("prior" %in% names(without))
+expect_null(without$prior)
 # five of many coefficients, and nothing for a fit saved before there was a record
 many <- fit_call(y ~ poly(x1, 7) + bart(xb), prior = laplace(1:7 / 10))
 expect_identical(shown(many)[1L],
@@ -322,7 +354,7 @@ expect_identical(shown(many)[1L],
 expect_equal(length(many$prior$adjusted_scale), 7L)
 many$prior$adjusted_scale[] <- 1:7
 expect_true(grepl("poly(x1, 7)5 5, and 2 more (scale * sd(y) / sd(x)", shown(many)[2L], fixed = TRUE))
-many[c("prior", "sigma_prior")] <- NULL
+many[c("prior", "prior_aux")] <- NULL
 expect_identical(shown(many), character())
 
 # the response's sd is that of the rows in the likelihood
@@ -334,13 +366,19 @@ refused <- function(call, message) expect_error(eval(call), message, fixed = TRU
 refused(quote(fit_call(prior = hs(slab_df = c(1, 2)))), "hs() needs slab_df to be one positive number")
 refused(quote(fit_call(prior = hs(global_scale = NULL))), "hs() needs global_scale to be one positive number")
 refused(quote(fit_call(prior = hs(df = NULL))), "hs() needs a positive df")
-refused(quote(fit_call(prior = hs(slab_scale = Inf))), "hs() needs a finite slab_scale")
+refused(quote(fit_call(prior = hs(global_scale = Inf))), "hs() needs a finite global_scale")
+refused(quote(fit_call(prior = hs_plus(df2 = Inf))), "hs_plus() needs a finite df2")
 refused(quote(fit_call(prior = hs(df = NA_real_))), "df should be positive")
 refused(quote(fit_call(prior = hs_plus(global_df = 1:2))), "hs_plus() needs global_df to be one positive number")
 refused(quote(fit_call(prior = hs_plus(df2 = NULL))), "hs_plus() needs a positive df2")
 refused(quote(fit_call(prior = list(dist = "hs", df = 1))), "hs() needs global_df to be one positive number")
 refused(quote(fit_call(prior = laplace(0, -1))), "laplace() needs a positive scale")
-refused(quote(fit_call(prior = laplace(0, Inf))), "laplace() needs a finite scale")
+refused(quote(fit_call(prior = laplace(0, Inf))), "laplace() needs a finite scale; for a flat prior use prior = NULL")
+refused(quote(fit_call(prior = normal(0, c(1, Inf)))), "normal() needs a finite scale; for a flat prior use prior = NULL")
+refused(quote(fit_call(prior = student_t(3, Inf))), "student_t() needs a finite location")
+refused(quote(fit_call(prior_aux = cauchy(0, Inf))), "cauchy() needs a finite scale; for a flat prior use prior_aux = NULL")
+refused(quote(fit_call(prior_aux = student_t(Inf))), "student_t() needs a finite df")
+refused(quote(fit_call(prior_aux = exponential(Inf))), "exponential() needs a finite rate")
 refused(quote(fit_call(prior = laplace("0"))), "laplace() needs a numeric location")
 refused(quote(fit_call(prior = laplace(Inf))), "laplace() needs a finite location")
 refused(quote(fit_call(prior = product_normal(Inf))), "product_normal() needs a finite df")

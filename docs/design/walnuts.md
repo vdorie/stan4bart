@@ -447,7 +447,9 @@ scale, by the names 0.0-13 used: `global.<j>`, `local.<j>.<k>`, `caux.1`, `mix.1
 `one_over_lambda.1`. Nothing else shows them.
 
 **Surface.** R refuses a value a family cannot take (`refuse_shrinkage_arguments`,
-`refuse_prior_lengths`); the target takes what it is given. `prior_aux`
+`refuse_infinite_arguments`, `refuse_prior_lengths`); the target takes what it is given.
+An infinite `slab_scale` is taken, with `w_k = 1`: the horseshoe without a slab. Having no
+units, it counts as none written, so `1 / s_k` still multiplies the coefficient. `prior_aux`
 follows the same rule: sigma's prior written without a scale, or `exponential()` without
 a rate, is the prior on `s / r`, so its scale is `r`. `print` and `summary` do not
 remark on the steps per draw under these families, whose good fits take 40 and more.

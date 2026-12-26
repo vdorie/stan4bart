@@ -26,7 +26,7 @@ importFrom(dbarts, extract)
 importClassesFrom(dbarts, dbartsSampler)
 importFrom(Matrix, t, sparseMatrix, drop0, diag, rankMatrix, fac2sparse, KhatriRao, bdiag)
 
-importFrom(stats, rnorm, dnorm, pnorm, plogis, dlogis, qexp, runif, qbeta, rbinom)
+importFrom(stats, rnorm, pnorm, plogis, qexp, runif, qbeta, rbinom)
 importFrom(stats, binomial, gaussian)
 importFrom(stats, formula, as.formula, terms.formula, reformulate, terms)
 

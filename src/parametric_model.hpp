@@ -43,7 +43,8 @@
 /// location and scale:
 ///   hs             beta_k = scale_k z_k t L_k sqrt(c2 / (c2 + t^2 L_k^2)),
 ///                  t = global_1 sqrt(global_2) global_prior_scale s,
-///                  L_k = local_1k sqrt(local_2k), c2 = slab_scale^2 caux;
+///                  L_k = local_1k sqrt(local_2k), c2 = slab_scale^2 caux,
+///                  which an infinite slab_scale takes out;
 ///                  global_1 and local_1k half-normal(0, 1), and global_2,
 ///                  local_2k and caux inverse-gamma(df / 2, df / 2) at
 ///                  global_prior_df, prior_df[k] and slab_df

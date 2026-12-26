@@ -99,6 +99,8 @@ resolve_parametric_args <- function(exprs, values) {
   }
   refuse_low_df_prior(result$prior)
   refuse_shrinkage_arguments(result$prior)
+  refuse_infinite_arguments(result$prior, "prior")
+  refuse_infinite_arguments(result$prior_aux, "prior_aux")
   result["prior"] <- list(complete_prior(result$prior))
   result["prior_aux"] <- list(complete_prior(result$prior_aux, scale = 1))
   refuse_covariance_prior_kind(result$prior_covariance)
@@ -181,17 +183,11 @@ refuse_shrinkage_arguments <- function(prior) {
   if (!is.list(prior) || !isTRUE(prior$dist %in% shrinkage_dists)) return(invisible(NULL))
   need <- function(met, ...) if (!met) stop(prior$dist, "() needs ", ..., call. = FALSE)
   positive <- function(x) is.numeric(x) && length(x) > 0L && isTRUE(all(x > 0))
-  finite <- function(field)
-    need(!any(is.infinite(prior[[field]])), "a finite ", prior_argument_name(prior, field))
   # one value for all the coefficients, or one for each
-  need_positive <- function(field) {
+  need_positive <- function(field)
     need(positive(prior[[field]]), "a positive ", prior_argument_name(prior, field))
-    finite(field)
-  }
-  need_one <- function(field) {
+  need_one <- function(field)
     need(length(prior[[field]]) == 1L && positive(prior[[field]]), field, " to be one positive number")
-    finite(field)
-  }
 
   if (prior$dist %in% c("hs", "hs_plus")) {
     need_positive("df")
@@ -202,15 +198,30 @@ refuse_shrinkage_arguments <- function(prior) {
   } else {
     need(is.null(prior$location) || all(is.na(prior$location)) || is.numeric(prior$location),
          "a numeric location")
-    finite("location")
     # none is the default scale
     if (!is.null(prior$scale)) need_positive("scale")
     if (prior$dist == "lasso") need_one("df")
-    if (prior$dist == "product_normal") {
+    if (prior$dist == "product_normal")
       need(positive(prior$df) && all(prior$df == round(prior$df)), "whole-number df of at least 1")
-      finite("df")
-    }
   }
+}
+
+# The sampler's log density is finite for no infinite argument but two, which
+# are taken: the slab_scale of hs() and hs_plus(), and the df of a
+# coefficient's student_t(), which is then the normal. An infinite scale is a
+# flat prior, whose spelling is NULL. 'argument' is the one of stan4bart() that
+# holds the prior.
+refuse_infinite_arguments <- function(prior, argument) {
+  if (!is.list(prior) || !is.character(prior$dist)) return(invisible(NULL))
+  fields <- c("location", "scale", "global_df", "global_scale", "slab_df",
+              if (argument != "prior" || prior$dist != "t") "df")
+  for (field in intersect(fields, names(prior))) if (is.numeric(prior[[field]]) && any(is.infinite(prior[[field]])))
+    stop(prior_constructor_name(prior), "() needs a finite ", prior_argument_name(prior, field),
+         if (field == "scale" && prior$dist != "hs_plus") paste0("; for a flat prior use ", argument, " = NULL"),
+         call. = FALSE)
+  # exponential() keeps 1 / rate as its scale
+  if (prior$dist == "exponential" && identical(prior$scale, 0))
+    stop("exponential() needs a finite rate", call. = FALSE)
 }
 
 # Refuses a coefficient prior with a number of values that is neither one nor
