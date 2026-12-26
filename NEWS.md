@@ -639,7 +639,8 @@
   rows the training rows' values, with no message. A variable with one value
   for all rows, such as `k` in `I(x * k)`, and a table that a column indexes
   keep their values from the fit, where 0.0-13 read them again; a column of the
-  new rows with the name is read first.
+  new rows with the name is read first. A term that makes values for the
+  training rows itself, as `x + rep(0:1, each = 30)` does, stops too.
 
 * `predict()` of a type that is one part of the model, such as `"indiv.bart"`,
   needs the variables of that part alone in `newdata`.

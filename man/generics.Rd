@@ -68,7 +68,9 @@
   \code{tab[g]}, keep their values from the fit. A variable with one value for
   each training row has none for new rows, however many there are, so
   \code{predict} stops and names it: add it to \code{newdata} as a column, or
-  use \code{fitted} for the training rows. A type that is one part of the
+  use \code{fitted} for the training rows. It also stops where a term makes
+  values for the training rows itself, as \code{x + rep(0:1, each = 30)} does.
+  A type that is one part of the
   model needs the variables of that part alone.}
   \item{offset}{optional vector added to the predictions at \code{newdata}:
   one number, or one per row of \code{newdata}, none missing. The fit's

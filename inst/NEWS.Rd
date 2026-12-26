@@ -241,7 +241,9 @@
             with no message. A variable with one value for all rows, such as
             \code{k} in \code{I(x * k)}, and a table that a column indexes keep
             their values from the fit, where 0.0-13 read them again; a column of
-            the new rows with the name is read first.
+            the new rows with the name is read first. A term that makes values
+            for the training rows itself, as
+            \code{x + rep(0:1, each = 30)} does, stops too.
       \item \code{predict()} of a type that is one part of the model, such as
             \code{"indiv.bart"}, needs the variables of that part alone in
             \code{newdata}.

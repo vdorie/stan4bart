@@ -4,10 +4,10 @@
 
 set.seed(47)
 n <- 40L
-df <- data.frame(x = rnorm(n), z = rnorm(n), g = rep_len(1:4, n), h = gl(5L, 8L))
+df <- data.frame(x = rnorm(n), z = rnorm(n), id = sample(n), g = rep_len(1:4, n), h = gl(5L, 8L))
 df$y <- df$x + rnorm(n)
 df$y2 <- df$z + rnorm(n)
-new <- data.frame(x = rnorm(n), z = rnorm(n), g = rep_len(4:1, n), h = gl(5L, 8L))
+new <- data.frame(x = rnorm(n), z = rnorm(n), id = sample(n), g = rep_len(4:1, n), h = gl(5L, 8L))
 there <- cbind(new, v = rnorm(n), grp = rep_len(5:1, n))
 
 v <- rnorm(n)
@@ -18,6 +18,9 @@ w <- abs(v) + 0.5
 rates <- list(v = v)
 timesk <- function(x) x * k
 plusv <- function(x) x + v
+named_v <- "v"
+ids <- seq_len(n)
+scores <- rnorm(n)
 twice <- function(x) 2 * x
 calls <- 0
 counted <- function(x) {
@@ -52,7 +55,7 @@ fit_part <- function(part, term, test = NULL, data = df) {
 }
 
 # the formulas read the variables in the global environment, as a user's do
-outside <- c("v", "w", "grp", "k", "tab", "rates", "timesk", "plusv", "twice", "calls", "counted")
+outside <- c("v", "w", "grp", "k", "tab", "rates", "timesk", "plusv", "twice", "calls", "counted", "named_v", "ids", "scores")
 for (name in outside) assign(name, get(name), envir = globalenv())
 
 for (part in names(parts)) {
@@ -85,6 +88,30 @@ for (part in names(parts)) {
   fit <- fit_part(part, own_rows)
   for (rows in list(seq_len(n), 1:7))
     expect_error(predict(fit, new[rows, ]), holds(own_rows), fixed = TRUE, info = part)
+
+  # a level that one row alone has, whichever row it is, or two such levels
+  for (at in list(1L, n, 20L, c(1L, n))) {
+    dosed <- function(rows) transform(rows, dose = replace(rep_len(c("high", "low"), nrow(rows)), at, c("none", "some")[seq_along(at)]))
+    term <- "relevel(factor(dose), ref = 'none')"
+    column <- transform(dosed(df), t = eval(str2lang(term)))
+    rows <- transform(dosed(new), t = eval(str2lang(term)))[c(1:7, at), ]
+    expect_equal(predict(fit_part(part, if (part == "offset") paste0("as.integer(", term, ")") else term, data = dosed(df)), rows),
+                 predict(fit_part(part, if (part == "offset") "as.integer(t)" else "t", data = column), rows),
+                 info = paste(part, toString(at)))
+  }
+  # a table that is looked up by == beside a value for each row, as many of both
+  fit <- fit_part(part, "I(v + sapply(id, function(i) scores[ids == i]))")
+  column <- fit_part(part, "t", data = transform(df, t = v + scores[id]))
+  expect_equal(predict(fit, there[1:7, ]), predict(column, transform(there[1:7, ], t = v + scores[id])), info = part)
+  expect_error(predict(fit, new), lacks("v"), fixed = TRUE, info = part)
+
+  # a variable outside the data that is found by a computed name
+  for (term in c("ifelse(x > 0, get(named_v), 0)", "I(x + eval(as.name(named_v)))")) {
+    fit <- fit_part(part, term)
+    expect_error(predict(fit, new), lacks("v"), fixed = TRUE, info = paste(part, term))
+    expect_equal(predict(fit, there[1:7, ]), predict(fit_part(part, term, data = cbind(df, v = v)), there[1:7, ]),
+                 info = paste(part, term))
+  }
 
   # a column read through get() is read, in whatever order the rows come
   fit <- fit_part(part, "I(x + get(paste0('', 'g')))")
@@ -133,6 +160,9 @@ expect_equal(predict(fit, there), predict(column, there))
 expect_equal(predict(fit, there, offset = 1), predict(column, there) + 1)
 expect_equal(extract(fit_with(y ~ x + bart(z), offset = v, test = there), sample = "test"), predict(column, there))
 expect_error(predict(fit_with(y ~ x + bart(z), offset = plusv(x)), new), "one value for each training row", fixed = TRUE)
+fit <- fit_with(y ~ x + bart(z), offset = ifelse(x > 0, get(named_v), 0))
+expect_error(predict(fit, new), "one value for each training row", fixed = TRUE)
+expect_equal(predict(fit, there), predict(fit_with(y ~ x + bart(z), offset = ifelse(x > 0, v, 0)), there))
 fit <- fit_with(y ~ x + bart(z), offset = x + rep(0:1, each = 20))
 for (rows in list(seq_len(n), 1:7))
   expect_error(predict(fit, new[rows, ]), "one value for each training row", fixed = TRUE)
