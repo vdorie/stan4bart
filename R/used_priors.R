@@ -20,16 +20,19 @@ used_priors <- function(stan_args, ss, x)
     }
     prior
   }
-  by_coef <- function(scale)
-    if (stan_args$QR) as.vector(scale) else setNames(as.vector(scale), colnames(x))
+  # each coefficient's scale, times one number, which may have come as a matrix
+  by_coef <- function(multiple = 1) {
+    scale <- as.vector(multiple) * as.vector(stan_args$prior_scale)
+    if (stan_args$QR) scale else setNames(scale, colnames(x))
+  }
 
   result <- list(prior = NULL)
   if (ncol(x) > 0L)
     result$prior <- used(stan_args$prior,
       if (isTRUE(stan_args$prior$dist %in% c("hs", "hs_plus")))
-        list(global_scale = by_coef(stan_args$global_prior_scale * stan_args$prior_scale),
-             slab_scale = by_coef(stan_args$slab_scale * stan_args$prior_scale))
-      else list(scale = by_coef(stan_args$prior_scale)))
+        list(global_scale = by_coef(stan_args$global_prior_scale),
+             slab_scale = by_coef(stan_args$slab_scale))
+      else list(scale = by_coef()))
   if (stan_args$QR && !is.null(result$prior)) result$prior$QR <- TRUE
   if (!is.null(ss))
     result$prior_aux <- used(stan_args$prior_aux, list(scale = as.vector(stan_args$prior_scale_for_aux)))

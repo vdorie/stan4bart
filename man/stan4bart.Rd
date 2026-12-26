@@ -316,18 +316,18 @@ stan4bart(formula,
     1 is no longer close to the t
     \item \code{cauchy(location = 0, scale = NULL, autoscale = is.null(scale))}
     \item \code{hs(df = 1, global_df = 1, global_scale = 0.01, slab_df = 4,
-    slab_scale = NULL, autoscale = is.null(slab_scale) || identical(slab_scale,
-    Inf))}, the horseshoe: it pulls most coefficients close to zero and leaves a
-    few large ones nearly as they are, as long as those are not large beside
-    \code{slab_scale}. A smaller
+    slab_scale = NULL, autoscale = is.null(slab_scale) ||
+    isTRUE(is.infinite(slab_scale)))}, the horseshoe: it pulls most coefficients
+    close to zero and leaves a few large ones nearly as they are, as long as
+    those are not large beside \code{slab_scale}. A smaller
     \code{global_scale} pulls all of them harder, and the slab, a t
     distribution with \code{slab_df} degrees of freedom and scale
     \code{slab_scale}, limits how large one can be. \code{slab_scale = Inf}
     is the horseshoe without a slab
     \item \code{hs_plus(df1 = 1, df2 = 1, global_df = 1, global_scale = 0.01,
     slab_df = 4, slab_scale = NULL, autoscale = is.null(slab_scale) ||
-    identical(slab_scale, Inf))}, the horseshoe with a second scale for each
-    coefficient, which separates small from large more sharply
+    isTRUE(is.infinite(slab_scale)))}, the horseshoe with a second scale for
+    each coefficient, which separates small from large more sharply
     \item \code{laplace(location = 0, scale = NULL,
     autoscale = is.null(scale))}, the
     double exponential distribution, with more mass near its location and in its
@@ -376,7 +376,9 @@ stan4bart(formula,
   multiplied so; \code{Inf}, which has no units, counts as none written.
   \code{global_scale}, a multiple of the residual standard
   deviation in units of the response already, is divided by the predictor's
-  standard deviation. Under \code{product_normal} the coefficient's standard
+  standard deviation. With a \code{slab_scale} written, \code{global_scale} is
+  not divided either, so put the predictors on one scale first, with
+  \code{scale()}, or add \code{autoscale = TRUE}. Under \code{product_normal} the coefficient's standard
   deviation, \code{scale^df}, is what is multiplied, whatever \code{df} is.
 
   So a prior written without a scale can differ from the one the same call has
@@ -1081,7 +1083,8 @@ y.hat <- fitted(fit)
 ranef.hat <- fitted(fit, type = "ranef")
 
 # Priors in the response's own units: a scale or rate that is written is read
-# as written, here a coefficient of about 10 or less and a mean of 2 for sigma.
+# as written, here a standard deviation of 10 for the coefficient and a mean of
+# 2 for sigma.
 # Without one, as in the fit above, the prior follows the data.
 fit <- stan4bart(
     y ~ X4 + (1 | g.2) + bart(. - g.1 - g.2 - X4), data = df,

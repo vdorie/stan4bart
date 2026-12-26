@@ -26,7 +26,7 @@ rstanarm_formals <- list(
 # written follows the data, and 'autoscale' says so.
 # benchmarks/R/check-rstanarm-priors.R holds the same table.
 follows <- c(autoscale = "is.null(scale)")
-follows_slab <- c(slab_scale = "NULL", autoscale = "is.null(slab_scale) || identical(slab_scale, Inf)")
+follows_slab <- c(slab_scale = "NULL", autoscale = "is.null(slab_scale) || isTRUE(is.infinite(slab_scale))")
 own_formals <- list(
   normal = follows, student_t = follows, cauchy = follows, laplace = follows, lasso = follows,
   hs = follows_slab, hs_plus = follows_slab, product_normal = c(scale = "NULL", follows),

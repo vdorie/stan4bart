@@ -243,7 +243,8 @@ coef_prior_scale <- function(scale, autoscale, ss, x, QR)
 # scale of a coefficient by sd(y) / sd(x). Under product_normal that is
 # shared among a coefficient's df factors. Under hs and hs_plus the global
 # scale is a multiple of the residual standard deviation, in units of the
-# response already, so the slab alone takes sd(y) and both take 1 / sd(x).
+# response already, so the slab alone takes sd(y) and both take 1 / sd(x). An
+# infinite slab stays so: times the sd of a constant response, 0, it is NaN.
 autoscale_coef_prior <- function(prior, ss, x, QR)
 {
   autoscaled <- prior$prior_dist > 0L && prior$prior_autoscale

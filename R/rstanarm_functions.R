@@ -54,7 +54,7 @@ cauchy <- function(location = 0, scale = NULL, autoscale = is.null(scale)) {
 
 hs <- function(df = 1, global_df = 1, global_scale = 0.01,
                slab_df = 4, slab_scale = NULL,
-               autoscale = is.null(slab_scale) || identical(slab_scale, Inf)) {
+               autoscale = is.null(slab_scale) || isTRUE(is.infinite(slab_scale))) {
   validate_parameter_value(df)
   validate_parameter_value(global_df)
   validate_parameter_value(global_scale)
@@ -67,7 +67,7 @@ hs <- function(df = 1, global_df = 1, global_scale = 0.01,
 
 hs_plus <- function(df1 = 1, df2 = 1, global_df = 1, global_scale = 0.01,
                     slab_df = 4, slab_scale = NULL,
-                    autoscale = is.null(slab_scale) || identical(slab_scale, Inf)) {
+                    autoscale = is.null(slab_scale) || isTRUE(is.infinite(slab_scale))) {
   validate_parameter_value(df1)
   validate_parameter_value(df2)
   validate_parameter_value(global_df)

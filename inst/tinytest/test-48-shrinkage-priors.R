@@ -227,6 +227,9 @@ for (prior in alist(hs(), hs_plus())) for (family in list(gaussian(), binomial("
   expect_equal(slab(Inf)$slab_scale, Inf, info = info)
   expect_equal(c(slab(Inf)$prior_scale), 1 / c(sd_x[1L], sd(small$x2)), tolerance = 1e-12, info = info)
   expect_same_target(slab(Inf), slab(1e20), info)
+  # one with a name or a dimension is the same
+  expect_same_target(slab(Inf), slab(c(slab = Inf)), info)
+  expect_same_target(slab(Inf), slab(matrix(Inf)), info)
 }
 
 # each df of hs_plus reaches the sampler, a value for each coefficient
@@ -365,6 +368,12 @@ expect_identical(shown(without), "prior on sigma: exponential(rate = 1)")
 # where 'prior' is an entry, which $ does not complete to 'prior_aux'
 expect_true("prior" %in% names(without))
 expect_null(without$prior)
+# with no prior to show, no line is printed for one
+neither <- fit_call(yb ~ (1 | g) + bart(xb), family = binomial("logit"))
+expect_identical(shown(neither), character())
+expect_false("" %in% capture.output(print(neither)))
+expect_identical(sum(capture.output(print(summary(neither))) == ""),
+                 sum(capture.output(print(summary(without))) == ""))
 # five of many coefficients, and nothing for a fit saved before there was a record
 many <- fit_call(y ~ poly(x1, 7) + bart(xb), prior = laplace(1:7 / 10))
 expect_identical(shown(many)[1L],
@@ -400,6 +409,7 @@ refused(quote(fit_call(prior_aux = cauchy(0, Inf))),
         "cauchy() needs a finite scale; for a flat prior use prior_aux = NULL")
 refused(quote(fit_call(prior_aux = student_t(Inf))), "student_t() needs a finite df")
 refused(quote(fit_call(prior_aux = exponential(Inf))), "exponential() needs a finite rate")
+refused(quote(fit_call(prior_aux = exponential(c(rate = Inf)))), "exponential() needs a finite rate")
 refused(quote(fit_call(prior = laplace("0"))), "laplace() needs a numeric location")
 refused(quote(fit_call(prior = laplace(Inf))), "laplace() needs a finite location")
 refused(quote(fit_call(prior = product_normal(Inf))), "product_normal() needs a finite df")

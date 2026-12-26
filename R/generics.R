@@ -1440,7 +1440,7 @@ print.stan4bartFit <- function(x, ...)
     dims <- dim(x$stan)
     cat(dims[3L], " chains, ", dims[2L], " samples per chain\n", sep = "")
   }
-  cat(format_priors(x), sep = "\n")
+  writeLines(format_priors(x))
 
   warn_if_leapfrog_high(x)
 
@@ -1472,7 +1472,7 @@ print.summary.stan4bartFit <- function(x, ...)
   cat("family:  ", x$family, "\n", sep = "")
   if (!is.null(x$dim))
     cat(x$dim[2L], " chains, ", x$dim[1L], " samples per chain\n", sep = "")
-  cat(format_priors(x), sep = "\n")
+  writeLines(format_priors(x))
   if (!is.null(x$range.bart))
     cat("BART response range: ", paste(format_range(x$range.bart), collapse = " to "), " (",
         x$range.route,

@@ -220,7 +220,7 @@ refuse_infinite_arguments <- function(prior, argument) {
          if (field == "scale" && prior$dist != "hs_plus") paste0("; for a flat prior use ", argument, " = NULL"),
          call. = FALSE)
   # exponential() keeps 1 / rate as its scale
-  if (prior$dist == "exponential" && identical(prior$scale, 0))
+  if (prior$dist == "exponential" && isTRUE(prior$scale == 0))
     stop("exponential() needs a finite rate", call. = FALSE)
 }
 
