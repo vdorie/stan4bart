@@ -63,9 +63,9 @@ rebuild_beta <- function(rows, prior, sigma) {
       slab <- used_scale(prior, "slab_scale")[k] * sqrt(row("caux", 1L))
       z(k) / sqrt(1 / wide^2 + 1 / slab^2)
     }),
-    laplace = , lasso = lapply(1:2, function(k)
-      prior$location[k] + used_scale(prior)[k] * sqrt(2 * row("mix", 1L, k)) * z(k) *
-        (if (prior$dist == "lasso") row("one_over_lambda", 1L) else 1)),
+    laplace = lapply(1:2, function(k) prior$location[k] + used_scale(prior)[k] * z(k)),
+    lasso = lapply(1:2, function(k)
+      prior$location[k] + used_scale(prior)[k] * sqrt(2 * row("mix", 1L, k)) * z(k) * row("one_over_lambda", 1L)),
     product_normal = list(0 + used_scale(prior)[1L]^2 * z(1L) * z(2L),
                           0.5 + used_scale(prior)[2L]^3 * z(3L) * z(4L) * z(5L)))
 }
@@ -432,3 +432,23 @@ refused(quote(fit_call(y ~ x1 + (1 | g) + bart(xb), prior = laplace(0, 1:2))),
         "laplace() has 2 values of scale for 1 coefficient; give 1")
 refused(quote(fit_call(prior = normal(1:3))), "normal() has 3 values of location for 2 coefficients; give 1 or 2")
 refused(quote(fit_call(prior = cauchy(0, 1:3))), "cauchy() has 3 values of scale for 2 coefficients; give 1 or 2")
+
+# Under laplace()'s default scale, far wider than the posterior, successive
+# draws of every coefficient are nearly independent, as under normal(). With the
+# prior written as a normal whose variance is drawn beside the coefficient, a
+# chain whose variance fell low could keep the coefficient's sign for hundreds of
+# draws, and the worst coefficient's lag-one correlation was 0.38 to 0.61 over 12
+# seeds, against 0.09 at most. The forest is fixed, so that only the prior is in play.
+local({
+  set.seed(48)
+  n <- 1000L
+  X <- matrix(rnorm(n * 10L), n, dimnames = list(NULL, paste0("x", 1:10)))
+  data <- data.frame(X, z = runif(n), g = gl(20L, 1L, n))
+  data$y <- 1 + data$x1 + 0.5 * data$x2 + rnorm(20L, 0, 0.4)[data$g] + rnorm(n)
+  fit <- stan4bart(y ~ x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9 + x10 + (1 | g) + bart(z), data,
+                   offset = rep(1, n), offset_type = "bart", prior = laplace(), chains = 4L, cores = 1L,
+                   warmup = 500L, iter = 1000L, seed = 1L, verbose = -1L, bart_args = list(n.trees = 1L))
+  draws <- extract(fit, "fixef", combine_chains = FALSE)
+  lag_one <- rowMeans(apply(draws, c(1L, 3L), function(x) cor(x[-1L], x[-length(x)])))
+  expect_true(max(lag_one) < 0.2, info = sprintf("worst lag-one correlation %.2f", max(lag_one)))
+})

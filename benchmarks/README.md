@@ -151,6 +151,14 @@ The laptop had other jobs, so read the seconds as rough.
 | product_normal | 0.8 | 21 | 1593 to 1821 (1714) | 1.004 | 1.2 | 1406 |
 | product_normal | 0.95 | 55 | 3519 to 3664 (3588) | 1.004 | 2.4 | 1444 |
 
+laplace's rows are of the target that drew each coefficient's variance beside it.
+Later the same day that variance was integrated out (docs/design/walnuts.md, "The
+shrinkage priors"). In this mode, now with the priors scaled by the data, on x86
+Linux, laplace then had a worst effective size of 3639 to 4245 at 0.8 and 5662 to
+6206 at 0.95, at 10 and 14 steps per draw, as normal has. Its four cells and the
+control were run again against rstanarm, seeds 1 and 2: PASS, 0 of 264 differences
+outside 4 standard errors, the largest 2.9.
+
 ## R/bench-perf.R - the C0(a) perf baselines (written, not yet run)
 
 Measures wall-clock `R CMD INSTALL --preclean` time, peak sampling RSS, and

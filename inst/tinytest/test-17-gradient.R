@@ -143,7 +143,6 @@ latent_names <- function(d) {
          "3" =, "4" = c("global.1", "global.2",
                         paste0("local.", rep(seq_len(if (d$prior_dist == 3L) 2L else 4L), each = d$K), ".", k),
                         "caux.1"),
-         "5" = paste0("mix.1.", k),
          "6" = c(paste0("mix.1.", k), "one_over_lambda.1"),
          character(0))
 }
@@ -560,13 +559,15 @@ shrinkage_oracle <- function(d, par) {
   local <- function(j) unname(x[startsWith(names(x), sprintf("local.%d.", j))])
 
   if (d$prior_dist %in% 5:6) {
-    # the coordinates' map: a unit of u is coef_coordinate_scale units of beta
-    # at latents of 1, from beta = 0, unless that is no smaller than the prior's
-    # scale
+    # the coordinates' map: a unit of u is coef_coordinate_scale units of beta,
+    # under lasso at latents of 1, from beta = 0, unless that is no smaller than
+    # the prior's scale
     ratio <- d$coef_coordinate_scale / d$prior_scale
-    z <- ifelse(ratio < 1, (d$coef_coordinate_scale * z - d$prior_mean) / (sqrt(2) * d$prior_scale), ratio * z)
+    slope <- if (d$prior_dist == 6L) sqrt(2) else 1
+    z <- ifelse(ratio < 1, (d$coef_coordinate_scale * z - d$prior_mean) / (slope * d$prior_scale), ratio * z)
   }
-  lp <- sum(dnorm(z, log = TRUE)) + sum(u)
+  # laplace has no latent: its variable is double exponential
+  lp <- (if (d$prior_dist == 5L) sum(dexp(abs(z), log = TRUE) - log(2)) else sum(dnorm(z, log = TRUE))) + sum(u)
   if (d$prior_dist %in% 3:4) {
     lambda <- local(1) * sqrt(local(2))
     lp <- lp + sum(half_normal(c(x[["global.1"]], local(1)))) + sum(inverse_gamma(local(2), d$prior_df)) +
@@ -578,14 +579,12 @@ shrinkage_oracle <- function(d, par) {
     t <- x[["global.1"]] * sqrt(x[["global.2"]]) * d$global_prior_scale * sigma
     c2 <- d$slab_scale^2 * x[["caux.1"]]
     beta <- d$prior_scale * z * t * lambda * sqrt(c2 / (c2 + t^2 * lambda^2))
-  } else if (d$prior_dist %in% 5:6) {
+  } else if (d$prior_dist == 5L) {
+    beta <- d$prior_mean + d$prior_scale * z
+  } else if (d$prior_dist == 6L) {
     mix <- unname(x[startsWith(names(x), "mix.")])
-    lp <- lp + sum(dexp(mix, log = TRUE))
-    common <- 1
-    if (d$prior_dist == 6L) {
-      common <- x[["one_over_lambda.1"]]
-      lp <- lp + dchisq(common, d$prior_df[1L], log = TRUE)
-    }
+    common <- x[["one_over_lambda.1"]]
+    lp <- lp + sum(dexp(mix, log = TRUE)) + dchisq(common, d$prior_df[1L], log = TRUE)
     beta <- d$prior_mean + common * d$prior_scale * sqrt(2 * mix) * z
   } else {
     of_coef <- rep(seq_len(d$K), d$num_normals)
@@ -686,6 +685,32 @@ local({
   expect_identical(C_row(d, par, FALSE)$row[["beta.2"]], d$prior_mean[2L])
   expect_true(abs(C_grad(d, par)$gradient[zero]) > 0.1)
   expect_true(fd_error(d, par) < fd_tol)
+})
+
+# laplace's density is that of rstanarm's laplace, a normal with variance
+# 2 scale^2 mix, mix exponential(1), with mix integrated out.
+local({
+  d <- shrinkage_data("laplace")
+  flat <- replace(d, c("prior_dist", "coef_coordinate_scale"), list(0L, rep(1, d$K)))
+  par <- gen_point(d, 14L)
+  # the prior's log density at coefficients beta, up to a constant
+  log_prior <- function(beta) {
+    u <- ifelse(d$coef_coordinate_scale < d$prior_scale, beta, beta - d$prior_mean) / d$coef_coordinate_scale
+    C_grad(d, replace(par, 1:4, u))$value - C_grad(flat, replace(par, 1:4, beta))$value
+  }
+  mixture <- function(beta) sum(vapply(1:4, function(k)
+    log(integrate(function(mix) dnorm(beta[k], d$prior_mean[k], d$prior_scale[k] * sqrt(2 * mix)) * dexp(mix), 0, Inf,
+                  rel.tol = 1e-10)$value), 0))
+  at <- list(c(1, -0.5, 0.4, 0.2), c(-3, 1.5, 6, -0.9), c(9, 2.4, -5, 1.6))
+  off <- vapply(at, log_prior, 0) - vapply(at, mixture, 0)
+  expect_equal(off, rep(off[1L], 3L), tolerance = 1e-7)
+
+  # its corner: at the location the prior adds nothing to the gradient, and to
+  # either side it pulls back by 1 in the coordinate's unit
+  k <- 1L  # location 0, coordinate scale the prior's
+  slope <- function(u) (C_grad(d, replace(par, k, u))$gradient - C_grad(flat, replace(par, 1:4,
+    C_row(d, replace(par, k, u), FALSE)$row[paste0("beta.", 1:4)]))$gradient * d$prior_scale[k])[k]
+  expect_equal(vapply(c(-1e-3, 0, 1e-3), slope, 0), c(1, 0, -1), tolerance = 1e-9)
 })
 
 # With no coefficient there is nothing to add: the target is a normal prior's.
