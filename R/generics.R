@@ -99,7 +99,8 @@ as.array.stan4bartFit <- function (x, include_warmup = FALSE, ...)
 
   result <- get_samples(object$stan[grep("^(?:gamma|beta|b|aux)\\.", dimnames(object$stan)[[1L]], perl = TRUE),,,drop = FALSE], include_warmup, only_warmup)
   
-  par_names <- dimnames(result)[[1L]]
+  # none in a binary fit whose offset replaced the whole parametric part
+  par_names <- as.character(dimnames(result)[[1L]])
   if ("gamma.1" %in% par_names) {
     par_names[match("gamma.1", par_names)] <- "(Intercept)"
   }
@@ -356,6 +357,22 @@ refuse_unstored_draws <- function(object, type, verb) {
   require_kept_trees(object, "the bart component of a fit made with keep_fits = FALSE")
 }
 
+# The parts a fit's expected value is made of: those the model has and its
+# offset does not replace.
+model_parts <- function(object)
+  c(fixef = any(grepl("^(beta|gamma)\\.", dimnames(object$stan)[[1L]])) && !offset_replaces(object, "fixef"),
+    ranef = length(object$reTrms) > 0L && !offset_replaces(object, "ranef"),
+    bart  = !offset_replaces(object, "bart"))
+
+# Stops where a fit is asked for parametric draws of a part its offset
+# replaced, which it has none of. The trees are drawn whatever the offset.
+refuse_replaced_part <- function(object, type, verb) {
+  part <- switch(type, fixef = , indiv.fixef = "fixef", ranef = , indiv.ranef = , Sigma = "ranef")
+  if (!is.null(part) && offset_replaces(object, part))
+    stop(verb, " with type '", type, "': the fit has no ", if (part == "fixef") "fixed" else "random",
+         " effects, which its offset replaced (offset_type = \"", object$offset_type, "\")", call. = FALSE)
+}
+
 # Return the live dbarts sampler for `object`, rebuilding it from the retained
 # serializable state (object$state.bart) when the live pointer has died in a
 # fresh session after reload. The sampler's data, which the retained bundle
@@ -539,6 +556,7 @@ extract.stan4bartFit <-
     stop("cannot extract 'sigma': binary outcome model does not have a residual standard error parameter")
   if (type == "Sigma" && length(object$reTrms$cnms) == 0L)
     stop("cannot extract Sigma for model with no modeled parameters")
+  refuse_replaced_part(object, type, "extract")
   refuse_unstored_draws(object, type, "extract")
 
   include_warmup_orig <- include_warmup
@@ -644,13 +662,9 @@ extract.stan4bartFit <-
   
   # refuses a fit that stored no per-draw BART component
   bart_sample_chain_dims(object)
-  n_fixef <- sum(fixef_parameters)
-  
-  if (!is.null(object$reTrms) && length(object$reTrms) > 0L) {
-    n_ranef_levels <- length(object$reTrms$cnms)
-  } else {
-    n_ranef_levels <- 0L
-  }
+  # The parts the result is made of. A part the offset replaces is none of the
+  # expected value's: the offset is added in its place.
+  parts <- model_parts(object)
   
   offset <- NULL
   # The data for the fitted model will always be subsetted to only the
@@ -691,7 +705,7 @@ extract.stan4bartFit <-
     if (!is.null(object$offset) && length(object$offset) > 0L)
       offset <- pad_kept_rows(object, object$offset, NA_real_)
     
-    if (n_fixef > 0L) {
+    if (parts[["fixef"]]) {
       if (!excluded) {
         X <- object$X
       } else {
@@ -705,7 +719,7 @@ extract.stan4bartFit <-
         X[unseen_fixed, ] <- NA_real_
       }
     }
-    if (n_ranef_levels > 0L) {
+    if (parts[["ranef"]]) {
       if (!excluded) {
         reTrms <- object$reTrms
       } else {
@@ -729,20 +743,15 @@ extract.stan4bartFit <-
     na.action.all <- object$test$na.action.all
     n_all <- nrow(object$test$frame)
     
-    if (n_fixef > 0L)        X <- object$test$X
-    if (n_ranef_levels > 0L) reTrms <- object$test$reTrms
+    if (parts[["fixef"]]) X <- object$test$X
+    if (parts[["ranef"]]) reTrms <- object$test$reTrms
     if (!is.null(object$test$offset) && length(object$test$offset) > 0L)
       offset <- object$test$offset
   }
   
-  offset_type <- object$offset_type
-  
   indiv.fixef <- indiv.ranef <- indiv.bart <- 0
-  if (type %in% c("ev", "ppd", "indiv.fixef") && n_fixef > 0L) {
-    if (!is.null(offset) && offset_type %in% c("fixef", "parametric") && type != "indiv.fixef")
-      indiv.fixef <- offset
-    else
-      indiv.fixef <- fitted_fixed(object, X, include_warmup_orig)
+  if (type %in% c("ev", "ppd", "indiv.fixef") && parts[["fixef"]]) {
+    indiv.fixef <- fitted_fixed(object, X, include_warmup_orig)
     
     if (inherits(na.action.fixed, "exclude") && !is.null(dim(indiv.fixef))) {
       indiv.fixef.all <- array(NA_real_, c(n_all, dim(indiv.fixef)[-1L]), dimnames(indiv.fixef))
@@ -750,19 +759,11 @@ extract.stan4bartFit <-
       indiv.fixef <- indiv.fixef.all
     }
   }
-  if (type %in% c("ev", "ppd", "indiv.ranef") && n_ranef_levels > 0L) {
-    if (!is.null(offset) && offset_type %in% c("ranef", "parametric") && type != "indiv.ranef") {
-      if (offset_type == "parametric")
-        indiv.ranef <- 0
-      else
-        indiv.ranef <- offset
-    }
-    else {
-      # the training sample holds no level to sample an effect for
-      indiv.ranef <- fitted_random(object, reTrms, include_warmup_orig,
-                                   sample_new_levels && sample == "test")
-      if (any(unseen_random)) indiv.ranef[unseen_random,,] <- NA_real_
-    }
+  if (type %in% c("ev", "ppd", "indiv.ranef") && parts[["ranef"]]) {
+    # the training sample holds no level to sample an effect for
+    indiv.ranef <- fitted_random(object, reTrms, include_warmup_orig,
+                                 sample_new_levels && sample == "test")
+    if (any(unseen_random)) indiv.ranef[unseen_random,,] <- NA_real_
     
     if (inherits(na.action.random, "exclude") && !is.null(dim(indiv.ranef))) {
       indiv.ranef.all <- array(NA_real_, c(n_all, dim(indiv.ranef)[-1L]), dimnames(indiv.ranef))
@@ -771,10 +772,8 @@ extract.stan4bartFit <-
     }
   }
   
-  if (type %in% c("ev", "ppd", "indiv.bart")) {
-    if (!is.null(offset) && offset_type %in% "bart" && type != "indiv.bart") {
-      indiv.bart <- offset
-    } else if (bart_needs_recompute(object, sample)) {
+  if (type == "indiv.bart" || (type %in% c("ev", "ppd") && parts[["bart"]])) {
+    if (bart_needs_recompute(object, sample)) {
       # store = "trees": replay the kept trees over the (training / test) design
       # to reproduce the block that was not stored. The trees carry only the
       # post-warmup draws, so warmup access is not recompute-able.
@@ -797,22 +796,18 @@ extract.stan4bartFit <-
   }
   
   if (type %in% c("ev", "ppd")) {
-    # indiv.bart/indiv.fixef/indiv.ranef (and the additive offset, when
-    # offset_type == "default") are full n x draws x chains arrays. Once dim/
+    # indiv.bart/indiv.fixef/indiv.ranef are full n x draws x chains arrays,
+    # or 0 for a part the model lacks or the offset replaces. Once dim/
     # dimnames are attached, R's arithmetic can no longer reuse an operand's
     # buffer for the answer, so a chain of k "+"s costs k full-size
     # allocations. Stripping dim/dimnames before summing - same terms, same
     # left-to-right order - lets the unbound intermediate sums be reused in
     # place; dim/dimnames are reattached once, on the finished sum, instead of
     # on every partial one.
-    # ... with one wrinkle: an offset_type that SUBSTITUTES a component
-    # ("bart"/"fixef"/"ranef") replaces that term with the length-n offset
-    # vector, which carries no dim at all. Fall through to a term that still
-    # holds the full array, or the result loses its dimensions - and with
-    # them its identity as a draw matrix - whenever the substituted term is
-    # the one the shape is read from. Only dim()/dimnames() are read here,
-    # never the array itself: binding one would raise its reference count and
-    # turn the dim-stripping below into the full-size copy this avoids.
+    # ... with one wrinkle: a term that is 0 carries no dim, so the shape is
+    # read from the first that holds the full array. Only dim()/dimnames() are
+    # read here, never the array itself: binding one would raise its reference
+    # count and turn the dim-stripping below into the full-size copy this avoids.
     result_dim <- dim(indiv.bart)
     result_dimnames <- dimnames(indiv.bart)
     if (is.null(result_dim)) {
@@ -825,7 +820,7 @@ extract.stan4bartFit <-
     }
     dim(indiv.bart) <- dim(indiv.fixef) <- dim(indiv.ranef) <- NULL
 
-    result <- if (!is.null(offset) && offset_type == "default")
+    result <- if (!is.null(offset))
       indiv.bart + indiv.fixef + indiv.ranef + offset
     else
       indiv.bart + indiv.fixef + indiv.ranef
@@ -978,11 +973,10 @@ fitted.stan4bartFit <-
 # matrices, which keeps them block-sized too); the block is transformed by the
 # response family and reduced to one posterior mean per observation. Matches the
 # store = "fits" fitted() to numerical tolerance. The rarer training-side cases
-# extract() handles specially - a component-replacing offset or na.exclude gaps -
+# extract() handles specially - an offset that replaces a part or na.exclude gaps -
 # fall back to the materializing path (correct, just not memory-bounded).
 fitted_bart_streamed <- function(object, type, sample, sample_new_levels) {
   is_bernoulli <- object$family$family == "binomial"
-  offset_type  <- object$offset_type
 
   # the rows any component dropped, for the training sample: under na.exclude
   # extract() reports them as missing
@@ -1001,7 +995,7 @@ fitted_bart_streamed <- function(object, type, sample, sample_new_levels) {
   cannot_stream <- (type == "ev" && ((has_fixef_par && is.null(X.fixef)) ||
                                      (has_ranef && is.null(reTrms))))
   if (cannot_stream ||
-      (!is.null(offset) && length(offset) > 0L && offset_type != "default") ||
+      (length(object$offset) > 0L && object$offset_type != "default") ||
       inherits(na_bart, "exclude")) {
     samples <- extract(object, type, sample, combine_chains = TRUE, sample_new_levels = sample_new_levels)
     return(if (!is.null(dim(samples))) apply(samples, seq_len(length(dim(samples)) - 1L), mean) else mean(samples))
@@ -1014,7 +1008,7 @@ fitted_bart_streamed <- function(object, type, sample, sample_new_levels) {
 
   add_fixef <- type == "ev" && has_fixef_par && !is.null(X.fixef)
   add_ranef <- type == "ev" && has_ranef
-  ev_offset <- if (type == "ev" && !is.null(offset) && length(offset) > 0L && offset_type == "default") offset else NULL
+  ev_offset <- if (type == "ev" && length(offset) > 0L) offset else NULL
 
   # bound peak at ~2e6 doubles (~16 MB) of recomputed draws per block
   block   <- max(1L, min(n_obs, as.integer(ceiling(2e6 / max(1L, M)))))
@@ -1274,6 +1268,7 @@ predict.stan4bartFit <-
     stop("'combine_chains' must be TRUE or FALSE")
   
   mc <- match.call()
+  refuse_replaced_part(object, type, "predict")
   refuse_unstored_draws(object, type, "predict")
 
   # the form of the weights is asked at every type, as dbarts asks it; their
@@ -1333,18 +1328,14 @@ predict.stan4bartFit <-
         "newdata")
   }
   
-  n_fixef <- sum(grepl("^(beta|gamma)\\.", dimnames(object$stan)[[1L]]))
+  # the parts the prediction is made of, the offset added in place of one it
+  # replaces
+  parts <- model_parts(object)
   is_bernoulli <- object$family$family == "binomial"
-  
-  if (!is.null(object$reTrms) && length(object$reTrms) > 0L) {
-    n_ranef_levels <- length(object$reTrms$cnms)
-  } else {
-    n_ranef_levels <- 0L
-  }
   
   indiv.fixef <- indiv.ranef <- indiv.bart <- 0
   if (type %in% c("ev", "ppd", "indiv.fixef")) {
-    if (!is.null(testData$X) && n_fixef > 0L) {
+    if (!is.null(testData$X) && parts[["fixef"]]) {
       indiv.fixef <- fitted_fixed(object, testData$X, FALSE)
     } else {
       if (type == "indiv.fixef")
@@ -1352,7 +1343,7 @@ predict.stan4bartFit <-
       indiv.fixef <- 0
     }
   }
-  if (type %in% c("ev", "ppd", "indiv.bart")) {
+  if (type == "indiv.bart" || (type %in% c("ev", "ppd") && parts[["bart"]])) {
     require_kept_trees(object, "predicting the bart component")
     # predictions arrive on the original response scale: the restored sampler
     # holds every chain's fit transform
@@ -1361,7 +1352,7 @@ predict.stan4bartFit <-
   }
   if (type %in% c("ev", "ppd", "indiv.ranef")) {
     
-    if (!is.null(testData$reTrms) && length(testData$reTrms) > 0L) {
+    if (!is.null(testData$reTrms) && parts[["ranef"]]) {
       indiv.ranef <- fitted_random(object, testData$reTrms, FALSE, sample_new_levels)
     } else {
       if (type == "indiv.ranef")
@@ -1460,11 +1451,20 @@ warn_if_leapfrog_high <- function(object) {
 written_formula <- function(x)
   if (is.null(x$formula_written)) x$formula else x$formula_written
 
+# the line that says which part of the model a fit's offset replaced, or none
+format_replaced <- function(object) {
+  if (length(object$offset) == 0L || object$offset_type == "default") return(character())
+  part <- switch(object$offset_type, fixef = "fixed effects", ranef = "random effects",
+                 bart = "BART part", parametric = "fixed and random effects")
+  paste0("offset:  in place of the ", part, " (offset_type = \"", object$offset_type, "\")")
+}
+
 print.stan4bartFit <- function(x, ...)
 {
   cat("stan4bart model fit\n")
   cat("formula: ", paste(deparse(written_formula(x)), collapse = " "), "\n", sep = "")
   cat("family:  ", family_label(x$family), "\n", sep = "")
+  writeLines(format_replaced(x))
   if (!is.null(x$stan)) {
     dims <- dim(x$stan)
     cat(dims[3L], " chains, ", dims[2L], " samples per chain\n", sep = "")
@@ -1481,7 +1481,7 @@ summary.stan4bartFit <- function(object, ...)
   warn_if_leapfrog_high(object)
 
   result <- list(call = object$call, formula = written_formula(object),
-                 family = family_label(object$family),
+                 family = family_label(object$family), replaced = format_replaced(object),
                  prior = object[["prior"]], prior_aux = object[["prior_aux"]],
                  prior_covariance = object[["prior_covariance"]],
                  dim = if (!is.null(object$stan)) dim(object$stan)[2L:3L] else NULL,
@@ -1500,6 +1500,7 @@ print.summary.stan4bartFit <- function(x, ...)
   cat("stan4bart model fit\n")
   cat("formula: ", paste(deparse(x$formula), collapse = " "), "\n", sep = "")
   cat("family:  ", x$family, "\n", sep = "")
+  writeLines(x$replaced)
   if (!is.null(x$dim))
     cat(x$dim[2L], " chains, ", x$dim[1L], " samples per chain\n", sep = "")
   writeLines(format_priors(x))

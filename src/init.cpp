@@ -75,24 +75,8 @@ namespace {
   // the draw callback, which run on dbarts' worker threads, reach the sampler
   // only through the chain view and the draw they are handed, never a stub.
 
-  enum UserOffsetType {
-    OFFSET_DEFAULT = 0,
-    OFFSET_FIXEF,
-    OFFSET_RANEF,
-    OFFSET_BART,
-    OFFSET_PARAMETRIC
-  };
-  
   using stan4bart::ResponseLink;
 
-  const char* const userOffsetTypeNames[] = {
-    "default",
-    "fixef",
-    "ranef",
-    "bart",
-    "parametric"
-  };
-  
   // THE HANDLE: a dbarts_sampler* is the address in an R dbartsSampler
   // object's external pointer - the sampler is built in R, which takes every
   // model - read here with R_ExternalPtrAddr. A null address is the state a
@@ -133,13 +117,13 @@ namespace {
   /// chain touches its record during a run, so no record is shared.
   struct ParametricChain {
     std::unique_ptr<stan4bart::ParametricSampler> sampler;
-    /// The offset the BART chain draws against: the parametric mean, with the
-    /// user's offset as its type says. The sweep hook writes it before each
-    /// iteration's sweeps; the draw that ends them is recorded and handed
-    /// off with it subtracted.
+    /// The offset the BART chain draws against: the parametric mean, plus the
+    /// user's offset unless that replaces the BART part. The sweep hook writes
+    /// it before each iteration's sweeps; the draw that ends them is recorded
+    /// and handed off with it subtracted.
     std::vector<double> bartOffset;
-    /// The parametric part's offset: the BART fit, with the user's offset as
-    /// its type says.
+    /// The parametric part's offset: the BART fit plus the user's offset.
+    /// Empty where that replaces the BART part and is the offset itself.
     std::vector<double> stanOffset;
     /// Under the logit reference (Sampler::logitReference), the parametric
     /// part's response w (y - 1/2) / omega, from each draw's Polya-Gamma
@@ -194,8 +178,13 @@ namespace {
     /// Gaussian at sd 1, in place of the Bernoulli-logit likelihood with them
     /// integrated out.
     bool logitReference;
+    /// The user's offset, NULL for none.
     const double* userOffset;
-    UserOffsetType offsetType;
+    /// Whether the user's offset replaces the BART part of the model, in place
+    /// of being added to it. The parametric part is then a model of its own;
+    /// the BART chain, which drives the loop, is still drawn given that part,
+    /// and nothing reads it back.
+    bool offsetReplacesBart;
     /// The response the fit's in-sample error is taken against: the observed
     /// 0 or 1 of a binary fit, which its latents stand in for.
     std::vector<double> response;
@@ -269,7 +258,7 @@ namespace {
     std::size_t storageLength;
     
     Sampler() :
-      link(ResponseLink::identity), logitReference(false), userOffset(NULL), offsetType(OFFSET_DEFAULT),
+      link(ResponseLink::identity), logitReference(false), userOffset(NULL), offsetReplacesBart(false),
       weightTotal(0.0),
       bartSampler(NULL),
       numObservations(0), numTestObservations(0), numPredictors(0),
@@ -284,11 +273,6 @@ namespace {
     /// Whether the response is 0 or 1, which has no residual standard
     /// deviation.
     bool responseIsBinary() const { return stan4bart::isBinary(link); }
-    /// Whether the user's offset stands in for the BART part of the expected
-    /// value.
-    bool offsetReplacesBart() const {
-      return userOffset != NULL && offsetType == OFFSET_BART;
-    }
     ~Sampler() {
       // First, so that no run can reach the chains it would call into. The
       // status is dropped: this runs from a finalizer, where no R error may
@@ -374,25 +358,29 @@ namespace {
 
   /// Hands a BART draw to the chain's parametric part: fit, the draw less the
   /// offset it was drawn under, becomes its offset, and a probit response's
-  /// latents its response. A logit response's parametric part reads the
-  /// observed 0 or 1 and latents is NULL, except under the logit reference
-  /// (Sampler::logitReference), where latents are the Polya-Gamma precisions
-  /// omega the draw's trees were drawn from. A row of weight w stands for w
-  /// observations and its omega is the sum of their precisions, so omega is the
-  /// row's weight as it comes and w (y - 1/2) / omega its response. Throws
-  /// where a row of nonzero weight has no positive, finite precision.
+  /// latents its response. Where the user's offset replaces the BART part, that
+  /// is the parametric part's offset, and a probit response's latents are drawn
+  /// here given it, since the BART chain draws its own given its fit. A logit
+  /// response's parametric part reads the observed 0 or 1 and latents is NULL,
+  /// except under the logit reference (Sampler::logitReference), where latents
+  /// are the Polya-Gamma precisions omega the draw's trees were drawn from. A
+  /// row of weight w stands for w observations and its omega is the sum of
+  /// their precisions, so omega is the row's weight as it comes and
+  /// w (y - 1/2) / omega its response. Throws where a row of nonzero weight has
+  /// no positive, finite precision.
   void handOff(const Sampler& sampler, ParametricChain& chain, const double* fit,
                const double* latents)
   {
     std::size_t n = sampler.numObservations;
-    if (sampler.offsetReplacesBart()) {
-      // the user's offset replaces the BART part
-      std::memcpy(chain.stanOffset.data(), sampler.userOffset, n * sizeof(double));
-    } else {
-      std::memcpy(chain.stanOffset.data(), fit, n * sizeof(double));
-      if (sampler.userOffset != NULL && sampler.offsetType == OFFSET_DEFAULT)
-        for (std::size_t j = 0; j < n; ++j) chain.stanOffset[j] += sampler.userOffset[j];
+    if (sampler.offsetReplacesBart) {
+      chain.sampler->setOffset(sampler.userOffset);
+      if (sampler.link == ResponseLink::probit)
+        chain.sampler->drawLatents(chain.bartOffset.data(), sampler.response.data());
+      return;
     }
+    std::memcpy(chain.stanOffset.data(), fit, n * sizeof(double));
+    if (sampler.userOffset != NULL)
+      for (std::size_t j = 0; j < n; ++j) chain.stanOffset[j] += sampler.userOffset[j];
     chain.sampler->setOffset(chain.stanOffset.data());
     if (sampler.logitReference) {
       if (latents == NULL)
@@ -418,41 +406,15 @@ namespace {
     }
   }
 
-  /// The chain's BART offset from its current parametric draw. A user offset
-  /// replaces the parts its type names, and the parts drawn fill the rest.
+  /// The chain's BART offset from its current parametric draw, with the user's
+  /// offset unless that replaces the BART part.
   void setBartOffset(const Sampler& sampler, ParametricChain& chain)
   {
     std::size_t n = sampler.numObservations;
-    const stan4bart::ParametricSampler& parametric(*chain.sampler);
     double* offset = chain.bartOffset.data();
-    if (sampler.userOffset == NULL) {
-      parametric.getParametricMean(offset);
-      return;
-    }
-    switch (sampler.offsetType) {
-      case OFFSET_DEFAULT:
-      parametric.getParametricMean(offset);
+    chain.sampler->getParametricMean(offset);
+    if (sampler.userOffset != NULL && !sampler.offsetReplacesBart)
       for (std::size_t j = 0; j < n; ++j) offset[j] += sampler.userOffset[j];
-      break;
-
-      case OFFSET_BART:
-      parametric.getParametricMean(offset);
-      break;
-
-      case OFFSET_RANEF:
-      parametric.getParametricMean(offset, true, false);
-      for (std::size_t j = 0; j < n; ++j) offset[j] += sampler.userOffset[j];
-      break;
-
-      case OFFSET_FIXEF:
-      parametric.getParametricMean(offset, false, true);
-      for (std::size_t j = 0; j < n; ++j) offset[j] += sampler.userOffset[j];
-      break;
-
-      case OFFSET_PARAMETRIC:
-      std::memcpy(offset, sampler.userOffset, n * sizeof(double));
-      break;
-    }
   }
 
   /// The shared level move, at the top of the chain's parametric step. A
@@ -592,10 +554,9 @@ namespace {
     const std::size_t n = sampler.numObservations;
     const double* response = sampler.response.data();
     const double* weights = sampler.weights.empty() ? NULL : sampler.weights.data();
-    const bool replacesBart = sampler.offsetReplacesBart();
     double sum = 0.0;
     for (std::size_t j = 0; j < n; ++j) {
-      double expected = replacesBart ? chain.bartOffset[j] + sampler.userOffset[j] : train[j];
+      double expected = sampler.offsetReplacesBart ? chain.bartOffset[j] + sampler.userOffset[j] : train[j];
       if (sampler.link == ResponseLink::probit) expected = Rf_pnorm5(expected, 0.0, 1.0, 1, 0);
       else if (sampler.link == ResponseLink::logit) expected = Rf_plogis(expected, 0.0, 1.0, 1, 0);
       const double difference = expected - response[j];
@@ -951,7 +912,7 @@ extern "C" {
         sampler.stanControl.adapt_delta, sampler.stanControl.save_raw));
       chain.sampler->setVerbose(sampler.verbose);
       chain.bartOffset.resize(n);
-      chain.stanOffset.resize(n);
+      if (!sampler.offsetReplacesBart) chain.stanOffset.resize(n);
       if (sampler.logitReference) {
         chain.stanResponse.resize(n);
         chain.stanWeights.resize(n);
@@ -988,24 +949,9 @@ extern "C" {
     
     // every chain starts from the one offset
     double* initialOffset = sampler.chains[0].bartOffset.data();
-    if (sampler.userOffset != NULL) {
-      if (sampler.offsetType != OFFSET_BART) {
-        std::memcpy(initialOffset, sampler.userOffset, n * sizeof(double));
-        
-        if (bart_offset_init != NULL && sampler.offsetType == OFFSET_DEFAULT)
-          for (std::size_t i = 0; i < n; ++i) initialOffset[i] += bart_offset_init[i];
-      } else if (bart_offset_init != NULL) {
-        std::memcpy(initialOffset, bart_offset_init, n * sizeof(double));
-      } else {
-        for (std::size_t i = 0; i < n; ++i) initialOffset[i] = 0.0;
-      }
-    } else {
-      if (bart_offset_init != NULL) {
-        std::memcpy(initialOffset, bart_offset_init, n * sizeof(double));
-      } else {
-        for (std::size_t i = 0; i < n; ++i) initialOffset[i] = 0.0;
-      }
-    }
+    std::memcpy(initialOffset, bart_offset_init, n * sizeof(double));
+    if (sampler.userOffset != NULL && !sampler.offsetReplacesBart)
+      for (std::size_t i = 0; i < n; ++i) initialOffset[i] += sampler.userOffset[i];
     for (std::size_t c = 1; c < numChains; ++c)
       sampler.chains[c].bartOffset = sampler.chains[0].bartOffset;
     
@@ -1025,7 +971,8 @@ extern "C" {
     // hand-off; the draw is recorded into a one-draw list and dropped.
     unsigned int channels = DBARTS_DRAW_TRAIN | DBARTS_DRAW_VARCOUNT;
     if (sampler.numTestObservations > 0) channels |= DBARTS_DRAW_TEST;
-    if (sampler.link == ResponseLink::probit || sampler.logitReference) channels |= DBARTS_DRAW_LATENTS;
+    if ((sampler.link == ResponseLink::probit && !sampler.offsetReplacesBart) || sampler.logitReference)
+      channels |= DBARTS_DRAW_LATENTS;
     DBARTS_R_CHECK(dbarts_sampler_setDrawCallback(bartSampler, recordDraw, &sampler, channels));
     PROTECT(allocateChainResults(sampler, 1));
     for (ParametricChain& chain : sampler.chains) chain.fitRmse.assign(1, 0.0);
@@ -1311,7 +1258,6 @@ extern "C" {
         Rprintf(", %f", sampler.userOffset[i]);
       if (sampler.numObservations > 5) Rprintf("...");
       Rprintf("\n");
-      if (sampler.offsetType != OFFSET_DEFAULT) Rprintf("  type: %s\n", userOffsetTypeNames[sampler.offsetType]);
     }
     
     return R_NilValue;
@@ -1466,10 +1412,11 @@ void initializeSamplerFromExpression(Sampler& sampler, SEXP commonControlExpr)
   sampler.weightTotal = sampler.weights.empty() ? static_cast<double>(sampler.response.size()) :
     std::accumulate(sampler.weights.begin(), sampler.weights.end(), 0.0);
 
-  sampler.offsetType = static_cast<UserOffsetType>(
-    rc_getInt(rc_getListElement(commonControlExpr, "offset_type"), "offset_type",
-     RC_VALUE | RC_DEFAULT, static_cast<int>(OFFSET_DEFAULT),
-     RC_END));
+  sampler.offsetReplacesBart = rc_getBool(rc_getListElement(commonControlExpr, "offset_replaces_bart"),
+    "offset_replaces_bart", RC_NA | RC_NO, RC_END);
+  if (sampler.offsetReplacesBart && (sampler.userOffset == NULL || sampler.logitReference))
+    Rf_error("internal error: an offset that replaces the BART part needs a value for every row and "
+             "no logit reference");
   
   if (sampler.refresh == R_NaInt)
     sampler.refresh = 200;

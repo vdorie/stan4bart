@@ -44,8 +44,6 @@ struct WalnutsSampler : public ParametricSampler {
   void freeze() override;
 
   void getParametricMean(double* result) const override;
-  void getParametricMean(double* result, bool includeFixed,
-                         bool includeRandom) const override;
   double getSigma() const override;
 
   double getStepSize() const override;
@@ -55,6 +53,7 @@ struct WalnutsSampler : public ParametricSampler {
 
   void setOffset(const double* offset) override;
   void setResponse(const double* y) override;
+  void drawLatents(const double* mean, const double* response) override;
   void setWeights(const double* weights) override;
   void setVerbose(int level) override;
 

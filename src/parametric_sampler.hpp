@@ -99,10 +99,8 @@ struct ParametricSampler {
   ///        AdaptiveWalnuts -> WalnutsSampler).
   virtual void freeze() = 0;
 
-  /// \brief The parametric mean X*beta (+ Z*b) of the current draw, offset-free.
+  /// \brief The parametric mean X*beta + Z*b of the current draw, offset-free.
   virtual void getParametricMean(double* result) const = 0;
-  virtual void getParametricMean(double* result, bool includeFixed,
-                                 bool includeRandom) const = 0;
   /// \brief The residual sd of the current draw (continuous only).
   virtual double getSigma() const = 0;
 
@@ -124,6 +122,12 @@ struct ParametricSampler {
   /// \brief Refresh the conditioning data between Gibbs transitions.
   virtual void setOffset(const double* offset) = 0;
   virtual void setResponse(const double* y) = 0;
+  /// \brief Draws a probit response's latents from the chain's generator, in
+  ///        place of setResponse(): row i's is normal with sd 1 about \p mean[i]
+  ///        plus the offset in force, on the side of 0 that \p response[i], 0 or
+  ///        1, says. A row of weight 0 takes its mean and no draw, so that its
+  ///        response moves no other row's. Throws where a mean is not finite.
+  virtual void drawLatents(const double* mean, const double* response) = 0;
   /// \brief Replace the likelihood's per-row weights; only on a target built
   ///        with weights (\c has_weights).
   virtual void setWeights(const double* weights) = 0;

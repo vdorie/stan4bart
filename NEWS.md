@@ -12,12 +12,12 @@
   exact conditional given its leaf prior and the intercepts' prior, moving its
   fit, and the parametric component takes the same shift off its group effects.
   The move applies to every random-effect block whose design holds a constant -
-  `(1 | g)`, `(1 + x | g)`, `(0 + f | g)` - for continuous and binary responses
-  with no offset or `offset_type = "default"`; a model without such a block, a
-  BART component with a linear or gp leaf, and warmup draw as before. The
-  posterior is unchanged; seeded draws of a model with such a block change from
-  the first sampling draw. The option `stan4bart.level_move = FALSE` turns the
-  move off.
+  `(1 | g)`, `(1 + x | g)`, `(0 + f | g)` - for continuous and binary
+  responses unless an offset replaces the BART part or the random effects; a
+  model without such a block, a BART component with a linear or gp leaf, and
+  warmup draw as before. The posterior is unchanged; seeded draws of a model
+  with such a block change from the first sampling draw. The option
+  `stan4bart.level_move = FALSE` turns the move off.
 
 * A fixed-effect formula without an intercept that holds a factor as a main
   effect, such as `0 + f`, is now fit as `f`, with a message once per session:
@@ -858,16 +858,28 @@
   otherwise reading as zero). Found and fixed while recording this arc's
   Stan-era baselines.
 
-* Fixed `extract`/`fitted` returning a dimensionless result for `type = "ev"`
-  and `"ppd"` when the fit was made with `offset_type = "bart"`. Composing
-  those types reads the result's shape from the BART component, but that
-  `offset_type` substitutes the length-n offset vector for it, leaving the
-  composed draws without dimensions.
+* A fit with an `offset` and an `offset_type` other than `"default"` is now the
+  fit of the model without the part the offset replaces. In 0.0-13 most of
+  what such a fit gave was the posterior of no model:
+  - Under `"fixef"`, `"ranef"` and `"parametric"` the replaced effects were
+    still estimated and the residual standard deviation was taken after them,
+    while the BART part was fitted to the offset in their place. The fit is now
+    draw for draw the one of the formula without those effects. The replaced
+    effects have no draws, and asking for them stops. (The trees of a binary
+    fit under `"parametric"` were right.)
+  - Under `"bart"` a binary fit read latent values drawn from the trees, which
+    are not in the model, and its effects wandered or were far off. For every
+    response the coefficients were those of centered predictors, though no part
+    was left to take up the level; predictors are now used as given. (A
+    continuous fit whose predictors had mean zero was right.)
+  - An offset of zero on every row was dropped, and the whole model fitted. It
+    now replaces the part.
+  - `extract()`, for types `"ev"` and `"ppd"`, left the offset out under
+    `"fixef"` and `"ranef"`, and gave a result without dimensions under
+    `"bart"`. `predict()` added the offset to every part, the replaced one with
+    them. All now give the offset plus the parts that are left.
 
-* Fixed `extract(type = "ev")` and `type = "ppd"` silently ignoring
-  `offset_type = "fixef"` and `"ranef"`: the stored values were compared
-  against the internally-checked spellings `"fixed"` and `"random"`, so
-  neither ever matched and the offset was dropped from the composition.
+  None of this touches a fit with no `offset` or with `offset_type = "default"`.
 
 * With `QR = TRUE`, a `callback` is given the coefficients of your
   predictors, as `extract()` gives them. 0.0-13 gave it those of the rotated

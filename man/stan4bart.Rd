@@ -152,10 +152,9 @@ stan4bart(formula,
   variable, will be used to create a test data frame with the treatment variable
   set to its counterfactual. The counterfactual rows follow the fit's own,
   with its weights and offset: a row the fit drops is omitted under
-  \code{na.omit} and missing under \code{na.exclude} and the default. Under
-  \code{offset_type} \code{"fixef"} or \code{"parametric"}, both
-  experimental, the offset replaces the part in the counterfactual rows as
-  well. The counterfactual rows read the formula's \code{offset()} terms, and an
+  \code{na.omit} and missing under \code{na.exclude} and the default. An
+  offset that replaces a part of the model (see \code{offset_type}) replaces
+  it in the counterfactual rows as well. The counterfactual rows read the formula's \code{offset()} terms, and an
   \code{offset} argument given as an expression, on the data with the
   treatment flipped, so that \code{treatment} reads as \code{test} given those
   data, whether or not an offset names the treatment in so many words; an
@@ -233,15 +232,33 @@ stan4bart(formula,
   \item{refresh}{positive integer giving the frequency, in iterations, with
   which progress is printed as the sampler runs when \code{verbose} is above
   1. One line counts every chain.}
-  \item{offset_type}{character; an experimental/testing feature that controls
-  how \code{offset} is to be interpreted. When one of \code{"fixef"},
-  \code{"ranef"}, or \code{"bart"}, the offset is used to replace that part of
-  the model. When \code{"parametric"}, it replaces both of the fixed and random
-  parametric components. Sampling is still done for these components and their
-  draws are stored, however whenever they were present in the fit the
-  supplied value is used instead. In a \code{treatment} fit the part replaced
-  takes the offset of the counterfactual rows as well, read as
-  \code{treatment} describes.}
+  \item{offset_type}{character, experimental; what \code{offset} stands for.
+  Under \code{"default"} it is added to the linear predictor. Under the others
+  it takes the place of a part of the model, as if that part were known, and
+  what is fitted is the model that is left:
+  \itemize{
+    \item \code{"fixef"} - the fixed effects. The offset, the random effects
+    and the BART part are left. The fit is the one of a formula without its
+    fixed effects, with the same \code{offset}.
+    \item \code{"ranef"} - the random effects. The offset, the fixed effects
+    and the BART part are left, as in the fit of a formula without its random
+    terms.
+    \item \code{"parametric"} - both. The offset and the BART part are left.
+    \item \code{"bart"} - the BART part. The offset, the fixed effects and
+    the random effects are left. The BART part is what carries the overall
+    level, so this model has no intercept, and the level has to be in the
+    offset. The fixed effects' predictors are used as given; in the other fits
+    their means come off them first, which only moves the level. Trees are
+    still drawn, and \code{extract} gives them as \code{"indiv.bart"}, but
+    nothing else depends on them.
+  }
+  The residual standard deviation of a continuous response is that of the model
+  that is left. An offset that is zero on every row replaces the part as any
+  other does: the part is known to be zero. The expected value is the offset
+  plus the parts that are left, and so it is on test and counterfactual rows
+  and in \code{predict}, each with its own offset. Fixed or random effects
+  that are replaced have no draws, asking for them is an error, and their prior
+  is not used, with a warning if one was given. Without an offset \code{offset_type} does nothing.}
   \item{seed}{optional integer specifying the desired pRNG
   \link[=set.seed]{seed}; \code{NULL}, the default, sets none.
   \code{NA}, which sets none in 0.0-13, is read as \code{NULL} with a warning
@@ -501,7 +518,9 @@ stan4bart(formula,
     that fit that belongs to the model as written; the part that belongs to
     the BART predictors is left in. The mixed model is fitted by \pkg{lme4};
     see the subsection on the initial fit below. A model with no random term
-    is fitted as a linear model.
+    is fitted as a linear model. Where the offset replaces a part of the model
+    (see \code{offset_type}), the fit is of the model that is left; where that
+    has no effects beside the BART part, or no BART part, nothing is fitted.
     \item \code{"lm"} - the same fit without the random terms. It is the
     choice for large crossed grouping factors, where the mixed model can take
     longer than the sampler itself; in small samples it gives a wider range

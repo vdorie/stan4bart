@@ -29,6 +29,31 @@ if (FALSE) getRanef <- function(group, samples) {
   res
 }
 
+# Whether the user's offset replaces a part of the model, "fixef", "ranef" or
+# "bart", in place of being added to all of them. Without an offset the type
+# says nothing.
+offset_replaces <- function(object, part)
+  length(object$offset) > 0L &&
+    object$offset_type %in% c(part, if (part != "bart") "parametric")
+
+# The model a fit samples, of what stan4bart() has parsed: without the parts its
+# offset replaces, whose place in the linear predictor the offset takes. Where
+# the BART part is what is replaced it stays, since its sampler drives the
+# loop, and 'offset_type' stays "bart"; else the offset is one that is added,
+# which is none where it is zero on every row.
+sampled_model <- function(object) {
+  if (offset_replaces(object, "fixef")) {
+    object$X <- object$X[, FALSE, drop = FALSE]
+    object$X_means <- object$X_means[FALSE]
+  }
+  if (offset_replaces(object, "ranef")) object$reTrms <- list()
+  if (!offset_replaces(object, "bart")) {
+    object$offset_type <- "default"
+    if (all(object$offset == 0)) object$offset <- double()
+  }
+  object
+}
+
 # one whole positive cut count per BART column, from one count or one per column
 resolve_n_cuts <- function(n.cuts, n.cols)
 {
@@ -491,8 +516,9 @@ stan4bart_fit <-
   data.bart   <- object$bartData
   weights     <- object$weights
   offset      <- object$offset
-  offset_type <- object$offset_type
   group       <- object$reTrms
+  # the parts the offset replaces are gone (sampled_model), but for this one
+  replaces_bart <- offset_replaces(object, "bart")
 
   # The C++ sizes its arrays by the forest's rows and reads every other piece
   # to that length, so a piece on other rows is refused here, where it is
@@ -513,7 +539,10 @@ stan4bart_fit <-
   if (scale_from_all) y_in <- y
   range_supplied <- identical(object$range.route, "supplied") && !is.null(range_bart)
 
-  x_stuff <- center_x(x, FALSE)
+  # The BART part carries the overall level, so the coefficients are of
+  # predictors less their means. Where the offset replaces that part the model
+  # has no level to move and takes the predictors as they are.
+  x_stuff <- center_x(x, center = !replaces_bart)
   xtemp <- xbar <- has_intercept <- NULL # R CMD check
   for (i in names(x_stuff)) # xtemp, xbar, has_intercept
     assign(i, x_stuff[[i]])
@@ -649,7 +678,6 @@ stan4bart_fit <-
     pmin(stan_args$prior_scale, default_coef_scale) else default_coef_scale
     
   if (length(weights) > 0L && all(weights == 1)) weights <- double()
-  if (length(offset)  > 0L && all(offset  == 0)) offset  <- double()
   
   # create entries in the data block of the .stan file
   data.stan <- with(stan_args, nlist(
@@ -692,6 +720,8 @@ stan4bart_fit <-
   # starts from dbarts' cold start of the precisions, w / 4.
   logit_reference <- isTRUE(getOption("stan4bart.logit_reference")) && identical(family$link, "logit")
   if (logit_reference) {
+    if (replaces_bart)
+      stop("option 'stan4bart.logit_reference' reads the trees' precisions, which offset_type = \"bart\" does not use")
     data.stan$link <- 1L
     data.stan$has_weights <- TRUE
     data.stan$weights <- (if (length(weights) > 0L) weights else rep(1, length(y))) / 4
@@ -762,8 +792,6 @@ stan4bart_fit <-
     stop("'refresh' must be a non-negative integer")
   refresh <- as.integer(refresh)
   
-  offset_type <- which(offset_type == c("default", "fixef", "ranef", "bart", "parametric")) - 1L
-
   if (!is.logical(keep_fits) || length(keep_fits) != 1L || is.na(keep_fits))
     stop("'keep_fits' must be TRUE or FALSE")
   if (!is.logical(save_warmup) || length(save_warmup) != 1L || is.na(save_warmup))
@@ -923,8 +951,8 @@ stan4bart_fit <-
     stop("option 'stan4bart.ridge_move' must be TRUE or FALSE")
   }
   # The level the forest shares with the group intercepts: on by default, an
-  # off switch for measuring what it buys. A user offset of a type other than
-  # "default" gives the two blocks no joint target the move could keep.
+  # off switch for measuring what it buys. Where the offset replaces the BART
+  # part the forest is no part of the model, and shares nothing.
   level_move <- getOption("stan4bart.level_move")
   if (is.null(level_move)) {
     level_move <- TRUE
@@ -932,7 +960,7 @@ stan4bart_fit <-
              is.na(level_move)) {
     stop("option 'stan4bart.level_move' must be TRUE or FALSE")
   }
-  level_move <- level_move && (length(offset) == 0L || offset_type == 0L)
+  level_move <- level_move && !replaces_bart
 
   control.stan <- list(
     init_r = stan_args[["init_r"]] %ORifNULL% 2.0,
@@ -951,7 +979,7 @@ stan4bart_fit <-
   # move a draw, a chain whose parametric step is made to fail and one whose
   # sweep hook stops the run
   control.common <- nlist(iter, warmup, verbose, refresh, link = link_code,
-                          offset, offset_type, response = as.double(object$y),
+                          offset, offset_replaces_bart = replaces_bart, response = as.double(object$y),
                           weights = as.double(weights),
                           bart_offset_init, sigma_init, range_bart,
                           keep_fits, save_warmup, coef_map = R_inv,

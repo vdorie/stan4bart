@@ -289,6 +289,29 @@ double sliceDraw(const F& logDensity, double x0, double logp0, double width,
   }
   return x0;  // the interval underflowed to a point; stay put
 }
+
+/// \brief One draw of a standard normal given that it is above \p lower, which
+///        must be finite: by rejection from the normal itself where that keeps
+///        about a third of its proposals or more, and past there from Robert's
+///        (1995) shifted exponential of the best rate, which keeps over three
+///        quarters.
+template <class RNG>
+double normalAbove(double lower, RNG& rng) {
+  if (lower < 0.45) {
+    std::normal_distribution<double> normal(0.0, 1.0);
+    double x;
+    do x = normal(rng); while (x <= lower);
+    return x;
+  }
+  std::exponential_distribution<double> expo(1.0);
+  const double rate = 0.5 * (lower + std::sqrt(lower * lower + 4.0));
+  double x, gap;
+  do {
+    x = lower + expo(rng) / rate;
+    gap = x - rate;
+  } while (expo(rng) < 0.5 * gap * gap);
+  return x;
+}
 }  // namespace
 
 struct WalnutsSampler::Impl {
@@ -350,6 +373,10 @@ struct WalnutsSampler::Impl {
     logp_stale = false;
     rebuild_pending = false;
   }
+
+  // One transition of the live sampler under the live target, its position
+  // read back into \c position.
+  void transition(bool isWarmup);
 };
 
 WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
@@ -447,6 +474,10 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
     sample_writer.names = std::move(all);
   }
 
+  // A target with no coordinates, as a binary fit has where the user's offset
+  // replaces its whole parametric part, has one position and nothing to adapt.
+  if (dim == 0) return;
+
   // Seed adaptation's initial mass from upstream's callable Nutpie heuristic
   // instead of the historical identity metric: mass = (1 - s)|grad| + s
   // (config.hpp InitConfigBuilder::masses, one gradient eval), evaluated at the
@@ -508,21 +539,25 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
 
 WalnutsSampler::~WalnutsSampler() { delete impl_; }
 
-void WalnutsSampler::run(bool isWarmup) {
-  if (impl_->rebuild_pending) {
-    impl_->rebuild();
-  } else if (impl_->logp_stale) {
+void WalnutsSampler::Impl::transition(bool isWarmup) {
+  if (rebuild_pending) {
+    rebuild();
+  } else if (logp_stale) {
     if (isWarmup)
-      impl_->adapter->refresh_logp_grad();
+      adapter->refresh_logp_grad();
     else
-      impl_->sampler->refresh_logp_grad();
-    impl_->logp_stale = false;
+      sampler->refresh_logp_grad();
+    logp_stale = false;
   }
   if (isWarmup)
-    (*impl_->adapter)();   // one adapting transition
+    (*adapter)();   // one adapting transition
   else
-    (*impl_->sampler)();   // one fixed-tuning transition
-  impl_->position = impl_->handler.position;
+    (*sampler)();   // one fixed-tuning transition
+  position = handler.position;
+}
+
+void WalnutsSampler::run(bool isWarmup) {
+  if (impl_->model.dim() > 0) impl_->transition(isWarmup);
 
   // Re-emit the constrained draw into the current writer row.
   double* row = sample_writer.x_curr;
@@ -803,6 +838,7 @@ WalnutsSampler::RidgeMoveCheck WalnutsSampler::checkRidgeMove(SEXP dataExpr, con
 }
 
 void WalnutsSampler::freeze() {
+  if (!impl_->adapter) return;  // a target with no coordinates
   // Read before the handoff: sampler() drops the adapter's min-micro estimator
   // and WalnutsSampler exposes no getter for the value it was handed.
   impl_->frozen_min_micro_steps = impl_->adapter->min_micro_steps();
@@ -820,12 +856,6 @@ void WalnutsSampler::freeze() {
 
 void WalnutsSampler::getParametricMean(double* result) const {
   impl_->model.parametricMean(sample_writer.x_curr + sample_writer_offset, result, true, true);
-}
-
-void WalnutsSampler::getParametricMean(double* result, bool includeFixed,
-                                       bool includeRandom) const {
-  impl_->model.parametricMean(sample_writer.x_curr + sample_writer_offset, result,
-                              includeFixed, includeRandom);
 }
 
 double WalnutsSampler::getSigma() const {
@@ -858,6 +888,18 @@ void WalnutsSampler::setOffset(const double* offset) {
 void WalnutsSampler::setResponse(const double* y) {
   std::memcpy(impl_->model.y_.data(), y,
               static_cast<size_t>(impl_->model.N) * sizeof(double));
+  impl_->logp_stale = true;
+}
+
+void WalnutsSampler::drawLatents(const double* mean, const double* response) {
+  ParametricModel& model = impl_->model;
+  for (int i = 0; i < model.N; ++i) {
+    const double eta = mean[i] + model.offset_[i];
+    if (!std::isfinite(eta)) throw std::runtime_error("the parametric part drew a mean that is not finite");
+    if (model.has_weights && model.weights[i] == 0.0) model.y_[i] = eta;
+    else if (response[i] > 0.0) model.y_[i] = eta + normalAbove(-eta, impl_->rng);
+    else model.y_[i] = eta - normalAbove(eta, impl_->rng);
+  }
   impl_->logp_stale = true;
 }
 

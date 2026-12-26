@@ -23,7 +23,8 @@ without_lme4 <- function(expr) {
   on.exit(options(old))
   expr
 }
-route_of <- function(...) stan4bart:::bart_range_route(...)
+# of the model that is sampled, which is without what an offset replaces
+route_of <- function(object, ...) stan4bart:::bart_range_route(stan4bart:::sampled_model(object), ...)
 # a short fit that keeps its trees, the call evaluated where it is written so
 # that 'weights' and 'offset' name columns of the data
 fit_short <- function(...) {
@@ -595,7 +596,7 @@ local({
 
 # offset_type -------------------------------------------------------------
 
-# the model's own part holds what the forest's offset holds in the sweeps
+# an offset that replaces a part leaves the initial fit of the model without it
 if (has_lme4) local({
   control <- lme4::lmerControl(check.conv.grad = "ignore", check.conv.singular = "ignore",
                                check.conv.hess = "ignore")
@@ -605,15 +606,16 @@ if (has_lme4) local({
     effects[is.na(effects)] <- 0
     list(fixed = (d$x - mean(d$x)) * lme4::fixef(oracle)[["x"]], random = effects)
   }
-  # the offset is taken off the response except where it stands for the forest
-  less <- parts_of(lme4::lmer(y ~ x + u + v + (1 | g), d[rows_in, ], weights = w, offset = o,
-                              control = control))
-  whole <- parts_of(lme4::lmer(y ~ x + u + v + (1 | g), d[rows_in, ], weights = w,
+  whole <- parts_of(lme4::lmer(y ~ x + u + v + (1 | g), d[rows_in, ], weights = w, offset = o,
                                control = control))
-  expected <- list(default = d$y - d$o - less$fixed - less$random,
-                   fixef = d$y - d$o - less$random,
-                   ranef = d$y - d$o - less$fixed,
-                   bart = d$y - whole$fixed - whole$random)
+  random <- lme4::ranef(lme4::lmer(y ~ u + v + (1 | g), d[rows_in, ], weights = w, offset = o,
+                                   control = control))$g
+  random <- random[match(as.character(d$g), rownames(random)), 1L]
+  random[is.na(random)] <- 0
+  fixed <- (d$x - mean(d$x)) * coef(lm(y ~ x + u + v, d[rows_in, ], weights = w, offset = o))[["x"]]
+  expected <- list(default = d$y - d$o - whole$fixed - whole$random,
+                   fixef = d$y - d$o - random,
+                   ranef = d$y - d$o - fixed)
   for (offset_type in names(expected)) {
     fit0 <- stan4bart(y ~ x + (1 | g) + bart(u + v), d, weights = w, offset = o,
                       offset_type = offset_type, iter = 0L)
@@ -624,7 +626,7 @@ if (has_lme4) local({
                  info = offset_type)
     expect_null(route$fallback, info = offset_type)
   }
-  # PRECONDITION: the four ranges differ
+  # PRECONDITION: the three ranges differ
   expect_identical(anyDuplicated(vapply(expected, function(v) diff(range(v[rows_in])), 0)), 0L)
 })
 local({
@@ -635,6 +637,11 @@ local({
   expect_identical(seen$value$range, own_range)
   expect_identical(seen$value[c("route", "fallback")], list(route = "mixed", fallback = NULL))
   expect_identical(seen$value$info$fit, "none")
+  expect_identical(c(seen$warned, seen$printed), character())
+  # nor where it stands for the forest, whose range is then the response's own
+  fit0 <- stan4bart(mixed, d, weights = w, offset = o, offset_type = "bart", iter = 0L)
+  seen <- observe(route_of(fit0, "mixed", verbose = 1L, fitter = function(...) stop("fitted")))
+  expect_identical(seen$value$range, range(d$y[rows_in]))
   expect_identical(c(seen$warned, seen$printed), character())
   # with no offset the type does nothing
   fit0 <- stan4bart(plain, d, weights = w, offset_type = "parametric", iter = 0L)
@@ -835,7 +842,7 @@ local({
 
 # the binary start --------------------------------------------------------
 
-start_of <- function(...) stan4bart:::binary_start(...)
+start_of <- function(object, ...) stan4bart:::binary_start(stan4bart:::sampled_model(object), ...)
 set.seed(27L)
 d$yb <- as.double(2 * d$x - 0.5 * d$s + effects[d$g, 1L] / 2 + d$o + rnorm(n) > 0)
 # 0/1 weights name the rows in
@@ -1113,17 +1120,20 @@ local({
   expect_identical(seen$value$range, pair)
 })
 
-# an offset that is zero on every row is no offset, whatever its type
+# an offset that is zero on every row is no offset where it is added, and still
+# replaces the part it names
 local({
   d$z0 <- 0
   for (fit0 in list(plain0, mixed0)) {
     formula <- if (length(fit0$reTrms) > 0L) mixed else plain
     reference <- route_of(stan4bart(formula, d, weights = w, iter = 0L), "lm")
     expect_identical(reference$info$fit, "linear")
-    for (offset_type in c("fixef", "ranef", "bart", "parametric")) {
+    zero0 <- stan4bart(formula, d, weights = w, offset = z0, iter = 0L)
+    expect_identical(route_of(zero0, "lm")[c("range", "own", "sigma", "info")],
+                     reference[c("range", "own", "sigma", "info")])
+    for (offset_type in c("fixef", "bart", "parametric")) {
       zero0 <- stan4bart(formula, d, weights = w, offset = z0, offset_type = offset_type, iter = 0L)
-      expect_identical(route_of(zero0, "lm")[c("range", "own", "sigma", "info")],
-                       reference[c("range", "own", "sigma", "info")], info = offset_type)
+      expect_identical(route_of(zero0, "lm")$own, numeric(n), info = offset_type)
     }
   }
 })
@@ -1376,8 +1386,7 @@ if (has_lme4) local({
                                        "from zero"))
 })
 
-# under an 'offset_type' the start holds what the forest's offset holds in
-# the sweeps
+# an offset that replaces a part leaves the start of the model without it
 if (has_lme4) local({
   control <- lme4::glmerControl(check.conv.grad = "ignore", check.conv.singular = "ignore",
                                 check.conv.hess = "ignore")
@@ -1389,13 +1398,16 @@ if (has_lme4) local({
     list(fixed = (d$x - mean(d$x)) * fixed[["x"]] + (d$s - mean(d$s)) * fixed[["s"]],
          random = effects)
   }
-  # the offset is in the fit except where it stands for the forest
-  less <- parts_of(lme4::glmer(yb ~ x + s + (1 | g), d[rows_b, ], family = binomial("probit"),
-                               offset = o, control = control))
   whole <- parts_of(lme4::glmer(yb ~ x + s + (1 | g), d[rows_b, ], family = binomial("probit"),
-                                control = control))
-  expected <- list(default = less$fixed + less$random, fixef = less$random, ranef = less$fixed,
-                   bart = whole$fixed + whole$random)
+                                offset = o, control = control))
+  random <- lme4::ranef(lme4::glmer(yb ~ 1 + (1 | g), d[rows_b, ], family = binomial("probit"),
+                                    offset = o, control = control))$g
+  random <- random[match(as.character(d$g), rownames(random)), 1L]
+  random[is.na(random)] <- 0
+  regression <- suppressWarnings(glm(yb ~ x + s, binomial("probit"), d[rows_b, ], offset = o))
+  fixed <- (d$x - mean(d$x)) * coef(regression)[["x"]] + (d$s - mean(d$s)) * coef(regression)[["s"]]
+  expected <- list(default = whole$fixed + whole$random, fixef = random, ranef = fixed,
+                   bart = numeric(n))
   for (offset_type in names(expected)) {
     fit0 <- stan4bart(binary, d, weights = a, offset = o, offset_type = offset_type, iter = 0L)
     seen <- observe(start_of(fit0))
@@ -1406,24 +1418,21 @@ if (has_lme4) local({
   for (pair in list(c("default", "fixef"), c("default", "ranef"), c("default", "bart")))
     expect_true(max(abs(expected[[pair[1L]]] - expected[[pair[2L]]])) > 0.1, info = pair[2L])
 })
-# and without lme4: the regression's fixed part, or zero where the offset
-# stands for the fixed effects, with a warning that says which
+# and without lme4: the regression's fixed part, which is all of the start where
+# the offset stands for the random effects, and none where it stands for the fixed
 local({
   regression <- function(offset) {
     fit <- suppressWarnings(glm.fit(cbind(1, d$x, d$s)[rows_b, ], d$yb[rows_b], offset = offset,
                                     family = binomial("probit")))
     (d$x - mean(d$x)) * fit$coefficients[[2L]] + (d$s - mean(d$s)) * fit$coefficients[[3L]]
   }
-  expected <- list(ranef = regression(d$o[rows_b]), bart = regression(NULL), fixef = numeric(n))
+  expected <- list(ranef = regression(d$o[rows_b]), bart = numeric(n), fixef = numeric(n))
   for (offset_type in names(expected)) {
     fit0 <- stan4bart(binary, d, weights = a, offset = o, offset_type = offset_type, iter = 0L)
-    seen <- without_lme4(observe(start_of(fit0, fitter = if (offset_type == "fixef")
-      function(...) stop("fitted") else stan4bart:::binary_fit)))
+    seen <- without_lme4(observe(start_of(fit0)))
     expect_true(max(abs(seen$value - expected[[offset_type]])) < 1e-10, info = offset_type)
-    expect_identical(seen$warned, if (offset_type == "fixef") paste0(
-      "lme4 is not installed, so the binary fit starts from zero: with an offset that stands ",
-      "for the fixed effects its start is the mixed model's random effects; install lme4 to ",
-      "start from them") else lme4_words, info = offset_type)
+    expect_identical(seen$warned, if (offset_type == "fixef") lme4_words else character(),
+                     info = offset_type)
   }
   # PRECONDITION: the regression's start is not zero
   expect_true(max(abs(expected$ranef)) > 0.5)
