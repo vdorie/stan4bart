@@ -8,7 +8,8 @@
 #       and one term can be read as written beside another that is not;
 #   (4) lme4's first fit reads the same columns: a calendar year does not end
 #       its optimizer at a wrong optimum;
-#   (5) the argument's checks.
+#   (5) the argument's checks, and the warning for a unit a prior reads as
+#       written.
 # That autoscale = FALSE gives the draws from before the rule is pinned in
 # test-reproducibility.R, and the engine's half is tested in test-17.
 
@@ -131,10 +132,16 @@ local({
     fit <- fit_it(form, d, save_warmup = TRUE, callback = group_effects, ...)
     readings(fit, d, from, unit)
   }
-  # 0.3 to 3 standard deviations from zero, a rate, dollars and a year
-  own <- units(0, 1)
-  for (to in list(c(0, 1000), c(0.02, 0.01), c(2020, 5)))
-    expect_true(gap(units(to[1L], to[2L]), own) < 1e-8, info = paste(to, collapse = " + x * "))
+  # dollars, a rate and a year, to rounding where the range is given; under the
+  # default, lme4's optimizer stops within its tolerance and not at one point,
+  # and the chains carry that on
+  own <- units(0, 1, bart_range = range(df$y))
+  own_default <- units(0, 1)
+  for (to in list(c(0, 1000), c(0.02, 0.01), c(2020, 5))) {
+    info <- paste(to, collapse = " + x * ")
+    expect_true(gap(units(to[1L], to[2L], bart_range = range(df$y)), own) < 1e-7, info = info)
+    expect_true(gap(units(to[1L], to[2L]), own_default) < 1e-3, info = info)
+  }
   # PRECONDITION: as written, the two are different fits
   expect_true(gap(units(2020, 5, prior_covariance = decov(autoscale = FALSE)),
                   units(0, 1, prior_covariance = decov(autoscale = FALSE))) > 0.05)
@@ -171,17 +178,20 @@ local({
 local({
   d <- df
   d$x <- 2020 + 5 * df$x
-  whole <- fit_it(form, d)
+  pair <- range(df$y)
+  whole <- fit_it(form, d, bart_range = pair)
   brief <- suppressWarnings(stan4bart(form, d, seed = 3L, cores = 1L, verbose = -1L, chains = 2L, iter = 60L,
-                                      warmup = 30L, bart_args = list(n.trees = 10L), keep_fits = FALSE))
+                                      warmup = 30L, bart_args = list(n.trees = 10L), bart_range = pair,
+                                      keep_fits = FALSE))
   expect_equal(extract(brief, "Sigma"), extract(whole, "Sigma"), tolerance = 1e-12)
-  own <- fit_it(form)
+  own <- fit_it(form, bart_range = pair)
   rows <- startsWith(dimnames(own$stan)[[1L]], "b.")
   back <- function(b) rbind(c(1, 2020), c(0, 5)) %*% matrix(b, 2L)
   expect_true(gap(list(back(whole$adaptation$snapshot[rows, ]), back(whole$adaptation$trace$stan[rows, , ])),
-                  list(matrix(own$adaptation$snapshot[rows, ], 2L), matrix(own$adaptation$trace$stan[rows, , ], 2L))) < 1e-8)
+                  list(matrix(own$adaptation$snapshot[rows, ], 2L), matrix(own$adaptation$trace$stan[rows, , ], 2L))) < 1e-7)
   qr_form <- y ~ bart(w1 + w2) + x + tr + (1 + x | g)
-  expect_true(gap(list(extract(fit_it(qr_form, d, QR = TRUE))), list(extract(fit_it(qr_form, QR = TRUE)))) < 1e-8)
+  rotated <- function(data) list(extract(fit_it(qr_form, data, QR = TRUE, bart_range = pair)))
+  expect_true(gap(rotated(d), rotated(df)) < 1e-7)
 })
 
 # (3) as written ------------------------------------------------------------
@@ -204,7 +214,7 @@ local({
                         prior_covariance = decov(autoscale = c(TRUE, FALSE)))))
   }
   own <- fitted_in(1, 1)
-  expect_true(gap(fitted_in(100, 1), own) < 1e-8)
+  expect_true(gap(fitted_in(100, 1), own) < 1e-3)
   expect_true(gap(fitted_in(1, 100), own) > 0.05)
 })
 
@@ -259,4 +269,41 @@ local({
   prior <- stan4bart:::decov()
   prior$autoscale <- NULL
   expect_identical(fit_it(form, prior_covariance = prior)[draws], fit_it(form)[draws])
+})
+
+local({
+  warned <- function(formula, ...) {
+    seen <- character()
+    withCallingHandlers(
+      stan4bart(formula, d, seed = 3L, cores = 1L, verbose = -1L, chains = 1L, iter = 2L, warmup = 1L,
+                bart_args = list(n.trees = 3L), ...),
+      warning = function(w) {
+        if (grepl("in (its|their) own units", conditionMessage(w))) seen <<- c(seen, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      })
+    seen
+  }
+  d <- df
+  d$income <- 15000 * as.vector(scale(df$w1))
+  d$rate <- df$w1 / 1e5
+  d$k <- 3
+  slope <- y ~ bart(w1 + w2) + (1 + income | g) + (1 + rate + tr | h)
+  fixed <- y ~ bart(w1 + w2) + income + x + (1 | g)
+  # nothing to say where the priors are scaled, flat or read a QR basis
+  expect_identical(warned(slope), character())
+  expect_identical(warned(fixed), character())
+  expect_identical(warned(fixed, prior = NULL), character())
+  expect_identical(warned(fixed, prior = normal(0, 1), QR = TRUE), character())
+  expect_identical(warned(y ~ bart(w1 + w2) + x + (0 + k + x + tr | g), prior = normal(0, 1),
+                          prior_covariance = decov(autoscale = FALSE)), character())
+  # and each prior that reads a unit names its own predictors
+  expect_identical(warned(fixed, prior = normal(0, 1)),
+                   paste("'prior' reads income in its own units, and its standard deviation is 15000;",
+                         "rescale it, or set autoscale = TRUE in the prior"))
+  both <- warned(slope, prior_covariance = decov(autoscale = FALSE))
+  expect_true(length(both) == 1L &&
+                startsWith(both, "'prior_covariance' reads income, rate in their own units, and their standard deviations are 15000, "))
+  one <- names(parsed("(1 + x | g) + (1 + w1 + tr | h)")$reTrms$cnms)
+  one <- warned(slope, prior_covariance = decov(autoscale = one != "g"))
+  expect_true(length(one) == 1L && startsWith(one, "'prior_covariance' reads income in its own units"))
 })

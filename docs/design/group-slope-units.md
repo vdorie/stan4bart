@@ -1,0 +1,63 @@
+# Group slopes that do not depend on a predictor's unit or its zero
+
+rng: posterior-changing for a group term with a numeric predictor of more than two
+values; bitwise as before for every other term, and for all under
+`decov(autoscale = FALSE)`.
+
+**The fault.** `decov` has one scale for a term, times the residual sd. In
+`(1 + x | g)` it is the size of the intercepts' sd and of the slopes' sd both, so the
+prior of the slopes depends on the unit of `x`, and that of the intercepts, the
+groups' levels at `x = 0`, on its zero. For a calendar year the intercepts are the
+levels in year 0, with a sd over 100 that the prior forbids, and the slopes are
+shrunk to nothing. In chains on dollars the intercepts were lost.
+
+**The rule** (`group_effect_map`). Each column of a term's design is read by the prior
+as
+
+| column | read as |
+|---|---|
+| intercept; a factor's, logical's or character's coding, under any contrasts | itself |
+| a number, alone or in an interaction | from its mean, over its sd |
+| the same with two values | 0 and 1 |
+| the same with one value | over that value |
+
+The mean and sd are over every row kept, those of weight 0 with them, as for the fixed
+slopes. A column is moved to its mean (or its lower value) only where the columns left
+in place hold a constant: an intercept, or a factor's indicators. Elsewhere the move
+would change the model, and the column is divided alone. Two values are read as 0 and 1,
+not over the sd as the fixed slopes are, so that a 0/1 treatment keeps its prior:
+dividing by the sd would double the prior sd of its effect. Whether a column is a number
+is read from the term's variables, since contr.sum and contr.poly codings cannot be told
+from numbers by their values.
+
+**The engine.** The data list carries a square matrix `A` for each block, with the
+design the prior reads being `R A`. Then `b_level = A T z`, and `b` and `theta_L` leave
+the target in the user's units, so nothing downstream converts: the stored rows, warmup
+summaries, traces, callbacks and predictions. With `M = A T` the adjoints are
+`g_M = sum_j g_b z'`, `g_T = A' g_M` and `g_z = M' g_b`. The level move's direction `v`
+solves `R A v = 1`, and its change of `z` is `T^-1 v` as before. An `A` of the identity
+leaves each product exact, and so the draws to the bit. `A` is not folded into the sds
+inside `T`: at three or more columns the onion construction, kept as rstanarm has it,
+uses the second column's sd in the third row.
+
+**The first fits.** `bart_range_route` and `binary_start` give lme4 `Z` times the maps
+(`standard_reTrms`). On a raw year lme4's optimizer ends at a wrong optimum, and the
+forest's range would move with the unit. Under `autoscale = FALSE` they read the
+columns as written.
+
+**As written.** `autoscale` is the argument of `normal()` and of rstanarm's `lkj()`; one
+value for each term lets one be literal beside others that are not. A written
+`decov(scale = 2)` with no `autoscale` is per sd. `warn_units_as_written` stands in
+for lme4's advice to rescale, for the predictors that a prior does read in their units.
+
+**Not mended.** `(0 + x | g)` and `(x || g)` still depend on the zero of `x`, as the
+model itself does. In `year * tr` the effect of `tr` is the effect in year 0. One wild
+value sets the sd of its column.
+
+**Gates.** test-49-group-scale.R: the rule column by column; `x`, `1000 x` and
+`2020 + 5 x` to 1e-7 in every reading where `bart_range` is given, and to 1e-3 under the
+default, where lme4's optimizer ends about 1e-7 apart from one unit to another and the
+chains grow it; `1024 x` to the bit for a binary response; unmoved terms; the first fit
+on a year. test-17-gradient.R, part (f): finite differences,
+the moves and the stored row under centering maps. test-reproducibility.R pins the draws
+under `autoscale = FALSE` that were there before the change.

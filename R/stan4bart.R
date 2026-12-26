@@ -84,7 +84,8 @@ stan4bart <-
   }
   gl_call <- mc
   gl_call[[1L]] <- quoteInNamespace(glFormula)
-  gl_call$control <- make_glmerControl()
+  # lme4's check of the predictors' scales is replaced by warn_units_as_written()
+  gl_call$control <- make_glmerControl(ignore_x_scale = TRUE)
   gl_call$data <- data
   gl_call$na.action <- na.action
   # a formula given as a string is read as if written where the call is
@@ -374,6 +375,7 @@ stan4bart <-
   # The initial fit is built from what is parsed above, never by evaluating
   # the call again, and reads the group terms' columns as their prior does.
   refuse_covariance_prior_lengths(parametric$prior_covariance, names(result$reTrms$Ztlist))
+  warn_units_as_written(result$X, result$reTrms, parametric)
   start <- result
   start$reTrms <- standard_reTrms(result$reTrms, parametric$prior_covariance$autoscale)
   if (!is_bernoulli) {

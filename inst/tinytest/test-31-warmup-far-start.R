@@ -200,7 +200,7 @@ if (at_home()) local({
               iter = 1100L, seed = 19L, cores = 1L, verbose = -1L,
               bart_args = list(n.trees = 75L)),
     warning = function(w) {
-      if (startsWith(conditionMessage(w), "Some predictor variables are on very different scales"))
+      if (startsWith(conditionMessage(w), "'prior' reads x4 in its own units"))
         invokeRestart("muffleWarning")
     })
   draws <- as.array(fit, pars = c("fixef", "sigma"))

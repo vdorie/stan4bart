@@ -332,6 +332,35 @@ group_effect_maps <- function(reTrms, designs, autoscale) {
     if (autoscale[i]) group_effect_map(designs[[i]], reTrms$numeric[[i]]) else diag(ncol(designs[[i]])))
 }
 
+# Warns of predictors that a prior reads in their own units where their
+# standard deviations are over a thousand or under a thousandth, the sizes at
+# which lme4 speaks of a predictor's scale. A flat prior reads no unit, and the
+# columns that QR = TRUE makes have none. A 'prior' that is no list is refused
+# by the fit.
+warn_units_as_written <- function(X, reTrms, parametric) {
+  spreads <- function(design, names) setNames(apply(design, 2L, sd), names)
+  warn <- function(argument, sds) {
+    sds <- sds[sds > 0 & abs(log(sds)) > log(1e3)]
+    sds <- sds[!duplicated(names(sds))]
+    if (length(sds) == 0L) return()
+    warning("'", argument, "' reads ", paste(names(sds), collapse = ", "), " in ",
+            if (length(sds) > 1L) "their own units, and their standard deviations are "
+            else "its own units, and its standard deviation is ",
+            paste(signif(sds, 2L), collapse = ", "), "; rescale ", if (length(sds) > 1L) "them" else "it",
+            ", or set autoscale = TRUE in the prior", call. = FALSE)
+  }
+  if (length(X) > 0L && is.list(parametric$prior) && !isTRUE(parametric$prior$autoscale) &&
+      !isTRUE(parametric$QR))
+    warn("prior", spreads(X, colnames(X)))
+  if (length(reTrms) > 0L && !all(parametric$prior_covariance$autoscale)) {
+    as_written <- !rep_len(parametric$prior_covariance$autoscale, length(reTrms$cnms))
+    designs <- group_term_designs(Matrix::t(reTrms$Zt), lengths(reTrms$cnms), group_term_levels(reTrms))
+    warn("prior_covariance", unlist(Map(function(design, names, numeric)
+      spreads(design[, numeric, drop = FALSE], names[numeric]),
+      designs[as_written], unname(reTrms$cnms[as_written]), reTrms$numeric[as_written])))
+  }
+}
+
 # A model's random-effect structure with its design as the covariance prior
 # reads it, for the initial fits by lme4: a predictor far from zero in its own
 # units ends lme4's optimizer at a wrong optimum.

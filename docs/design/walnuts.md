@@ -99,7 +99,9 @@ a lower-triangular Cholesky factor `T` built from `tau` (overall scale), a Diric
 simplex over `zeta` (splitting the trace across the block's `nc` correlated
 coefficients), `rho` (canonical partial correlations, `T21 = 2*rho-1` for `nc==2`), and,
 for `nc>=3`, the "onion method" threading `z_T` through `scale_factor =
-sqrt(rho/dot_self(T_row)) * sd`; `b_level = T_i * z_b_level`.
+sqrt(rho/dot_self(T_row)) * sd`; `b_level = A_i * T_i * z_b_level`, with `A_i` the
+block's effect map (group-slope-units.md), the identity in continuous.stan. The stored
+`theta_L` is the lower factor of `A_i T_i T_i' A_i'`.
 
 The log-density (`ParametricModel::eval`; parameter-independent constants
 dropped so the value matches Stan's `log_prob` up to a constant, not exactly):

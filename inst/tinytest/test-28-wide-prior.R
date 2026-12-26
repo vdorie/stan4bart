@@ -50,12 +50,9 @@ local({
     chain_means <- apply(fits[[nm]]$fixef[c("x1", "x2"), , , drop = FALSE], c(1L, 3L), mean)
     z <- abs(chain_means - coef(ols)[c("x1", "x2")]) / sqrt(diag(vcov(ols)))[c("x1", "x2")]
     expect_true(all(z < 4), info = sprintf("%s: max |mean - lm| / se = %.3g", nm, max(z)))
-    # x2 in ten-thousandths draws the design's scale warning, and only that;
-    # x1 in thousandths stays under the warning's threshold
-    expected <- if (identical(fits[[nm]]$data, df_qr)) 1L else 0L
-    expect_true(length(fits[[nm]]$warned) == expected &&
-                  all(startsWith(fits[[nm]]$warned, "Some predictor variables are on very different scales")),
-                info = paste(nm, "warnings:", paste(fits[[nm]]$warned, collapse = " | ")))
+    # none of these priors reads a predictor's unit where it is far from 1:
+    # x2 in ten-thousandths is fit on the QR basis
+    expect_identical(fits[[nm]]$warned, character(), info = nm)
   }
 })
 

@@ -418,9 +418,38 @@ stan4bart(formula,
   standard deviation of the response. In \code{rstanarm} a scale or rate that is not
   written is 1 as it is; \code{autoscale = FALSE} gives that prior.}
   \item{prior_covariance}{the prior on the random effect covariance matrices:
-  \code{decov(regularization = 1, concentration = 1, shape = 1, scale = 1)},
-  the default and the only choice; a prior of another kind, such as
-  \code{student_t()} or \code{lkj()}, is refused.}
+  \code{decov(regularization = 1, concentration = 1, shape = 1, scale = 1,
+  autoscale = TRUE)}, the default and the only choice; a prior of another kind,
+  such as \code{student_t()} or \code{lkj()}, is refused. \code{shape},
+  \code{scale} and \code{autoscale} take one value, or one for each group term
+  in the order of \code{names(extract(fit, "Sigma"))}.
+
+  With \code{autoscale = TRUE} the prior does not depend on the units of the
+  predictors in a group term, or on where their zero is. In
+  \code{(1 + age | clinic)} the prior reads \code{age} from its mean and in
+  standard deviations: the slopes' prior is for a change of one standard
+  deviation of \code{age}, and the intercepts' prior is for a clinic at the
+  mean \code{age}. A predictor with two values is read as 0 and 1, so a 0/1
+  predictor stays as it is, and so do factors. All results are in the units of
+  your data, whatever the prior reads.
+
+  A term with no intercept, such as \code{(0 + age | clinic)}, or the slope of
+  \code{(age || clinic)}, is divided by its standard deviation but not
+  centered, since centering would change the model. There, and in an
+  interaction such as \code{year * treated}, whose \code{treated} effect is
+  the effect in year 0, the zero still matters: center such a predictor
+  yourself, as in \code{year - 2020}.
+
+  With \code{autoscale = FALSE} the prior applies to each predictor exactly as
+  written. Use it when you know the size of the slopes in the units of the
+  predictor. If \code{dose} is in units where slopes near 0.2 residual standard
+  deviations are likely, write
+  \code{(1 + dose | clinic)} with
+  \code{prior_covariance = decov(scale = 0.2, autoscale = FALSE)}. The same
+  \code{scale} is then used for the intercepts, which are for a clinic at
+  \code{dose} 0. With \code{autoscale = FALSE}, a predictor whose mean is far
+  from 0, or whose standard deviation is far from 1, can give wrong slopes with
+  no message.}
   \item{QR}{logical, default \code{FALSE}: whether to fit the fixed effects on
   a QR decomposition of their design matrix, mapped back after sampling. It
   needs two or more fixed predictors. As in \code{rstanarm}, the \code{prior}
@@ -637,7 +666,9 @@ stan4bart(formula,
     those intercepts, together, by the same amount in the opposite direction;
     the option \code{stan4bart.save_raw_parameters} (default \code{FALSE}),
     when \code{TRUE}, keeps the raw rows of the stored
-    parametric draw and its placeholder diagnostic rows.
+    parametric draw and its placeholder diagnostic rows. The raw rows of the
+    group terms are for their predictors as \code{prior_covariance} reads
+    them.
 
     Until 0.0-13 these entries were given as one list, \code{stan_args}. It is
     deprecated and used as the arguments: each entry named \code{prior},
@@ -1002,7 +1033,8 @@ stan4bart(formula,
   depend on how the categories are named) and \code{"withheld"} where the share
   was not made (the range may then depend on the order of the names), and
   \code{NULL} when there is none or no initial fit was made; and the fit's
-  variance parameters \code{theta} and \code{sigma} with the optimizer's
+  variance parameters \code{theta}, for the predictors of the group terms as
+  \code{prior_covariance} reads them, and \code{sigma}, with the optimizer's
   \code{message}. All of it describes the initial fit, and is reported even
   where the range then falls back to the response's own}
   \item{\code{sampler.bart}}{present when \code{keepTrees} is \code{TRUE}: one

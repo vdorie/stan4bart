@@ -241,6 +241,32 @@
             would give there, as \code{predict()}'s \code{offset} does; a fit
             giving both an \code{offset()} term and \code{offset_test} had the
             term dropped on the test rows in 0.0-13 and now has it.
+      \item The fit of a group term with a numeric predictor, such as
+            \code{(1 + age | clinic)}, no longer depends on the predictor's
+            units or on where its zero is. In 0.0-13 \code{age} and
+            \code{age - 50} gave different fits, and a predictor far from
+            zero or of a large or small standard deviation, such as a calendar
+            year, dollars or a rate, could give slopes shrunk to nothing,
+            intervals that were too short, or chains that never agreed, often
+            with no warning. The covariance prior now reads such a predictor
+            from its mean and in standard deviations; results are in the units
+            of the data, as before. This changes the fits of terms with a
+            numeric predictor of more than two values. Terms with only
+            intercepts, 0/1 predictors or factors fit as before. For the old
+            reading, in which the prior applies to the predictor as written,
+            use \code{prior_covariance = decov(autoscale = FALSE)}; a value
+            for each term sets them apart. Without an intercept, as in
+            \code{(0 + year | g)} or \code{(year || g)}, a predictor is
+            scaled and not centered.
+      \item A \code{decov()} whose \code{shape} or \code{scale} has neither
+            one value nor one for each group term now stops and names the
+            terms. Some of the values were ignored, or others made up.
+      \item The warning that some predictors are on very different scales,
+            which named a control argument \code{stan4bart} does not have, is
+            gone. Where a prior reads a predictor in its own units, as
+            \code{normal(0, 1)} and \code{decov(autoscale = FALSE)} do, and
+            its standard deviation is over 1000 or under 0.001, a warning
+            names the predictor and the prior.
       \item \code{prior_covariance} given a prior of another kind than
             \code{decov()}, such as \code{student_t(0.5)}, now stops, naming
             the prior given; it was accepted without being read as a
