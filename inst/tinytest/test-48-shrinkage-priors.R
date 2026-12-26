@@ -3,8 +3,8 @@
 # link, its latents show nowhere but in the raw rows, from which the
 # coefficients are rebuilt here, and an argument that does not fit its prior is
 # refused. Also what every prior on the coefficients or on sigma shares: a scale
-# that is not written follows the data, and a fit shows the prior it used. test-17 holds the
-# densities.
+# that is not written follows the data, and a fit shows the prior it used.
+# test-17 holds the densities.
 
 set.seed(48)
 n <- 60L
@@ -137,102 +137,118 @@ expect_identical(
   fit_call(prior = hs(autoscale = FALSE))$stan)
 
 # ---- the scale from the data ----------------------------------------------
+# Two calls whose data or scales differ by a rounding draw differently after a
+# few sweeps, so what is compared here is the posterior the parametric sampler
+# is given and not the draws.
+
+# the sampler's data under a call, from a chain of two draws; lme4, whose fit
+# starts the chain, warns of a predictor in large units
+target_of <- function(data, ..., formula = y ~ x1 + x2 + (1 | g) + bart(xb)) {
+  captured <- NULL
+  invisible(suppressMessages(trace("stan4bart_fit_chains", where = asNamespace("stan4bart"), print = FALSE,
+                                   tracer = function() captured <<- parent.frame()$data.stan)))
+  tryCatch(suppressWarnings(eval(bquote(
+             stan4bart(.(formula), data, ..., cores = 1L, chains = 1L, warmup = 1L, iter = 2L, seed = 1L,
+                       verbose = -1L, bart_args = list(n.trees = 3L))))),
+           finally = invisible(suppressMessages(untrace("stan4bart_fit_chains", where = asNamespace("stan4bart")))))
+  captured
+}
+
+# The log density's gradient at three points, by column, and its values there
+# less the first. The coordinates have no units: a coefficient's is its value
+# over its scale, or the prior's own normals and latents, and sigma's the log of
+# its value over its scale. So the data in other units have the same gradient
+# at a point, and a log density off by a constant. A point's coordinates are
+# within 4 of 0, where neither the slab nor the global scale is out of play.
+at_points <- function(target) {
+  evaluated <- lapply(1:3, function(seed)
+    .Call(stan4bart:::C_stan4bart_logdensity_grad, target,
+          .Call(stan4bart:::C_stan4bart_initial_position, target, seed, 4)))
+  value <- vapply(evaluated, `[[`, 0, 1L)
+  list(gradient = sapply(evaluated, `[[`, 2L), value = value - value[1L])
+}
+expect_same_target <- function(target, other, info)
+  expect_equal(at_points(target), at_points(other), tolerance = 1e-9, info = info)
+
 # A scale that is not written, or one with autoscale = TRUE, is a multiple of
 # the response's sd over the predictor's: the same prior as with the products
 # written by hand.
 sd_x <- c(sd(df$x1), sd(df$x2))
 unit <- sd(df$y) / sd_x
-# in the order the fit multiplies: a scale that is off the default prior's by
-# one rounding is sampled in other coordinates, with other draws
-default_by_hand <- 2.5 * sd(df$y) / sd_x
-same_stan <- function(call, by_hand) {
-  fit <- eval(call)
-  expect_equal(fit$stan, eval(by_hand)$stan, tolerance = 1e-8, info = deparse(call)[1L])
-  fit$prior
+default_by_hand <- 2.5 * unit
+for (case in list(
+  alist(normal(), normal(0, default_by_hand)),
+  alist(student_t(3), student_t(3, 0, default_by_hand)),
+  alist(cauchy(1), cauchy(1, default_by_hand)),
+  alist(laplace(), laplace(0, default_by_hand)),
+  alist(laplace(0, 1.5, autoscale = TRUE), laplace(0, 1.5 * unit)),
+  alist(lasso(2, scale = c(1, 3), autoscale = TRUE), lasso(2, 0, c(1, 3) * unit)),
+  # a product of df normals has the whole factor, each a root of it
+  alist(product_normal(c(2, 3)), product_normal(c(2, 3), 0, unit^(1 / c(2, 3)))),
+  alist(product_normal(1), product_normal(1, 0, unit)))) {
+  info <- deparse(case[[1L]])
+  expect_equal(eval(bquote(target_of(df, prior = .(case[[1L]])))), eval(bquote(target_of(df, prior = .(case[[2L]])))),
+               tolerance = 1e-12, info = info)
 }
-used <- same_stan(quote(fit_call(prior = normal())), quote(fit_call(prior = normal(0, default_by_hand))))
-expect_equal(used$adjusted_scale, setNames(default_by_hand, c("x1", "x2")))
-same_stan(quote(fit_call(prior = student_t(3))), quote(fit_call(prior = student_t(3, 0, default_by_hand))))
-same_stan(quote(fit_call(prior = cauchy(1))), quote(fit_call(prior = cauchy(1, default_by_hand))))
-same_stan(quote(fit_call(prior = laplace())), quote(fit_call(prior = laplace(0, default_by_hand))))
-same_stan(quote(fit_call(prior = laplace(0, 1.5, autoscale = TRUE))), quote(fit_call(prior = laplace(0, 1.5 * unit))))
-same_stan(quote(fit_call(prior = lasso(2, scale = c(1, 3), autoscale = TRUE))),
-          quote(fit_call(prior = lasso(2, 0, c(1, 3) * unit))))
-# a product of df normals has the whole factor, each a root of it
-same_stan(quote(fit_call(prior = product_normal(c(2, 3)))),
-          quote(fit_call(prior = product_normal(c(2, 3), 0, unit^(1 / c(2, 3))))))
-same_stan(quote(fit_call(prior = product_normal(1))), quote(fit_call(prior = product_normal(1, 0, unit))))
+expect_equal(fit_call()$prior$adjusted_scale, setNames(default_by_hand, c("x1", "x2")))
 # with a binary response the predictors' sds alone
 binary <- function(prior) eval(bquote(fit_call(yb ~ x1 + x2 + (1 | g) + bart(xb), family = binomial("logit"),
                                                prior = .(prior))))
-expect_equal(binary(quote(laplace()))$stan, binary(quote(laplace(0, 2.5 / sd_x)))$stan,
-             tolerance = 1e-8)
+expect_equal(c(target_of(df, formula = yb ~ x1 + x2 + (1 | g) + bart(xb), family = binomial("logit"),
+                         prior = laplace())$prior_scale), 2.5 / sd_x, tolerance = 1e-12)
 
 # hs and hs_plus are the prior on the coefficients of the predictors divided by
 # their sds, whose slab alone is in units of the response
 divided <- df
 divided[c("x1", "x2")] <- Map(`/`, df[c("x1", "x2")], sd_x)
-fixef_of <- function(data, prior)
-  extract(eval(bquote(stan4bart(y ~ x1 + x2 + (1 | g) + bart(xb), data, prior = .(prior), cores = 1L, chains = 2L,
-                                warmup = 10L, iter = 20L, seed = 1L, verbose = -1L, bart_args = list(n.trees = 3L)))),
-          "fixef")
 for (prior in alist(hs(), hs_plus())) {
-  divided_prior <- prior
-  divided_prior$slab_scale <- 2.5 * sd(df$y)
-  expect_equal(fixef_of(df, prior), fixef_of(divided, divided_prior) / sd_x, tolerance = 1e-8,
-               info = deparse(prior))
+  info <- deparse(prior)
+  target <- eval(bquote(target_of(df, prior = .(prior))))
+  expect_equal(c(target$prior_scale), 1 / sd_x, tolerance = 1e-12, info = info)
+  expect_equal(target$slab_scale, 2.5 * sd(df$y), tolerance = 1e-12, info = info)
+  expect_equal(target$global_prior_scale, 0.01, info = info)
+  prior$slab_scale <- 2.5 * sd(df$y)
+  expect_same_target(target, eval(bquote(target_of(divided, prior = .(prior)))), info)
 }
 
-# So the units of the data do not matter: with the response times 100 or 10000
-# the draws are 100 or 10000 times what they were, and with a predictor times
-# 1000 its coefficient is a thousandth, under each prior, with or without QR.
-# lme4, whose fit starts the sampler, warns of a predictor that large.
-fixef_in_units <- function(prior, response = 1, x2 = 1, formula = y ~ x1 + x2 + (1 | g) + bart(xb), ...) {
+# So the units of the data do not matter: with the response times 10000, or a
+# predictor times 1000, the posterior is the same in those units, under each
+# prior, with or without QR. Under rstanarm's reading of the same call it is
+# another.
+in_units <- function(response = 1, x2 = 1) {
   df$y <- df$y * response
   df$x2 <- df$x2 * x2
-  fit <- suppressWarnings(eval(bquote(
-    stan4bart(.(formula), df, ..., prior = .(prior), cores = 1L, chains = 1L, warmup = 10L, iter = 20L, seed = 1L,
-              verbose = -1L, bart_args = list(n.trees = 3L)))))
-  extract(fit, "fixef") * c(1, x2) / response
+  df
 }
+differs <- function(target, other)
+  max(abs(at_points(target)$gradient - at_points(other)$gradient)) > 0.01
 for (prior in alist(normal(), student_t(3), cauchy(), hs(), hs_plus(), laplace(), lasso(), product_normal(),
                     product_normal(3))) {
   info <- deparse(prior)
-  own <- fixef_in_units(prior)
-  expect_equal(fixef_in_units(prior, 100), own, tolerance = 1e-5, info = info)
-  expect_equal(fixef_in_units(prior, 10000), own, tolerance = 1e-5, info = info)
-  expect_equal(fixef_in_units(prior, x2 = 1000), own, tolerance = 1e-5, info = info)
-  expect_equal(fixef_in_units(prior, 100, QR = TRUE), fixef_in_units(prior, QR = TRUE), tolerance = 1e-5, info = info)
-  logit <- function(x2) fixef_in_units(prior, x2 = x2, formula = yb ~ x1 + x2 + (1 | g) + bart(xb),
-                                       family = binomial("logit"))
-  expect_equal(logit(1000), logit(1), tolerance = 1e-5, info = info)
-  # and they do under rstanarm's reading of the same call
+  target <- function(data, ...) eval(bquote(target_of(data, prior = .(prior), ...)))
+  logit <- function(data) target(data, formula = yb ~ x1 + x2 + (1 | g) + bart(xb), family = binomial("logit"))
+  own <- target(df)
+  expect_same_target(target(in_units(response = 10000)), own, info)
+  expect_same_target(target(in_units(x2 = 1000)), own, info)
+  expect_same_target(target(in_units(10000, 1000), QR = TRUE), target(df, QR = TRUE), info)
+  expect_same_target(logit(in_units(x2 = 1000)), logit(df), info)
   prior$autoscale <- FALSE
-  expect_true(max(abs(fixef_in_units(prior, 10000) / own - 1)) > 0.01, info = info)
+  raw <- target(df)
+  expect_true(differs(target(in_units(response = 10000)), raw), info = info)
+  expect_true(differs(target(in_units(x2 = 1000)), raw), info = info)
 }
 
-# The prior on sigma follows the same rule: sigma, and the coefficients, are the
-# same in units of the response, and the same as under the scale written.
-in_units <- function(prior_aux, response) {
-  df$y <- df$y * response
-  fit <- eval(bquote(stan4bart(y ~ x1 + x2 + (1 | g) + bart(xb), df, prior_aux = .(prior_aux), cores = 1L,
-                               chains = 1L, warmup = 10L, iter = 20L, seed = 1L, verbose = -1L,
-                               bart_args = list(n.trees = 3L))))
-  rbind(extract(fit, "fixef"), sigma = extract(fit, "sigma")) / response
-}
-for (case in list(list(quote(exponential()), quote(exponential(1 / sd(df$y)))),
-                  list(quote(normal()), quote(normal(0, sd(df$y)))),
-                  list(quote(student_t(3)), quote(student_t(3, 0, sd(df$y)))),
-                  list(quote(cauchy()), quote(cauchy(0, sd(df$y)))))) {
-  prior <- case[[1L]]
-  info <- deparse(prior)
-  own <- in_units(prior, 1)
-  expect_equal(in_units(prior, 100), own, tolerance = 1e-5, info = info)
-  expect_equal(in_units(prior, 10000), own, tolerance = 1e-5, info = info)
-  expect_equal(in_units(case[[2L]], 1), own, tolerance = 1e-8, info = info)
-  # and they are not under rstanarm's reading of the same call
-  prior$autoscale <- FALSE
-  expect_true(max(abs(in_units(prior, 10000) / own - 1)) > 0.01, info = info)
+# The prior on sigma follows the same rule.
+for (case in list(alist(exponential(), exponential(1 / sd(df$y))), alist(normal(), normal(0, sd(df$y))),
+                  alist(student_t(3), student_t(3, 0, sd(df$y))), alist(cauchy(), cauchy(0, sd(df$y))))) {
+  info <- deparse(case[[1L]])
+  target <- function(data, prior_aux) eval(bquote(target_of(data, prior_aux = .(prior_aux))))
+  own <- target(df, case[[1L]])
+  expect_equal(c(own$prior_scale_for_aux), sd(df$y), tolerance = 1e-12, info = info)
+  expect_same_target(target(in_units(response = 10000), case[[1L]]), own, info)
+  expect_equal(target(df, case[[2L]]), own, tolerance = 1e-12, info = info)
+  case[[1L]]$autoscale <- FALSE
+  expect_true(differs(target(in_units(response = 10000), case[[1L]]), target(df, case[[1L]])), info = info)
 }
 # the note on stan_args comes once a session
 assign("stan_args", NULL, envir = stan4bart:::.message_env)
