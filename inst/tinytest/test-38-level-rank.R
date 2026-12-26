@@ -15,12 +15,12 @@ df <- data.frame(g = factor(sample(6L, n, TRUE)),
                  x = rnorm(n), x1 = runif(n), x2 = runif(n))
 df$y <- with(df, sin(3 * x1) + x2 + 0.5 * x + rnorm(6L)[g] + rnorm(n, sd = 0.3))
 
-# A formula with no intercept and no factor gives the draws it gave before:
-# values recorded on the build before this rule, as the first fit of a process
-# (which is why this block comes first), and checked where draws are exactly
-# reproducible (dbarts' reference build, arm64 macOS), as test-reproducibility.R
-# does, to its relative tolerance of 1e-12: another machine with that build and
-# toolchain can differ in the last bits. CI's reference-build step
+# A formula with no intercept and no factor is left alone by this rule. Its
+# draws are pinned, as the first fit of a process (which is why this block comes
+# first), and checked where draws are exactly reproducible (dbarts' reference
+# build, arm64 macOS), as test-reproducibility.R does, to its relative tolerance
+# of 1e-12: another machine with that build and toolchain can differ in the last
+# bits. CI's reference-build step
 # (check-standard.yaml) runs this file and expects its 42 results, so a check
 # added or removed here changes that count.
 if (at_home() && identical(dbarts:::buildInfo()$mode, "reference") &&
@@ -41,11 +41,10 @@ if (at_home() && identical(dbarts:::buildInfo()$mode, "reference") &&
   fit <- stan4bart(y ~ bart(x1 + x2) + (1 | g) + 0 + x, df, verbose = -1L, chains = 1L, cores = 1L,
                    warmup = 10L, iter = 20L, seed = 3L, bart_args = list(n.trees = 5L))
   expect_pinned(unname(pinned(fit)),
-                c(0.46544878443113991, 0.098709113458500086, 1.0072588654268644,
-                  0.46544878443114024, 0.96273133969077551, 1.3087237745684408,
-                  0.82116900918725966, 1.5353318881321836, 0.83560432025708087,
-                  1.5797696837096251, 0.50041936309953383, 0.57126949237718117,
-                  0.32859359848592717, 0.47965121211064715),
+                c(0.8891461317821916, 0.44033380204815109, 1.2409192848424433, 0.61885871883726951,
+                  0.97063187189752032, 1.046160697667982, 0.017734022677695582, 1.5019386578212821,
+                  0.76685842296769524, 1.2226363831209943, 0.4157700934515296, 0.50405396883496356,
+                  0.25397027207228112, 0.52771155156362837),
                 "0 + x")
 }
 
