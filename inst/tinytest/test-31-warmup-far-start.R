@@ -105,9 +105,11 @@ if (at_home()) local({
   # A coefficient's coordinate is its value over 2.5 / sd(x), its default
   # prior's scale. At init_r 30, after the first sweep every chain's
   # coordinates are within 15, half the radius: left where they started,
-  # uniform on +-30, all 16 would be with probability 2^-16. Seeds 1 and 3
-  # then end more than 4 standard errors off without it (7.95 and 17.9) and
-  # within 2.1 with it.
+  # uniform on +-30, all 16 would be with probability 2^-16. Of 60 fits, 51
+  # then have a chain that ends 4 standard errors or more off without it, and
+  # 12 to 16 with it, over five builds: a start can still land where a chain
+  # leaves slowly. So fewer than half of 30 may, which a right fit misses about
+  # once in 1,500 runs.
   set.seed(31)
   n <- 200L
   df <- data.frame(x1 = rnorm(n), x2 = rnorm(n), xb = runif(n))
@@ -133,14 +135,15 @@ if (at_home()) local({
   ref <- suppressWarnings(glm(y ~ x1 + x2, binomial("probit"), df))
   b <- coef(ref)[c("x1", "x2")]
   se <- sqrt(diag(vcov(ref)))[c("x1", "x2")]
-  for (seed in c(1L, 3L)) {
+  z <- vapply(1:30, function(seed) {
     fit <- stan4bart(y ~ x1 + x2 + bart(xb), df, init_r = 30, seed = seed, cores = 1L, verbose = -1L,
                      bart_args = list(n.trees = 20L))
     fixef <- extract(fit, "fixef", combine_chains = FALSE)[names(b), , , drop = FALSE]
-    z <- abs(apply(fixef, c(1L, 3L), mean) - b) / se
-    expect_true(all(z < 4),
-                info = sprintf("binary, init_r 30, seed %d: max |chain mean - glm| / se = %.3g", seed, max(z)))
-  }
+    max(abs(apply(fixef, c(1L, 3L), mean) - b) / se)
+  }, 0)
+  expect_true(sum(z >= 4) < 15,
+              info = sprintf("binary, init_r 30: max |chain mean - glm| / se of each fit %s",
+                             paste(signif(z, 3), collapse = ", ")))
 })
 
 if (at_home()) local({
