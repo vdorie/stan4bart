@@ -179,7 +179,6 @@ unmoved <- list(
   no_direction = function() small_fit(y ~ bart(x1 + x2) + x + (0 + x | g1)),
   offset_bart = function() offset_fit("bart"),
   offset_ranef = function() offset_fit("ranef"),
-  offset_fixef = function() offset_fit("fixef"),
   offset_parametric = function() offset_fit("parametric"),
   linear_leaf = function()
     stan4bart(y ~ bart(x1 + x2) + x + (1 | g1), df, verbose = -1L, warmup = 7L, iter = 13L,
@@ -199,9 +198,11 @@ for (name in names(unmoved)) {
   expect_identical(on$bart_train, off$bart_train, info = name)
   expect_identical(on$stan, off$stan, info = name)
 }
-# a default-type offset keeps the move
-expect_true(any(with_level_move(TRUE, offset_fit("default"))$bart_train !=
-                with_level_move(FALSE, offset_fit("default"))$bart_train))
+# an offset that is added keeps the move, and so does one in place of the fixed
+# effects, which leaves the intercepts and the forest
+for (type in c("default", "fixef"))
+  expect_true(any(with_level_move(TRUE, offset_fit(type))$bart_train !=
+                  with_level_move(FALSE, offset_fit(type))$bart_train), info = type)
 
 expect_error(with_level_move("yes", small_fit(y ~ bart(x1 + x2) + x + (1 | g1))),
              "'stan4bart.level_move' must be TRUE or FALSE")

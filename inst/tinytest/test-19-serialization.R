@@ -298,8 +298,8 @@ local({
 
 # keep_fits = FALSE stores of the draws only sigma's, the fixed coefficients'
 # and the covariance factor's, but the kept trees give the BART component all
-# the same, at the training rows as store = "trees" does; every other type
-# reads the draws, and each call says so
+# the same, at the training rows as store = "trees" does, and the coefficients
+# the fixed part; every other type reads the draws, and each call says so
 local({
   bare <- fit_kept(df, 2L, keep_fits = FALSE)
   trees <- fit_kept(df, 2L, store = "trees")
@@ -315,7 +315,7 @@ local({
                tolerance = 0, check.attributes = FALSE)
   unstored <- function(verb, type)
     paste0(verb, " with type '", type, "' reads the fit's draws, which keep_fits = FALSE does not store")
-  for (type in c("ev", "ppd", "indiv.fixef", "indiv.ranef")) {
+  for (type in c("ev", "ppd", "indiv.ranef")) {
     expect_error(predict(bare, df, type = type), unstored("predict", type), fixed = TRUE)
     expect_error(predict(bare, type = type), unstored("predict", type), fixed = TRUE)
     expect_error(extract(bare, type), unstored("extract", type), fixed = TRUE)
@@ -326,7 +326,10 @@ local({
                  fixed = TRUE)
   for (type in c("ranef", "varcount", "stan"))
     expect_error(extract(bare, type), unstored("extract", type), fixed = TRUE)
-  for (type in c("fixef", "sigma", "Sigma"))
+  expect_identical(predict(bare, df, type = "indiv.fixef"), predict(trees, df, type = "indiv.fixef"))
+  expect_identical(predict(bare, type = "indiv.fixef"), predict(trees, type = "indiv.fixef"))
+  expect_identical(fitted(bare, "indiv.fixef"), fitted(trees, "indiv.fixef"))
+  for (type in c("fixef", "indiv.fixef", "sigma", "Sigma"))
     expect_identical(extract(bare, type, combine_chains = FALSE),
                      extract(trees, type, combine_chains = FALSE), info = type)
   for (type in c("ev", "ppd", "indiv.ranef"))

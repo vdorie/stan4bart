@@ -201,7 +201,10 @@ stan4bart <-
   }
   if (!is.null(glmod$X)) {
     result$X <- glmod$X
+    # what comes off the predictors before their coefficients apply: nothing
+    # where the offset replaces the BART part, which else takes up the level
     result$X_means <- apply(glmod$X, 2L, mean)
+    if (offset_replaces(result, "bart")) result$X_means[] <- 0
   }
   if (!is.null(glmod$reTrms)) {
     result$reTrms <- glmod$reTrms
@@ -372,14 +375,19 @@ stan4bart <-
   sigma_init <- 1.0
   range_bart <- NULL
   
+  refuse_prior_lengths(parametric$prior, NCOL(result$X))
+  refuse_covariance_prior_lengths(parametric$prior_covariance, result$reTrms)
+  # what is sampled is the model without the parts the offset replaces
+  model <- sampled_model(result)
+  warn_replaced_priors(result, parametric)
+  if (offset_replaces(result, "fixef")) parametric["prior"] <- list(NULL)
+  warn_units_as_written(model$X, model$reTrms, parametric)
   # The initial fit is built from what is parsed above, never by evaluating
   # the call again, and reads the group terms' columns as their prior does.
-  refuse_covariance_prior_lengths(parametric$prior_covariance, result$reTrms)
-  warn_units_as_written(result$X, result$reTrms, parametric)
   # rstanarm's decov() has no 'autoscale' and reads every column as it is
   if (is.null(parametric$prior_covariance$autoscale)) parametric$prior_covariance$autoscale <- FALSE
-  start <- result
-  start$reTrms <- standard_reTrms(result$reTrms, parametric$prior_covariance$autoscale)
+  start <- model
+  start$reTrms <- standard_reTrms(model$reTrms, parametric$prior_covariance$autoscale)
   if (!is_bernoulli) {
     # one range for the forest, fixed here and shared by every chain, with the
     # values the first sweep starts from
@@ -388,7 +396,7 @@ stan4bart <-
     sigma_init <- route$sigma
     range_bart <- route$range
     result$range.bart <- range_bart
-    result$range.route <- route$route
+    result$range.route <- model$range.route <- route$route
     result$range.fallback <- route$fallback
     result$range.info <- route$info
   } else {
@@ -415,7 +423,7 @@ stan4bart <-
     callbackEnv <- list2env(result, parent = baseenv())
   
   
-  chain_results <- stan4bart_fit(result,
+  chain_results <- stan4bart_fit(model,
                                  family,
                                  bart_offset_init,
                                  sigma_init,

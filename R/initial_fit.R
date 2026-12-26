@@ -27,38 +27,35 @@ rows_in_likelihood <- function(weights, n)
   if (length(weights) > 0L) which(weights > 0) else seq_len(n)
 
 # The rows an initial fit reads, the kept rows of positive weight, with their
-# weights, and what the user's offset stands for: under an 'offset_type' other
-# than "default" it replaces a part of the model, and with no offset the type
-# does nothing. 'target' is what the forest is fitted to before the model's
-# own part comes off: the response less the offset, or the response alone
-# where the offset stands for the forest.
+# weights and the offset. 'target' is what the forest is fitted to before the
+# model's own part comes off: the response less the offset, or the response
+# alone where the offset stands for the forest. 'fits' is whether there is a fit
+# to make: the model, a sampled_model(), has a part of its own beside the
+# forest, and the forest is a part of it.
 initial_fit_rows <- function(object)
 {
   weights <- object$weights
   rows_in <- rows_in_likelihood(weights, length(object$y))
-  has_offset <- length(object$offset) > 0L && any(object$offset != 0)
-  offset_type <- if (has_offset) object$offset_type else "default"
-  offset <- if (has_offset && offset_type != "bart") as.vector(object$offset) else NULL
+  replaces_bart <- offset_replaces(object, "bart")
+  offset <- if (length(object$offset) > 0L && !replaces_bart) as.vector(object$offset) else NULL
   list(rows_in = rows_in,
        w = if (length(weights) > 0L) as.double(weights[rows_in]) else rep_len(1, length(rows_in)),
-       offset_type = offset_type, offset = offset,
-       target = if (is.null(offset)) object$y else object$y - offset)
+       offset = offset, target = if (is.null(offset)) object$y else object$y - offset,
+       fits = !replaces_bart && (NCOL(object$X) > 0L || length(object$reTrms) > 0L))
 }
 
 # The model's own part of an initial fit on every kept row: the fixed columns
 # centered where the parametric sampler centers them times their coefficients,
 # plus the predicted random effects through the whole design, and neither the
-# intercept nor the forest's columns' part. Under an 'offset_type' other than
-# "default" it holds what the forest's offset holds in the sweeps: the random
-# part alone under "fixef", the fixed part alone under "ranef".
-initial_fit_own <- function(object, columns, fit, offset_type)
+# intercept nor the forest's columns' part.
+initial_fit_own <- function(object, columns, fit)
 {
   fixed <- if (length(columns$own) == 0L) 0 else
     drop(sweep(object$X[, columns$own_cols, drop = FALSE], 2L,
                object$X_means[columns$own_cols]) %*% fit$beta[columns$own])
   random <- if (is.null(fit[["b"]])) 0 else
     as.vector(Matrix::crossprod(object$reTrms$Zt, fit[["b"]]))
-  numeric(length(object$y)) + switch(offset_type, fixef = random, ranef = fixed, fixed + random)
+  numeric(length(object$y)) + fixed + random
 }
 
 # The fixed columns of the initial fit on the rows in: an intercept, the
@@ -264,8 +261,9 @@ range_cut_reTrms <- function(reTrms, rows_in)
 # the first residual standard deviation. An estimated range is never wider
 # than the response's own, and where the fit cannot be computed the response's
 # own range stands in with the start that goes with it: an own part of zero.
-# Under "response", under a pair the user gives, and under an 'offset_type' of
-# "parametric" no fit is made and the own part is zero.
+# Under "response", under a pair the user gives, and where the model has no part
+# of its own or the forest is no part of it, no fit is made and the own part is
+# zero.
 bart_range_route <- function(object, bart_range, verbose = 0L, fitter = range_fit)
 {
   verbose <- isTRUE(as.integer(verbose) > 0L)
@@ -292,7 +290,7 @@ bart_range_route <- function(object, bart_range, verbose = 0L, fitter = range_fi
                dropped = character(), left.out = character(), share = NULL, theta = NULL,
                sigma = NULL, message = NULL)
 
-  if (!supplied && route != "response" && rows$offset_type != "parametric") {
+  if (!supplied && route != "response" && rows$fits) {
     if (mixed && !lme4_is_used()) {
       fallback <- "lme4"
       warning("lme4 is not installed, so the BART response range is the response's own, ",
@@ -332,7 +330,7 @@ bart_range_route <- function(object, bart_range, verbose = 0L, fitter = range_fi
           info["share"] <- list(if (length(columns$share) > 0L) columns$share)
           fit$beta <- range_factor_share(columns, fit$beta)
           coefficients <- setNames(fit$beta, colnames(columns$X))
-          own <- initial_fit_own(object, columns, fit, rows$offset_type)
+          own <- initial_fit_own(object, columns, fit)
         }
       }
     }
@@ -439,26 +437,19 @@ checked_initial_fit <- function(fit, n_fixed, n_random)
 # fit of the response on the model's own columns with the fit's link, on the
 # scale of the linear predictor. The fit reads the rows the 0/1 weights select. It is a
 # mixed model where the model has random terms and lme4 is used, and else a
-# regression on the fixed columns. Where no fit is to be had the start is zero.
+# regression on the fixed columns. Where no fit is to be had, or none is to be
+# made as for a continuous response, the start is zero.
 binary_start <- function(object, verbose = 0L,
                          fitter = function(...) binary_fit(..., link = object$family$link))
 {
   rows <- initial_fit_rows(object)
   rows_in <- rows$rows_in
   own <- numeric(length(object$y))
-  if (rows$offset_type == "parametric") return(own)
+  if (!rows$fits) return(own)
 
   reTrms <- object$reTrms
   mixed <- length(reTrms) > 0L && lme4_is_used()
   if (length(reTrms) > 0L && !mixed) {
-    # where the offset stands for the fixed effects the start is the random
-    # part alone, which a regression on the fixed columns does not have
-    if (rows$offset_type == "fixef") {
-      warning("lme4 is not installed, so the binary fit starts from zero: with an offset that ",
-              "stands for the fixed effects its start is the mixed model's random effects; ",
-              "install lme4 to start from them", call. = FALSE)
-      return(own)
-    }
     warning("lme4 is not installed, so the binary fit starts from a ", regression_name(object$family),
             " on the fixed effects alone; install lme4 to start from the mixed model",
             call. = FALSE)
@@ -477,7 +468,7 @@ binary_start <- function(object, verbose = 0L,
       cat("the initial ", regression_name(object$family),
           " did not converge or fits a probability of 0 or 1, so the fit starts from zero\n", sep = "")
   } else {
-    own <- initial_fit_own(object, columns, fit, rows$offset_type)
+    own <- initial_fit_own(object, columns, fit)
   }
   own
 }

@@ -8,9 +8,9 @@
 #   rstanarm::stan_glmer(y ~ 0 + x1 + ... + x5 + (1 | g), offset = f,
 #                        prior = hs())
 # have one posterior, continuous or binary under the logit link. The columns
-# are centered in the data: stan4bart centers its own and hands the forest the
-# level that takes off, which a fixed forest would lose. Three references are
-# not a plain rstanarm fit:
+# are centered in the data; with the forest replaced stan4bart takes them as
+# given, as stan_glmer does without an intercept. Three references are not a
+# plain rstanarm fit:
 #   hs_plus   rstanarm's posterior is improper (benchmarks/stan/hs_plus.stan
 #             says why), so the reference is that program.
 #   weights   rstanarm's weighted Gaussian likelihood takes sigma to the power
@@ -360,7 +360,7 @@ record <- function(file, tarball, cells, iter) {
 # ---- run and summarize -----------------------------------------------------
 
 # rstanarm's lists of hs, hs_plus and product_normal have no 'autoscale'
-without_autoscale <- function(prior) prior[setdiff(names(prior), "autoscale")]
+without_autoscale <- function(prior) prior[setdiff(names(prior), c("autoscale", "autoscale_given"))]
 
 check_reference <- function(name, reference) {
   if (is.null(reference)) stop("no reference is recorded for ", name)

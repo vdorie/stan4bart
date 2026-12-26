@@ -112,6 +112,17 @@ resolve_parametric_args <- function(exprs, values) {
   result
 }
 
+# Warns of a prior other than the default for effects the user's offset
+# replaces, which the model that is fitted does not have.
+warn_replaced_priors <- function(object, parametric) {
+  default <- resolve_parametric_args(list(), list())
+  parts <- c(prior = "fixef", prior_covariance = "ranef")
+  for (argument in names(parts))
+    if (offset_replaces(object, parts[[argument]]) && !identical(parametric[[argument]], default[[argument]]))
+      warning("'", argument, "' is not used, as the offset replaces the ",
+              if (parts[[argument]] == "fixef") "fixed" else "random", " effects", call. = FALSE)
+}
+
 # The kinds of prior each argument takes, by the list's 'dist', and the
 # constructor of each
 prior_kinds <- list(

@@ -671,10 +671,8 @@ local({
 
 off <- rnorm(nrow(df))
 
-# offset_type = "fixef"/"ranef" substitute that component's contribution
-# with the offset in ev/ppd (regression coverage: these two used to be
-# silently dropped due to a string mismatch against the internally-checked
-# values "fixed"/"random")
+# the expected value is the sum of the parts the offset does not replace and
+# the offset; a part it replaces has no draws to ask for
 for (ot in c("bart", "fixef", "ranef", "parametric", "default")) {
   fit.o <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2), df,
                      weights = w, offset = off, offset_type = ot,
@@ -682,18 +680,16 @@ for (ot in c("bart", "fixef", "ranef", "parametric", "default")) {
                      bart_args = list(n.trees = 3))
 
   ev <- extract(fit.o, "ev")
-  indiv.fixef <- extract(fit.o, "indiv.fixef")
-  indiv.ranef <- extract(fit.o, "indiv.ranef")
-  indiv.bart  <- extract(fit.o, "indiv.bart")
-
-  expected <- switch(ot,
-    bart       = sweep(indiv.fixef + indiv.ranef, 1, off, "+"),
-    fixef      = sweep(indiv.ranef + indiv.bart,  1, off, "+"),
-    ranef      = sweep(indiv.fixef + indiv.bart,  1, off, "+"),
-    parametric = sweep(indiv.bart, 1, off, "+"),
-    default    = sweep(indiv.fixef + indiv.ranef + indiv.bart, 1, off, "+")
-  )
+  kept <- switch(ot,
+    bart       = c("indiv.fixef", "indiv.ranef"),
+    fixef      = c("indiv.ranef", "indiv.bart"),
+    ranef      = c("indiv.fixef", "indiv.bart"),
+    parametric = "indiv.bart",
+    default    = c("indiv.fixef", "indiv.ranef", "indiv.bart"))
+  expected <- Reduce(`+`, lapply(kept, function(type) extract(fit.o, type))) + off
   expect_equal(unname(ev), unname(expected), info = paste("offset_type =", ot))
+  for (type in setdiff(c("indiv.fixef", "indiv.ranef"), kept))
+    expect_error(extract(fit.o, type), "which its offset replaced", info = paste(ot, type))
 }
 
 # offset_test supplies a separate offset applied only to test predictions
