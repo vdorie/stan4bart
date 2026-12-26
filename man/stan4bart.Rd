@@ -251,11 +251,12 @@ stan4bart(formula,
   it. See the Reproducibility section below.}
   \item{keep_fits}{Logical that, when false, prevents the sampler from
   storing each draw. Intended to be used with \code{callback}. The fit still
-  keeps, for every draw, its in-sample error, \code{sigma} and the random
-  effects' covariance factor, so that it is checked as any other fit is (see
-  \dQuote{Mixing check}) and \code{extract} gives \code{sigma} and
-  \code{Sigma}. Each such value takes 8 bytes a draw, about 32 KB at 1000
-  draws in each of 4 chains.}
+  keeps, for every draw, its in-sample error, \code{sigma}, the fixed effect
+  coefficients and the random effects' covariance factor, so that it is checked
+  as any other fit is (see \dQuote{Mixing check}) and \code{extract} gives
+  \code{sigma}, \code{Sigma} and \code{fixef}. Each value kept takes 8 bytes
+  a draw, about 32 KB at 1000 draws in each of 4 chains, so 200 coefficients
+  take about 6 MB.}
   \item{save_warmup}{Logical; when \code{FALSE} (the default) the warmup draws
   are not stored. In their place, per chain, the frozen sampler tuning (step
   size and diagonal inverse mass), a warmup-end position snapshot, and a
@@ -475,8 +476,8 @@ stan4bart(formula,
   gives a smaller step size and more gradient evaluations per transition; a
   lower value takes larger, cheaper steps. Raise it, to \code{0.95} for
   example, if R-hat values are high, most often with \code{hs()},
-  \code{hs_plus()} and \code{lasso()}. The R-hat of a coefficient \code{x} is
-  \code{dbarts::rhat(extract(fit, "fixef", combine_chains = FALSE)["x", , ])}.}
+  \code{hs_plus()} and \code{lasso()}. \code{summary} prints the R-hat of each
+  coefficient.}
   \item{init_r}{half-width of the interval, centered at zero, that the
   parametric sampler's initial position is drawn from uniformly, on the
   unconstrained scale; at least zero, default \code{2}. The group effects
@@ -923,12 +924,13 @@ stan4bart(formula,
     After each fit, the split rank-normalized R-hat (Vehtari et al., 2021, as
     \code{posterior::rhat}) is computed for \code{sigma} (not for a binary
     response), for the standard deviations of each grouping factor's random
-    effects, and for \code{fit}: each draw's in-sample root mean squared
+    effects, for \code{fit} and for each fixed effect coefficient
+    (\dQuote{\var{column} coef}). \code{fit} is each draw's in-sample root mean squared
     difference between the expected value and the response (on the probability
     scale for a binary response), weighted by \code{weights} when given, so
-    that a row of weight 0 does not count. Fixed effects, individual group effects and
-    trees are not checked. No warning is issued; \code{summary} prints all of
-    them on one line, as values with no flag (see
+    that a row of weight 0 does not count. Individual group effects and trees are
+    not checked. No warning is issued; \code{summary} prints all of
+    them, as values with no flag (see
     \code{\link{summary.stan4bartFit}} for how to read them). A single chain
     is checked by comparing its halves.
     Only the saved draws are read, never warmup, and a quantity that cannot be
@@ -937,7 +939,8 @@ stan4bart(formula,
     made, and stored per draw as \code{fit_rmse}, so no block of fits is built
     when the fit ends, whatever the response, \code{store}, offset or missing
     data. A fit made with \code{keep_fits = FALSE} keeps the draws of
-    \code{sigma} and of the random effects' covariance factor for the check,
+    \code{sigma}, of the fixed effect coefficients and of the random effects'
+    covariance factor for the check,
     and is checked as the same fit with its draws kept.
   }
 }
@@ -1004,19 +1007,20 @@ stan4bart(formula,
   \item{\code{mixing}}{named vector of the split R-hats of the checked
   quantities: \code{sigma}, one \dQuote{\var{group} sd} per grouping factor,
   or, for a factor with several predictors, one \dQuote{\var{group} sd
-  \var{predictor}} for each, and \code{fit}; \code{NA} for one that could not
-  be computed}
+  \var{predictor}} for each, \code{fit}, and one \dQuote{\var{column} coef}
+  per fixed effect coefficient; \code{NA} for one that could not be computed}
   \item{\code{fit_rmse}}{iterations by chains matrix of each draw's in-sample
   root mean squared difference between the expected value and the response
   (on the probability scale for a binary response), over the rows the fit
   used, weighted by \code{weights}: the square root of the sum of the
   weighted squared differences over the sum of the weights, so that a row of
   weight 0 does not count; present also when \code{keep_fits = FALSE}}
-  \item{\code{variance_pars}}{present only when \code{keep_fits = FALSE}: the
-  draws of \code{sigma} (row \code{aux.1}) and of the random effects'
-  covariance factor (rows \code{theta_L.}), an array of parameters by
-  iterations by chains, from which \code{extract} gives \code{sigma} and
-  \code{Sigma}}
+  \item{\code{kept_pars}}{present only when \code{keep_fits = FALSE}: the
+  draws of \code{sigma} (row \code{aux.1}), of the fixed effect coefficients
+  (rows \code{beta.}) and of the random effects' covariance factor (rows
+  \code{theta_L.}), an array of parameters by
+  iterations by chains, from which \code{extract} gives \code{sigma},
+  \code{Sigma} and \code{fixef}}
   \item{\code{warmup}}{a list of warmup samples, containing the same objects in
   the results subsection; present only when \code{save_warmup = TRUE}}
   \item{\code{adaptation}}{present when warmup was run and \code{save_warmup} is

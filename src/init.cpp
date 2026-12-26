@@ -156,10 +156,10 @@ namespace {
     /// written by the draw callback, which no ring or run length reaches, so a
     /// fit that keeps no draws has them too.
     std::vector<double> fitRmse;
-    /// Where the fit keeps no parametric draws, each draw's variance
-    /// parameters, Sampler::varianceRows of its row, by the phase's
+    /// Where the fit keeps no parametric draws, each draw's
+    /// Sampler::keptRows values of its row, by the phase's
     /// iteration: written as fitRmse is. Empty where the draws are kept.
-    std::vector<double> varianceParameters;
+    std::vector<double> keptParameters;
     /// Where the compiled callback writes its results for the phase in
     /// progress, a result per iteration: set for the phase's runs and NULL
     /// outside them.
@@ -215,10 +215,10 @@ namespace {
     bool keepTrees;
     
     bool keepFits;
-    /// The rows of a parametric draw that hold its variance parameters, the
-    /// residual standard deviation and the covariance factor, in row order:
+    /// The rows of a parametric draw that hold the residual standard
+    /// deviation, the fixed coefficients and the covariance factor, in row order:
     /// what a fit that keeps no draws keeps of them.
-    std::vector<std::size_t> varianceRows;
+    std::vector<std::size_t> keptRows;
     SEXP callback;
     SEXP callbackEnv;
     /// Whether the callback takes 0.0-13's three arguments, the training
@@ -646,7 +646,7 @@ namespace {
 
   /// The draw callback, at the draw that ends each iteration: records it, the
   /// fit less the offset it was drawn under, its in-sample error and, where
-  /// the fit keeps no draws, the parametric draw's variance parameters; hands
+  /// the fit keeps no draws, the parametric draw's kept rows; hands
   /// it to the chain's parametric part and then calls the user's compiled
   /// callback, if any, on it. This runs on dbarts' worker threads, where
   /// nothing may call R but Rf_pnorm5 and Rf_plogis (in inSampleRmse), which
@@ -672,11 +672,11 @@ namespace {
                   sampler.numPredictors * sizeof(std::uint32_t));
 
       chain.fitRmse[iter] = inSampleRmse(sampler, chain, draw->train);
-      if (!chain.varianceParameters.empty()) {
-        const std::size_t numRows = sampler.varianceRows.size();
+      if (!chain.keptParameters.empty()) {
+        const std::size_t numRows = sampler.keptRows.size();
         const double* row = chain.sampler->parameterRow(slot);
-        double* kept = chain.varianceParameters.data() + iter * numRows;
-        for (std::size_t i = 0; i < numRows; ++i) kept[i] = row[sampler.varianceRows[i]];
+        double* kept = chain.keptParameters.data() + iter * numRows;
+        for (std::size_t i = 0; i < numRows; ++i) kept[i] = row[sampler.keptRows[i]];
       }
 
       handOff(sampler, chain, fit, draw->latents);
@@ -706,21 +706,21 @@ namespace {
     return resultsExpr;
   }
 
-  /// The chain's kept variance parameters over the phase's \p numIter
+  /// The chain's kept parametric rows over the phase's \p numIter
   /// iterations, a matrix with a row per parameter named as in a parametric
   /// draw, unprotected on return.
-  SEXP createVarianceParametersExpr(const Sampler& sampler, const ParametricChain& chain, int numIter)
+  SEXP createKeptParametersExpr(const Sampler& sampler, const ParametricChain& chain, int numIter)
   {
-    const std::size_t numRows = sampler.varianceRows.size();
-    SEXP result = PROTECT(rc_newReal(chain.varianceParameters.size()));
+    const std::size_t numRows = sampler.keptRows.size();
+    SEXP result = PROTECT(rc_newReal(chain.keptParameters.size()));
     rc_setDims(result, static_cast<int>(numRows), numIter, -1);
-    std::memcpy(REAL(result), chain.varianceParameters.data(),
-                chain.varianceParameters.size() * sizeof(double));
+    std::memcpy(REAL(result), chain.keptParameters.data(),
+                chain.keptParameters.size() * sizeof(double));
     SEXP dimNames = PROTECT(rc_newList(2));
     SEXP rowNames = rc_newCharacter(numRows);
     SET_VECTOR_ELT(dimNames, 0, rowNames);
     for (std::size_t i = 0; i < numRows; ++i)
-      SET_STRING_ELT(rowNames, i, Rf_mkChar(sampler.parameterNames[sampler.varianceRows[i]]));
+      SET_STRING_ELT(rowNames, i, Rf_mkChar(sampler.parameterNames[sampler.keptRows[i]]));
     rc_setDimNames(result, dimNames);
     UNPROTECT(2);
     return result;
@@ -931,8 +931,9 @@ extern "C" {
     for (std::size_t i = 0; i < sampler.parameterNames.size(); ++i) {
       const char* name = sampler.parameterNames[i];
       if (std::strcmp(name, "aux.1") == 0 ||
+          std::strncmp(name, "beta.", 5) == 0 || std::strncmp(name, "gamma.", 6) == 0 ||
           std::strncmp(name, thetaPrefix, sizeof thetaPrefix - 1) == 0)
-        sampler.varianceRows.push_back(i);
+        sampler.keptRows.push_back(i);
     }
     // only now that nothing above can refuse does the fit take the engine
     sampler.bartSampler = bartSampler;
@@ -1158,8 +1159,8 @@ extern "C" {
       ParametricChain& chain(sampler.chains[c]);
       chain.sampler->sample_writer.resize(chain.sampler->num_pars, numStorageSamples);
       chain.fitRmse.assign(static_cast<std::size_t>(numIter), 0.0);
-      chain.varianceParameters.assign(sampler.keepFits ? 0 :
-        static_cast<std::size_t>(numIter) * sampler.varianceRows.size(), 0.0);
+      chain.keptParameters.assign(sampler.keepFits ? 0 :
+        static_cast<std::size_t>(numIter) * sampler.keptRows.size(), 0.0);
       chain.failed = false;
       chain.error.clear();
     }
@@ -1204,14 +1205,14 @@ extern "C" {
     
     SEXP resultExpr = PROTECT(rc_newList(numChains));
     ++protectCount;
-    // per chain, list(stan, bart, variance_pars, callback, fit_rmse): the
-    // first two where the fits are kept, the variance parameters where they
+    // per chain, list(stan, bart, kept_pars, callback, fit_rmse): the
+    // first two where the fits are kept, the kept parametric rows where they
     // are not and the model has any, and the callback's where there is one
     const bool hasCallback = callbackResults != R_NilValue;
     for (std::size_t c = 0; c < numChains; ++c) {
       const ParametricChain& chain(sampler.chains[c]);
-      const bool hasVariance = !chain.varianceParameters.empty();
-      const std::size_t length = (sampler.keepFits ? 2 : 0) + (hasVariance ? 1 : 0) +
+      const bool hasKept = !chain.keptParameters.empty();
+      const std::size_t length = (sampler.keepFits ? 2 : 0) + (hasKept ? 1 : 0) +
         (hasCallback ? 1 : 0) + 1;
       SEXP chainExpr = PROTECT(rc_newList(length));
       SEXP namesExpr = PROTECT(rc_newCharacter(length));
@@ -1222,9 +1223,9 @@ extern "C" {
         SET_VECTOR_ELT(chainExpr, i, VECTOR_ELT(bartResultsExpr, c));
         SET_STRING_ELT(namesExpr, i++, Rf_mkChar("bart"));
       }
-      if (hasVariance) {
-        SET_VECTOR_ELT(chainExpr, i, createVarianceParametersExpr(sampler, chain, numIter));
-        SET_STRING_ELT(namesExpr, i++, Rf_mkChar("variance_pars"));
+      if (hasKept) {
+        SET_VECTOR_ELT(chainExpr, i, createKeptParametersExpr(sampler, chain, numIter));
+        SET_STRING_ELT(namesExpr, i++, Rf_mkChar("kept_pars"));
       }
       if (hasCallback) {
         SET_VECTOR_ELT(chainExpr, i, VECTOR_ELT(callbackResults, c));

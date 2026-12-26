@@ -343,12 +343,12 @@ require_kept_trees <- function(object, what) {
 }
 
 # Stops where a fit made with keep_fits = FALSE, which stores of the draws
-# only the variance parameters and its callback's, is asked for a type other
-# than those: the BART component alone is replayed from the kept trees, at
-# the rows asked for.
+# only sigma, the fixed coefficients, the covariance factor and its callback's,
+# is asked for a type other than those: the BART component alone is replayed
+# from the kept trees, at the rows asked for.
 refuse_unstored_draws <- function(object, type, verb) {
   if (!is.null(object$stan) || type == "callback" ||
-      (type %in% c("sigma", "Sigma") && !is.null(object$variance_pars)))
+      (type %in% c("fixef", "sigma", "Sigma") && !is.null(object$kept_pars)))
     return(invisible(NULL))
   if (type != "indiv.bart")
     stop(verb, " with type '", type, "' reads the fit's draws, which keep_fits = FALSE does not store",
@@ -568,8 +568,8 @@ extract.stan4bartFit <-
   if (type == "k" && is.null(object$k))
     stop("cannot extract 'k': model was not fit with leaf sensitivity as a modeled parameter")
   
-  # keep_fits = FALSE keeps the variance parameters' draws alone
-  draws <- if (is.null(object$stan)) "variance_pars" else "stan"
+  # keep_fits = FALSE keeps a few parametric draws alone, in kept_pars
+  draws <- if (is.null(object$stan)) "kept_pars" else "stan"
   parameters <- as.character(dimnames(object[[draws]])[[1L]])
   fixef_parameters <- grep("^(beta|gamma)\\.", parameters)
   ranef_parameters <- startsWith(parameters, "b.")
@@ -579,7 +579,7 @@ extract.stan4bartFit <-
   if (type == "fixef") {
     if (!any(fixef_parameters))
       stop("cannot extract fixef for model with no unmodeled parameters")
-    result <- get_samples(object$stan[fixef_parameters,,,drop = FALSE],
+    result <- get_samples(object[[draws]][fixef_parameters,,,drop = FALSE],
                            include_warmup, only_warmup)
     dimnames(result)[[1L]] <- colnames(object$X)
     names(dimnames(result))[1L] <- "predictor"

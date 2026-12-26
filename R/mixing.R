@@ -1,9 +1,9 @@
 # End-of-fit mixing check. The split rank-normalized R-hat of Vehtari, Gelman,
 # Simpson, Carpenter and Buerkner (2021), as posterior::rhat computes it, of
-# the few quantities a fit is judged by: sigma, each grouping factor's
-# standard deviations, and the in-sample RMSE of the expected value. Fixed
-# effects are redundantly parameterized with the BART component and group
-# effects are many, so neither is checked.
+# the few quantities a fit is judged by: sigma, each fixed coefficient, each
+# grouping factor's standard deviations, and the in-sample RMSE of the expected
+# value. Group effects are many, so they are not checked. A fit with a BART
+# component has no fixed intercept.
 
 # Each chain cut in two, the middle draw of an odd length dropped.
 split_halves <- function(x)
@@ -62,13 +62,15 @@ set_rhat <- function(result, name, rhat)
 
 # Named vector of the R-hats of a fit's checked quantities: "sigma" unless
 # the response is binary, "<factor> sd" per grouping factor (with the predictor
-# appended for a factor with several, over all of its terms), and "fit", the
-# per-draw weighted in-sample RMSE the sampling loop took. A fit made with
-# keep_fits = FALSE keeps sigma's and the covariance factor's draws for it.
+# appended for a factor with several, over all of its terms), "fit", the
+# per-draw weighted in-sample RMSE the sampling loop took, and last, since they
+# can be many, "<column> coef" per fixed coefficient. A fit made with keep_fits = FALSE keeps the draws of
+# sigma, the coefficients and the covariance factor for it.
 fit_mixing <- function(object)
 {
   result <- numeric()
-  parameters <- as.character(dimnames(object$stan %ORifNULL% object$variance_pars)[[1L]])
+  draws <- object$stan %ORifNULL% object$kept_pars
+  parameters <- as.character(dimnames(draws)[[1L]])
   if ("aux.1" %in% parameters)
     result["sigma"] <- split_rhat(extract(object, "sigma", combine_chains = FALSE))
 
@@ -88,15 +90,30 @@ fit_mixing <- function(object)
 
   if (!is.null(object$fit_rmse))
     result["fit"] <- split_rhat(object$fit_rmse)
+
+  coefficients <- grep("^(beta|gamma)\\.", parameters)
+  for (i in seq_along(coefficients))
+    result[paste(colnames(object$X)[i], "coef")] <-
+      split_rhat(matrix(draws[coefficients[i], , ], dim(draws)[2L]))
   result
 }
 
-# The R-hat line of a summary, each quantity followed by its value as it is,
-# and the line that says what an NA says.
-format_mixing <- function(mixing)
+# The R-hats of a summary, each quantity followed by its value as it is, broken
+# between quantities where the line would pass 'width', and the line that says
+# what an NA says.
+format_mixing <- function(mixing, width = getOption("width"))
 {
   values <- ifelse(is.na(mixing), "NA", formatC(mixing, digits = 2L, format = "f"))
-  c(paste0("R-hat: ", paste(names(mixing), values, collapse = ", ")),
+  items <- paste0(names(mixing), " ", values, rep(c(",", ""), c(length(mixing) - 1L, 1L)))
+  lines <- paste("R-hat:", items[1L])
+  for (item in items[-1L]) {
+    last <- length(lines)
+    if (nchar(lines[last], "width") + 1L + nchar(item, "width") < width)
+      lines[last] <- paste(lines[last], item)
+    else
+      lines <- c(lines, paste0("  ", item))
+  }
+  c(lines,
     if (anyNA(mixing))
       paste0("NA: could not be checked",
              if (length(reasons <- unique(attr(mixing, "reasons"))))

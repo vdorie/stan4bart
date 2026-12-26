@@ -58,7 +58,7 @@ args <- list(data = d, cores = 2L, verbose = -1L, seed = 3L, iter = 300L, warmup
 # prints them on one line, with no flag
 fit <- NULL
 expect_silent(fit <- do.call(fit_stan4bart, c(list(y ~ x1 + bart(xb) + (1 | g)), args)))
-expect_equal(names(fit$mixing), c("sigma", "g sd", "fit"))
+expect_equal(names(fit$mixing), c("sigma", "g sd", "fit", "x1 coef"))
 expect_true(all(is.finite(fit$mixing)))
 out <- capture.output(print(summary(fit)))
 line <- grep("^R-hat: ", out, value = TRUE)
@@ -69,9 +69,9 @@ expect_false(any(grepl("R-hat", capture.output(print(fit)))))
 
 # a fit with no grouping factor has no group sd; a binary fit has no sigma
 fit <- do.call(fit_stan4bart, c(list(y ~ x1 + bart(xb)), args))
-expect_equal(names(fit$mixing), c("sigma", "fit"))
+expect_equal(names(fit$mixing), c("sigma", "fit", "x1 coef"))
 fit <- do.call(fit_stan4bart, c(list(z ~ x1 + bart(xb) + (1 | g)), args))
-expect_equal(names(fit$mixing), c("g sd", "fit"))
+expect_equal(names(fit$mixing), c("g sd", "fit", "x1 coef"))
 
 # one chain is checked too, by comparing its halves
 fit <- NULL
@@ -99,6 +99,38 @@ expect_false(grepl("*", line, fixed = TRUE))
 expect_false(any(grepl("over 1", out)))
 # print() of the fit says nothing of it
 expect_false(any(grepl("R-hat|over 1.1", capture.output(print(fit)))))
+
+# each fixed coefficient is on the line, under its column's name, with the value
+# of its draws as extract() gives them. Two fits that have not mixed: one
+# chain's draws of a coefficient are moved apart by hand, under a laplace()
+# prior and, with two coefficients, a binary response and QR = TRUE
+d$x2 <- rnorm(n)
+for (case in list(list(form = y ~ x1 + bart(xb) + (1 | g), extra = list(prior = quote(laplace())), moved = "x1"),
+                  list(form = z ~ x1 + x2 + bart(xb) + (1 | g), extra = list(QR = TRUE), moved = "x2"))) {
+  fit <- do.call(fit_stan4bart, c(list(case$form), modifyList(args, list(data = d)), case$extra))
+  draws <- extract(fit, "fixef", combine_chains = FALSE)
+  for (column in dimnames(draws)[[1L]])
+    expect_identical(fit$mixing[[paste(column, "coef")]], split_rhat(draws[column, , ]), info = column)
+  row <- paste0("beta.", match(case$moved, colnames(fit$X)))
+  fit$stan[row, , 1L] <- fit$stan[row, , 1L] + 10 * sd(fit$stan[row, , ])
+  fit$mixing <- fit_mixing(fit)
+  label <- paste(case$moved, "coef")
+  expect_true(fit$mixing[[label]] > 1.5, info = label)
+  expect_true(any(grepl(sprintf("%s %.2f", label, fit$mixing[[label]]),
+                        capture.output(print(summary(fit))), fixed = TRUE)), info = label)
+}
+
+# a column named as another quantity is keeps its own entry
+d$fit <- d$x1
+fit <- do.call(fit_stan4bart, c(list(y ~ fit + bart(xb)), modifyList(args, list(data = d))))
+expect_equal(names(fit$mixing), c("sigma", "fit", "fit coef"))
+
+# many quantities are broken between them, never inside one
+many <- structure(rep(1, 30L), names = paste0("predictor", 1:30, " coef"))
+lines <- format_mixing(many, width = 80L)
+expect_true(length(lines) > 1L && all(nchar(lines) < 80L))
+expect_identical(gsub(" +", " ", paste(lines, collapse = " ")),
+                 paste("R-hat:", paste(names(many), "1.00", collapse = ", ")))
 
 # a real fit too short to mix raises no warning, whatever verbose says; its
 # R-hats are stored, and its summary prints them
@@ -260,10 +292,11 @@ for (resp in c("y", "z")) for (na in list(na.exclude, na.omit)) {
 # the check reads no design: a fit whose designs are gone, which the block
 # replay refused with an NA and its reason, has the value it had
 fit <- do.call(fit_stan4bart, c(list(y ~ x1 + bart(xb) + (1 | g)), args))
-for (strip in list(function(f) { f$reTrms$Zt <- NULL; f }, function(f) { f$X <- NULL; f })) {
+# (the coefficients' names are the design's columns, so it keeps those)
+for (strip in list(function(f) { f$reTrms$Zt <- NULL; f }, function(f) { f$X <- f$X[0L, , drop = FALSE]; f })) {
   broken <- strip(fit)
   mixing <- fit_mixing(broken)
-  expect_equal(names(mixing), c("sigma", "g sd", "fit"))
+  expect_equal(names(mixing), c("sigma", "g sd", "fit", "x1 coef"))
   expect_identical(mixing, fit$mixing)
   expect_null(attr(mixing, "reasons"))
 }
@@ -279,34 +312,34 @@ expect_identical(with_test$fit_rmse, fit$fit_rmse)
 bare <- do.call(fit_stan4bart, c(list(y ~ x1 + bart(xb) + (1 | g)), args, list(keep_fits = FALSE)))
 expect_null(bare$stan)
 expect_null(bare$bart_train)
-expect_identical(dimnames(bare$variance_pars)[[1L]], c("aux.1", "theta_L.1"))
-expect_identical(bare$variance_pars, fit$stan[c("aux.1", "theta_L.1"), , , drop = FALSE])
-expect_equal(names(bare$mixing), c("sigma", "g sd", "fit"))
+expect_identical(dimnames(bare$kept_pars)[[1L]], c("aux.1", "beta.1", "theta_L.1"))
+expect_identical(bare$kept_pars, fit$stan[c("aux.1", "beta.1", "theta_L.1"), , , drop = FALSE])
+expect_equal(names(bare$mixing), c("sigma", "g sd", "fit", "x1 coef"))
 expect_identical(bare$mixing, fit$mixing)
 expect_identical(bare$fit_rmse, fit$fit_rmse)
+expect_identical(extract(bare, "fixef"), extract(fit, "fixef"))
+expect_identical(extract(bare, "fixef", combine_chains = FALSE), extract(fit, "fixef", combine_chains = FALSE))
 out <- capture.output(print(summary(bare)))
 expect_equal(grep("^R-hat: ", out, value = TRUE), format_mixing(bare$mixing)[1L])
 
 # so too with random slopes, whose covariance factor has three values, a
 # binary response, which has no sigma, and saved warmup draws, whose own are
-# kept; a binary fit with no grouping factor keeps none and checks the fit
+# kept; a binary fit with no grouping factor keeps the coefficient's alone
 d$x2 <- rnorm(n)
 for (form in list(y ~ x1 + bart(xb) + (1 + x2 | g), z ~ x1 + bart(xb) + (1 | g), z ~ x1 + bart(xb))) {
   info <- deparse(form)
   pair <- lapply(c(TRUE, FALSE), function(keep_fits)
     do.call(fit_stan4bart, c(list(form), modifyList(args, list(data = d)),
                              list(keep_fits = keep_fits, save_warmup = TRUE))))
-  rows <- grep("^(aux\\.1|theta_L\\.)", dimnames(pair[[1L]]$stan)[[1L]], value = TRUE)
+  rows <- grep("^(aux\\.1|beta\\.|theta_L\\.)", dimnames(pair[[1L]]$stan)[[1L]], value = TRUE)
   expect_identical(pair[[2L]]$mixing, pair[[1L]]$mixing, info = info)
   expect_identical(pair[[2L]]$warmup$fit_rmse, pair[[1L]]$warmup$fit_rmse, info = info)
-  if (length(rows) == 0L) {
-    expect_null(pair[[2L]]$variance_pars, info = info)
-    expect_equal(names(pair[[2L]]$mixing), "fit", info = info)
-    next
-  }
-  expect_identical(pair[[2L]]$variance_pars, pair[[1L]]$stan[rows, , , drop = FALSE], info = info)
-  expect_identical(pair[[2L]]$warmup$variance_pars, pair[[1L]]$warmup$stan[rows, , , drop = FALSE],
+  expect_identical(pair[[2L]]$kept_pars, pair[[1L]]$stan[rows, , , drop = FALSE], info = info)
+  expect_identical(pair[[2L]]$warmup$kept_pars, pair[[1L]]$warmup$stan[rows, , , drop = FALSE],
                    info = info)
+  expect_identical(extract(pair[[2L]], "fixef", include_warmup = "only"),
+                   extract(pair[[1L]], "fixef", include_warmup = "only"), info = info)
+  if (!any(startsWith(rows, "theta_L."))) next
   expect_identical(extract(pair[[2L]], "Sigma", include_warmup = TRUE),
                    extract(pair[[1L]], "Sigma", include_warmup = TRUE), info = info)
 }
@@ -317,9 +350,9 @@ callback <- function(draw) draw$parameters[["aux.1"]]
 pair <- lapply(c(TRUE, FALSE), function(keep_fits)
   do.call(fit_stan4bart, c(list(y ~ x1 + bart(xb) + (1 + x2 | g)), modifyList(args, list(data = d)),
                            list(keep_fits = keep_fits, save_warmup = TRUE, callback = callback))))
-rows <- c("aux.1", "theta_L.1", "theta_L.2", "theta_L.3")
-expect_true(dim(pair[[2L]]$variance_pars)[2L] > 100L && dim(pair[[2L]]$warmup$variance_pars)[2L] > 100L)
-expect_identical(pair[[2L]]$variance_pars, pair[[1L]]$stan[rows, , , drop = FALSE])
-expect_identical(pair[[2L]]$warmup$variance_pars, pair[[1L]]$warmup$stan[rows, , , drop = FALSE])
+rows <- c("aux.1", "beta.1", "theta_L.1", "theta_L.2", "theta_L.3")
+expect_true(dim(pair[[2L]]$kept_pars)[2L] > 100L && dim(pair[[2L]]$warmup$kept_pars)[2L] > 100L)
+expect_identical(pair[[2L]]$kept_pars, pair[[1L]]$stan[rows, , , drop = FALSE])
+expect_identical(pair[[2L]]$warmup$kept_pars, pair[[1L]]$warmup$stan[rows, , , drop = FALSE])
 expect_identical(pair[[2L]]$mixing, pair[[1L]]$mixing)
 expect_identical(pair[[2L]]$callback, pair[[1L]]$callback)

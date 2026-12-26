@@ -47,9 +47,7 @@
   steps. No message is issued for a fit with no adaptation record, e.g. one run
   with \code{warmup = 0}, nor under the priors \code{hs}, \code{hs_plus},
   \code{lasso} and \code{product_normal}, where 40 steps and
-  more go with good mixing. The R-hat values in \code{summary} do not cover the
-  fixed effects: see \code{adapt_delta} in \code{\link{stan4bart}} for the
-  R-hat of a coefficient.
+  more go with good mixing.
 
   \code{summary} additionally returns an object of class
   \code{summary.stan4bartFit}, printed by \code{print.summary.stan4bartFit},
@@ -57,8 +55,8 @@
   and sampling mean leapfrog counts, and the fit's R-hats, which are the
   numbers of the mixing check (see \dQuote{Mixing check} in
   \code{\link{stan4bart}}): one compact line such as
-  \code{R-hat: sigma 1.00, g sd 1.01, fit 1.00}, each value as it is, with no
-  star, bar or note, and \code{NA: could not be checked}, with the reason
+  \code{R-hat: sigma 1.00, g sd 1.01, fit 1.00, x1 coef 1.00}, broken between
+  quantities when long, each value as it is, with no star, bar or note, and \code{NA: could not be checked}, with the reason
   when a computation failed, when a value is \code{NA}. \code{print} is
   unchanged.
 
@@ -69,7 +67,9 @@
   single row's prediction, so values above 1 there are expected, and no
   single bar says whether a fit is usable. Averaged estimands, such as the
   mean prediction over a subgroup or a contrast between two subgroups, mix far
-  better, so read R-hat on the estimand you report. \code{extract} with
+  better, so read R-hat on the estimand you report. A coefficient you report is
+  such an estimand: a value well above 1 says that its chains disagree, so run
+  the fit longer or raise \code{adapt_delta}. \code{extract} with
   \code{combine_chains = FALSE} gives each chain's draws of the expected
   value; the example computes R-hat of a contrast of subgroup means with them
   and \code{dbarts::rhat}. Call both with the \code{dbarts::} prefix, as

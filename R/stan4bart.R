@@ -632,17 +632,17 @@ package_samples <- function(chain_results, bart_var_names, store = "fits") {
     }
   }
 
-  # keep_fits = FALSE keeps of the parametric draws the variance parameters
-  # alone: sigma and the covariance factor, in the stan block's layout
-  if (!is.null(chain_results[[1L]]$sample$variance_pars)) {
-    variance_names <- dimnames(chain_results[[1L]]$sample$variance_pars)[[1L]]
-    bind_variance <- function(phase, n_draws)
-      array(sapply(seq_len(n_chains), function(i_chains) chain_results[[i_chains]][[phase]]$variance_pars),
-            dim = c(length(variance_names), n_draws, n_chains),
-            dimnames = list(parameters = variance_names, iterations = NULL, chain = chain_names))
-    result$variance_pars <- bind_variance("sample", dim(chain_results[[1L]]$sample$variance_pars)[2L])
+  # keep_fits = FALSE keeps of the parametric draws sigma, the fixed
+  # coefficients and the covariance factor alone, in the stan block's layout
+  if (!is.null(chain_results[[1L]]$sample$kept_pars)) {
+    kept_names <- dimnames(chain_results[[1L]]$sample$kept_pars)[[1L]]
+    bind_kept <- function(phase, n_draws)
+      array(sapply(seq_len(n_chains), function(i_chains) chain_results[[i_chains]][[phase]]$kept_pars),
+            dim = c(length(kept_names), n_draws, n_chains),
+            dimnames = list(parameters = kept_names, iterations = NULL, chain = chain_names))
+    result$kept_pars <- bind_kept("sample", dim(chain_results[[1L]]$sample$kept_pars)[2L])
     if (!is.na(n_warmup) && n_warmup > 0L)
-      warmup$variance_pars <- bind_variance("warmup", n_warmup)
+      warmup$kept_pars <- bind_kept("warmup", n_warmup)
   }
 
   if (!is.null(chain_results[[1L]]$sample$callback)) {

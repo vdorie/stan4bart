@@ -293,18 +293,19 @@
   example.
 
 * A fit is checked for mixing when it finishes: the split rank-normalized
-  R-hat (Vehtari et al., 2021) of `sigma`, of each grouping factor's
-  standard deviations, and of the in-sample RMSE of the expected value
-  against the response, one chain included (its halves are compared). They
-  are stored in `fit$mixing`, and `summary()` prints them on one line as
+  R-hat (Vehtari et al., 2021) of `sigma`, of each grouping factor's standard
+  deviations, of the in-sample RMSE of the expected value against the response,
+  and of each fixed effect coefficient, one chain included (its halves are
+  compared). They are stored in `fit$mixing`, and `summary()` prints them as
   values, with no star, bar or note: at the defaults BART's chains routinely
-  disagree on these quantities, so `?summary.stan4bartFit` says to read
-  R-hat on the estimand you report. No warning is issued. The in-sample error is taken in the sampling
-  loop and stored per draw as `fit$fit_rmse`, so it costs no memory at the
-  end of a fit, is checked also under `keep_fits = FALSE`, and is unweighted,
-  with the value the expected value's draws give whatever the offset,
-  `na.exclude` or `store`. Fixed effects, group
-  effects and trees are not checked, being redundantly parameterized or many.
+  disagree on `sigma`, the standard deviations and the RMSE, so
+  `?summary.stan4bartFit` says to read R-hat on the estimand you report. No
+  warning is issued. The in-sample error is taken in the sampling loop and
+  stored per draw as `fit$fit_rmse`, so it costs no memory at the end of a
+  fit, is checked also under `keep_fits = FALSE`, and is weighted by the
+  fit's `weights`, with the value the expected value's draws give whatever the
+  offset, `na.exclude` or `store`. Group effects and trees are not checked,
+  being many.
 
 * `residuals()` works on a `stan4bart` fit, returning the response residuals
   on the training rows: the observed response less `fitted(type = "ev")`.

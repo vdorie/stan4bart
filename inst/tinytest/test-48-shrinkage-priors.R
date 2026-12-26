@@ -119,7 +119,8 @@ for (name in names(priors)) {
   # what a fit keeps, and what a callback is given
   plain <- default_fit()
   expect_equal(extract(default_fit(store = "trees"), "ev"), extract(plain, "ev"), tolerance = 1e-6, info = name)
-  expect_identical(rownames(default_fit(keep_fits = FALSE)$variance_pars), c("aux.1", "theta_L.1"), info = name)
+  expect_identical(rownames(default_fit(keep_fits = FALSE)$kept_pars),
+                   c("aux.1", "beta.1", "beta.2", "theta_L.1"), info = name)
   given <- default_fit(callback = function(draw) draw$parameters)
   expect_false(any(grepl(latent, dimnames(given$callback)[[1L]])), info = name)
   expect_identical(c(given$callback["beta.1", , ]), c(extract(plain, "fixef")["x1", ]), info = name)

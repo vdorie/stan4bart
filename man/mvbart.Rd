@@ -235,8 +235,8 @@ mvbart(formula,
   et al., 2021) of each outcome's error standard deviation, \dQuote{\var{y} sd},
   and of its in-sample fit, \dQuote{\var{y} fit}, the draw-by-draw root mean
   squared difference between the trees' fit and the response. A single chain
-  is checked by comparing its halves. \code{summary} prints them on one line,
-  as values with no flag.}
+  is checked by comparing its halves. \code{summary} prints them as values with
+  no flag.}
   \item{\code{call}, \code{formula}, \code{terms}}{the matched call, formula, and
   model terms.}
 
