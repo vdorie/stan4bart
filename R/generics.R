@@ -345,11 +345,12 @@ require_kept_trees <- function(object, what) {
 
 # Stops where a fit made with keep_fits = FALSE, which stores of the draws
 # only sigma, the fixed coefficients, the covariance factor and its callback's,
-# is asked for a type other than those: the BART component alone is replayed
-# from the kept trees, at the rows asked for.
+# is asked for a type that reads others: the fixed part is computed from the
+# coefficients, and the BART component alone is replayed from the kept trees,
+# at the rows asked for.
 refuse_unstored_draws <- function(object, type, verb) {
   if (!is.null(object$stan) || type == "callback" ||
-      (type %in% c("fixef", "sigma", "Sigma") && !is.null(object$kept_pars)))
+      (type %in% c("fixef", "indiv.fixef", "sigma", "Sigma") && !is.null(object$kept_pars)))
     return(invisible(NULL))
   if (type != "indiv.bart")
     stop(verb, " with type '", type, "' reads the fit's draws, which keep_fits = FALSE does not store",
@@ -360,7 +361,8 @@ refuse_unstored_draws <- function(object, type, verb) {
 # The parts a fit's expected value is made of: those the model has and its
 # offset does not replace.
 model_parts <- function(object)
-  c(fixef = any(grepl("^(beta|gamma)\\.", dimnames(object$stan)[[1L]])) && !offset_replaces(object, "fixef"),
+  c(fixef = any(grepl("^(beta|gamma)\\.", dimnames(object$stan %ORifNULL% object$kept_pars)[[1L]])) &&
+      !offset_replaces(object, "fixef"),
     ranef = length(object$reTrms) > 0L && !offset_replaces(object, "ranef"),
     bart  = !offset_replaces(object, "bart"))
 
@@ -425,7 +427,7 @@ predict_bart_chains <- function(object, X) {
 # the sampler holding them. Used wherever the readers previously indexed
 # dim(object$bart_train)[2:3].
 bart_sample_chain_dims <- function(object) {
-  for (comp in list(object$bart_train, object$bart_varcount, object$stan)) {
+  for (comp in list(object$bart_train, object$bart_varcount, object$stan, object$kept_pars)) {
     d <- dim(comp)
     if (!is.null(d)) return(c(d[2L], d[3L]))
   }

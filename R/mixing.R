@@ -64,8 +64,9 @@ set_rhat <- function(result, name, rhat)
 # the response is binary, "<factor> sd" per grouping factor (with the predictor
 # appended for a factor with several, over all of its terms), "fit", the
 # per-draw weighted in-sample RMSE the sampling loop took, and last, since they
-# can be many, "<column> coef" per fixed coefficient. A fit made with keep_fits = FALSE keeps the draws of
-# sigma, the coefficients and the covariance factor for it.
+# can be many, "<column> coef" per fixed coefficient. A fit made with
+# keep_fits = FALSE keeps the draws of sigma, the coefficients and the
+# covariance factor for it.
 fit_mixing <- function(object)
 {
   result <- numeric()

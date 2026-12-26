@@ -900,8 +900,9 @@
   allocated with `n_predictors^2` rows instead of `n_predictors`; and the
   Cholesky factor was both transposed at construction and applied with
   `crossprod`, so the draws carried covariance `R R'` rather than the
-  target `Sigma` (equal only when `Sigma` is diagonal). It works whatever
-  units the slope's predictor is in, times in seconds included.
+  target `Sigma` (equal only when `Sigma` is diagonal). Such a
+  prediction now works whatever units the slope's predictor is in, times in
+  seconds included.
 
 * Fixed `predict` capturing a positionally-supplied `type` as `offset`:
   `predict(fit, newdata, "ev")` either errored on a non-numeric addition or,

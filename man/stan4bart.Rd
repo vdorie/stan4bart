@@ -271,7 +271,7 @@ stan4bart(formula,
   keeps, for every draw, its in-sample error, \code{sigma}, the fixed effect
   coefficients and the random effects' covariance factor, so that it is checked
   as any other fit is (see \dQuote{Mixing check}) and \code{extract} gives
-  \code{sigma}, \code{Sigma} and \code{fixef}. Each value kept takes 8 bytes
+  \code{sigma}, \code{Sigma}, \code{fixef} and \code{indiv.fixef}. Each value kept takes 8 bytes
   a draw, about 32 KB at 1000 draws in each of 4 chains, so 200 coefficients
   take about 6 MB.}
   \item{save_warmup}{Logical; when \code{FALSE} (the default) the warmup draws
