@@ -141,11 +141,11 @@ namespace {
     /// its type says.
     std::vector<double> stanOffset;
     /// Under the logit reference (Sampler::logitReference), the parametric
-    /// part's response (y - 1/2) / omega, from each draw's Polya-Gamma
+    /// part's response w (y - 1/2) / omega, from each draw's Polya-Gamma
     /// precisions omega; empty otherwise.
     std::vector<double> stanResponse;
-    /// Under the logit reference, the parametric part's weights w omega, from
-    /// the same precisions; empty otherwise.
+    /// Under the logit reference, the parametric part's weights omega, the
+    /// same precisions; empty otherwise.
     std::vector<double> stanWeights;
     /// Where the draw callback records the run in progress: valid only
     /// during the run whose list it was aimed at.
@@ -366,9 +366,10 @@ namespace {
   /// latents its response. A logit response's parametric part reads the
   /// observed 0 or 1 and latents is NULL, except under the logit reference
   /// (Sampler::logitReference), where latents are the Polya-Gamma precisions
-  /// omega the draw's trees were drawn from and become its weights w omega and
-  /// its response (y - 1/2) / omega. Throws where a row of nonzero weight has
-  /// no positive, finite precision.
+  /// omega the draw's trees were drawn from. A row of weight w stands for w
+  /// observations and its omega is the sum of their precisions, so omega is the
+  /// row's weight as it comes and w (y - 1/2) / omega its response. Throws
+  /// where a row of nonzero weight has no positive, finite precision.
   void handOff(const Sampler& sampler, ParametricChain& chain, const double* fit,
                const double* latents)
   {
@@ -396,8 +397,8 @@ namespace {
         if (!(latents[j] > 0.0) || !std::isfinite(latents[j]))
           throw std::runtime_error("the BART sampler handed over a Polya-Gamma precision that is not "
                                    "positive and finite");
-        chain.stanWeights[j] = w * latents[j];
-        chain.stanResponse[j] = (sampler.response[j] - 0.5) / latents[j];
+        chain.stanWeights[j] = latents[j];
+        chain.stanResponse[j] = w * (sampler.response[j] - 0.5) / latents[j];
       }
       chain.sampler->setWeights(chain.stanWeights.data());
       chain.sampler->setResponse(chain.stanResponse.data());

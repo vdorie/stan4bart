@@ -213,14 +213,15 @@ if (level_move_supported(family = binomial)) {
 # ---- the logit reference ---------------------------------------------------
 # The option stan4bart.logit_reference, for tests only, has a logit fit's
 # parametric step condition on the forest's Polya-Gamma precisions omega, a
-# Gaussian at sd 1 with weights omega on (y - 1/2) / omega. Off logit it
-# changes nothing; on logit it is another sampler of the same posterior.
+# Gaussian at sd 1 with weights omega on w (y - 1/2) / omega, for a row of
+# weight w. Off logit it changes nothing; on logit it is another sampler of the
+# same posterior.
+with_reference <- function(value, expr) {
+  op <- options(stan4bart.logit_reference = value)
+  on.exit(options(op))
+  expr
+}
 if (at_home()) local({
-  with_reference <- function(value, expr) {
-    op <- options(stan4bart.logit_reference = value)
-    on.exit(options(op))
-    expr
-  }
   same_draws <- function(on, off, what) {
     expect_identical(on$stan, off$stan, info = what)
     expect_identical(on$bart_train, off$bart_train, info = what)
@@ -252,6 +253,46 @@ if (at_home()) local({
   expect_true(abs(mean(scale_on) - mean(scale_off)) < 0.4 * sd(scale_off),
               info = sprintf("the group sd: mean %.3f under the reference, %.3f off it, sd %.3f",
                              mean(scale_on), mean(scale_off), sd(scale_off)))
+})
+
+# Both samplers against the exact posterior at counts for weights, which dbarts'
+# logistic model takes and stan4bart() refuses, so they are put in past the
+# refusal. A forest whose leaves are held at zero, by a prior sd of 0.001 or so,
+# leaves one coefficient with a N(0, (2.5 / sd(x))^2) prior under the likelihood
+# prod_i plogis((2 y_i - 1) x_i beta)^w_i, whose mean and sd are integrals over
+# a line. The weights run to 6: with omega weighted by its count once more, the
+# reference's coefficient came out at 0.175, its sd 0.086, where the exact ones
+# are 0.805 and 0.197.
+if (at_home()) local({
+  set.seed(239)
+  n <- 60L
+  data <- data.frame(x = rnorm(n), u = runif(n), w = rep_len(c(0, 1, 2, 3, 6), n))
+  data$yb <- rbinom(n, 1L, plogis(0.8 * data$x))
+  object <- stan4bart(yb ~ bart(u) + x, data, family = binomial, iter = 0L)
+  object$weights <- data$w
+  x <- data$x - mean(data$x)
+  log_posterior <- Vectorize(function(beta)
+    sum(data$w * plogis((2 * data$yb - 1) * x * beta, log.p = TRUE)) +
+      dnorm(beta, 0, 2.5 / sd(data$x), log = TRUE))
+  mode <- optimize(log_posterior, c(-10, 10), maximum = TRUE, tol = 1e-8)
+  moment <- function(power) integrate(function(beta)
+    beta^power * exp(log_posterior(beta) - mode$objective), mode$maximum - 4, mode$maximum + 4,
+    rel.tol = 1e-10, subdivisions = 1000L)$value
+  exact_mean <- moment(1) / moment(0)
+  exact_sd <- sqrt(moment(2) / moment(0) - exact_mean^2)
+  for (reference in c(FALSE, TRUE)) {
+    draws <- with_reference(reference, stan4bart:::stan4bart_fit(
+      object, object$family, numeric(n), 1, NULL, -1L, 5500L, 500L, 1L, 4L, 2L, 0L, 39L, TRUE, FALSE,
+      NULL, NULL, NULL, list(n.trees = 5L, k = 1000), environment()))
+    beta <- sapply(draws, function(chain) chain$sample$stan["beta.1", ])
+    # 100 batches of 50 draws a chain give the mean's standard error
+    batches <- colMeans(array(beta, c(50L, 100L * ncol(beta))))
+    error <- sd(batches) / sqrt(length(batches))
+    info <- sprintf("reference %s: mean %.4f (se %.4f), exact %.4f; sd %.4f, exact %.4f", reference,
+                    mean(beta), error, exact_mean, sd(beta), exact_sd)
+    expect_true(abs(mean(beta) - exact_mean) < 5 * error, info = info)
+    expect_true(abs(sd(beta) / exact_sd - 1) < 0.1, info = info)
+  }
 })
 
 # ---- the target ------------------------------------------------------------

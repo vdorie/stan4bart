@@ -560,9 +560,10 @@ stan4bart_fit <-
 
   # A reference for tests only (option stan4bart.logit_reference): under logit
   # the parametric step conditions on the forest's Polya-Gamma precisions
-  # omega, as the Gaussian likelihood at sd 1 with weights w omega on the
-  # response (y - 1/2) / omega, which each draw's hand-off refreshes. It
-  # starts from dbarts' cold start of the precisions, 1/4.
+  # omega, as the Gaussian likelihood at sd 1 with weights omega on the
+  # response w (y - 1/2) / omega, which each draw's hand-off refreshes. A row
+  # of weight w stands for w observations, whose precisions its omega sums. It
+  # starts from dbarts' cold start of the precisions, w / 4.
   logit_reference <- isTRUE(getOption("stan4bart.logit_reference")) && identical(family$link, "logit")
   if (logit_reference) {
     data.stan$link <- 1L
