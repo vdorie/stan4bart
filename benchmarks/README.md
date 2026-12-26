@@ -117,6 +117,32 @@ rstanarm, its CRAN source and, for hs_plus, a compiler for
 `stan/hs_plus.stan`; a new release of rstanarm that changes no density or
 default is no reason to.
 
+Run of 2026-12-26 (the sampler of 4d69871, dbarts f2817f787, arm64 macOS, seeds
+1 and 2): PASS. 26 fits, all valid; 0 of 688 differences outside 4 standard
+errors, the largest 3.6 (lasso), and no repeat was needed. Over the fits R-hat
+was at most 1.0005 and every effective size at least 5118 of 40000.
+
+`mixing`, the same day: the constructors' default priors, 1000 rows, 5
+coefficients, 20 groups, the forest fixed, 4 chains of 1000 kept draws, seeds 1
+to 4. The effective size is that of the worst coefficient, its range and median
+over the seeds; R-hat is the worst of any seed; steps and seconds are medians.
+The laptop had other jobs, so read the seconds as rough.
+
+| prior | adapt_delta | steps per draw | effective size of 4000 | R-hat | seconds | effective size per second |
+|---|---|---|---|---|---|---|
+| normal | 0.8 | 10 | 3653 to 3956 (3738) | 1.005 | 0.8 | 4647 |
+| normal | 0.95 | 15 | 5632 to 6028 (5924) | 1.003 | 0.9 | 6282 |
+| hs | 0.8 | 23 | 109 to 174 (121) | 1.039 | 1.5 | 81 |
+| hs | 0.95 | 62 | 515 to 970 (766) | 1.007 | 3.0 | 253 |
+| hs_plus | 0.8 | 26 | 58 to 198 (159) | 1.064 | 1.7 | 89 |
+| hs_plus | 0.95 | 63 | 263 to 704 (428) | 1.013 | 3.2 | 132 |
+| laplace | 0.8 | 19 | 140 to 819 (603) | 1.029 | 1.2 | 520 |
+| laplace | 0.95 | 39 | 420 to 637 (554) | 1.016 | 1.8 | 300 |
+| lasso | 0.8 | 19 | 90 to 654 (225) | 1.042 | 1.1 | 191 |
+| lasso | 0.95 | 37 | 484 to 1865 (969) | 1.011 | 1.9 | 501 |
+| product_normal | 0.8 | 21 | 1593 to 1821 (1714) | 1.004 | 1.2 | 1406 |
+| product_normal | 0.95 | 55 | 3519 to 3664 (3588) | 1.004 | 2.4 | 1444 |
+
 ## R/bench-perf.R - the C0(a) perf baselines (written, not yet run)
 
 Measures wall-clock `R CMD INSTALL --preclean` time, peak sampling RSS, and

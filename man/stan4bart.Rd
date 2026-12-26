@@ -333,7 +333,7 @@ stan4bart(formula,
     \item \code{product_normal(df = 2, location = 0, scale = 1)}, the
     distribution of a product of \code{df} normal variables, a whole number of
     at least 2. Each has standard deviation \code{scale}, so the coefficient's
-    is \code{scale^df}
+    is \code{scale^df}, and each is one more parameter to sample
   }
   \code{NULL} is a flat (improper) prior, as in \code{rstanarm}. A scale of
   \code{NULL} is 2.5. An argument that applies to each coefficient,
@@ -391,8 +391,8 @@ stan4bart(formula,
   tuned to, a value in \eqn{(0, 1)}, default \code{0.8}. A higher value
   gives a smaller step size and more gradient evaluations per transition; a
   lower value takes larger, cheaper steps. Raise it, to \code{0.95} for
-  example, if R-hat values are high, most often with \code{hs()} and
-  \code{hs_plus()}. The R-hat of a coefficient \code{x} is
+  example, if R-hat values are high, most often with \code{hs()},
+  \code{hs_plus()} and \code{lasso()}. The R-hat of a coefficient \code{x} is
   \code{dbarts::rhat(extract(fit, "fixef", combine_chains = FALSE)["x", , ])}.}
   \item{init_r}{half-width of the interval, centered at zero, that the
   parametric sampler's initial position is drawn from uniformly, on the

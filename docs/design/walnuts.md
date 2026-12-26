@@ -422,7 +422,8 @@ scale, by the names 0.0-13 used: `global.<j>`, `local.<j>.<k>`, `caux.1`, `mix.1
 remark on the steps per draw under these families, whose good fits take 40 and more.
 
 **Gates.** test-17-gradient.R, part (d): finite differences, the value against the
-densities written out in R, and the stored row read back.
+densities written out in R, and the stored row read back; part (e): the moves leave the
+latents alone. test-48-shrinkage-priors.R: `stan4bart()` itself.
 `benchmarks/R/compare-rstanarm-shrinkage.R` compares the posteriors with rstanarm's.
 
 ## The control-arg compatibility resolution (Q(c))
