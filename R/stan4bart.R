@@ -28,7 +28,7 @@ stan4bart <-
            bart_args = NULL,
            bart_range = c("mixed", "lm", "response"),
            prior = normal(0, 2.5, autoscale = TRUE),
-           prior_aux = exponential(autoscale = TRUE),
+           prior_aux = exponential(),
            prior_covariance = decov(1, 1, 1, 1),
            QR = FALSE,
            adapt_delta = 0.8,

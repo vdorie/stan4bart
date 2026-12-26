@@ -30,27 +30,24 @@ default_prior_coef_gaussian = function() {
   out
 }
 
-# The constructors of the coefficients' priors are rstanarm's but for the
-# scale: one that is not written follows the data, where rstanarm reads its
-# default as it is. 'autoscale_written' is for prior_aux, where normal(),
-# student_t() and cauchy() stay as rstanarm has them (resolve_parametric_args).
+# The constructors of the priors on the coefficients and on sigma are
+# rstanarm's but for the scale: one that is not written follows the data, where
+# rstanarm reads its default as it is.
 normal <- function(location = 0, scale = NULL, autoscale = is.null(scale)) {
   validate_parameter_value(scale)
   validate_autoscale(autoscale)
-  nlist(dist = "normal", df = NA, location, scale, autoscale, autoscale_written = !missing(autoscale))
+  nlist(dist = "normal", df = NA, location, scale, autoscale)
 }
 
 student_t <- function(df = 1, location = 0, scale = NULL, autoscale = is.null(scale)) {
   validate_parameter_value(scale)
   validate_parameter_value(df)
   validate_autoscale(autoscale)
-  nlist(dist = "t", df, location, scale, autoscale, autoscale_written = !missing(autoscale))
+  nlist(dist = "t", df, location, scale, autoscale)
 }
 
 cauchy <- function(location = 0, scale = NULL, autoscale = is.null(scale)) {
-  result <- student_t(df = 1, location = location, scale = scale, autoscale = autoscale)
-  result$autoscale_written <- !missing(autoscale)
-  result
+  student_t(df = 1, location = location, scale = scale, autoscale = autoscale)
 }
 
 hs <- function(df = 1, global_df = 1, global_scale = 0.01,
@@ -89,10 +86,11 @@ lasso <- function(df = 1, location = 0, scale = NULL, autoscale = is.null(scale)
   nlist(dist = "lasso", df, location, scale, autoscale)
 }
 
-exponential <- function(rate = 1, autoscale = FALSE) {
-  stopifnot(length(rate) == 1)
+exponential <- function(rate = NULL, autoscale = is.null(rate)) {
+  stopifnot(is.null(rate) || length(rate) == 1)
   validate_parameter_value(rate)
-  nlist(dist = "exponential", df = NA, location = NA, scale = 1 / rate, 
+  validate_autoscale(autoscale)
+  nlist(dist = "exponential", df = NA, location = NA, scale = if (!is.null(rate)) 1 / rate,
         autoscale)
 }
 

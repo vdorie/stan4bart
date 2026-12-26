@@ -49,7 +49,7 @@ resolve_parametric_args <- function(exprs, values) {
   # missing name
   result <- list(
     prior = if (given("prior")) read("prior") else default_prior_coef_gaussian(),
-    prior_aux = if (given("prior_aux")) read("prior_aux") else exponential(autoscale = TRUE),
+    prior_aux = if (given("prior_aux")) read("prior_aux") else exponential(),
     prior_covariance = if (given("prior_covariance")) read("prior_covariance") else decov(),
     QR = if (given("QR")) read("QR") else FALSE,
     init_r = if (given("init_r")) read("init_r") else 2.0,
@@ -100,9 +100,6 @@ resolve_parametric_args <- function(exprs, values) {
   refuse_low_df_prior(result$prior)
   refuse_shrinkage_arguments(result$prior)
   result["prior"] <- list(complete_prior(result$prior))
-  # only a coefficient's prior follows the data where no scale is written
-  if (is.list(result$prior_aux) && isFALSE(result$prior_aux$autoscale_written))
-    result$prior_aux$autoscale <- FALSE
   result["prior_aux"] <- list(complete_prior(result$prior_aux, scale = 1))
   refuse_covariance_prior_kind(result$prior_covariance)
   result
@@ -112,7 +109,6 @@ resolve_parametric_args <- function(exprs, values) {
 # the location 0 and a t distribution's df of 1.
 complete_prior <- function(prior, scale = if (identical(prior$dist, "product_normal")) 1 else 2.5) {
   if (!is.list(prior)) return(prior)
-  prior$autoscale_written <- NULL
   if (prior$dist %in% c("hs", "hs_plus")) {
     if (is.null(prior$slab_scale)) prior$slab_scale <- scale
     return(prior)

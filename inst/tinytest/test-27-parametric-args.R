@@ -118,6 +118,8 @@ local({
                         adapt_delta = 0.8, init_r = 2)
   expect_identical(fit_named$stan, fit_unset$stan)
   expect_identical(fit_named$bart_train, fit_unset$bart_train)
+  expect_identical(fit_call(prior = normal(), prior_aux = exponential())$stan, fit_unset$stan)
+  expect_identical(fit_call(prior_aux = exponential(1, autoscale = TRUE))$stan, fit_unset$stan)
 })
 
 # QR, as rstanarm has it, and the flat prior a NULL names

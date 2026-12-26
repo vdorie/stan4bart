@@ -50,7 +50,7 @@ stan4bart(formula,
           bart_args = NULL,
           bart_range = c("mixed", "lm", "response"),
           prior = normal(0, 2.5, autoscale = TRUE),
-          prior_aux = exponential(autoscale = TRUE),
+          prior_aux = exponential(),
           prior_covariance = decov(1, 1, 1, 1),
           QR = FALSE,
           adapt_delta = 0.8,
@@ -385,13 +385,17 @@ stan4bart(formula,
   times smaller than in \code{rstanarm}. \code{hs} and \code{hs_plus}, which
   have none, are the same in both.}
   \item{prior_aux}{the prior on the residual standard deviation (continuous
-  responses only): \code{exponential(rate = 1, autoscale = TRUE)}, the default,
-  \code{normal}, \code{student_t} or \code{cauchy}, as in \code{rstanarm};
-  \code{NULL} is a flat (improper) prior, as in \code{rstanarm}. A constructor
-  written here is read as written, with or without a scale, as in
-  \code{rstanarm}: \code{exponential(rate = 1)} fits the rate as
-  given; write \code{autoscale = TRUE} to scale it by the standard deviation
-  of the response over the rows of positive weight.}
+  responses only): \code{exponential(rate = NULL, autoscale = is.null(rate))},
+  the default, or \code{normal}, \code{student_t} or \code{cauchy}, of which
+  the part above zero counts;
+  \code{NULL} is a flat (improper) prior, as in \code{rstanarm}. As for
+  \code{prior}, one written without a scale follows the data: its scale is the
+  standard deviation of the response over the rows of positive weight, and for
+  \code{exponential} the rate is 1 over it. A scale or rate you write is read
+  as written, in the units of the response, unless you add
+  \code{autoscale = TRUE}, which multiplies the scale, or divides the rate, by
+  that standard deviation. In \code{rstanarm} a scale or rate that is not
+  written is 1 as it is; \code{autoscale = FALSE} gives that prior.}
   \item{prior_covariance}{the prior on the random effect covariance matrices:
   \code{decov(regularization = 1, concentration = 1, shape = 1, scale = 1)},
   the default and the only choice; a prior of another kind, such as

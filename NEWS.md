@@ -230,14 +230,21 @@
   the old reading. This holds for every prior on the coefficients, for `hs()`
   and `hs_plus()` where no `slab_scale` is written, and `hs()`, `hs_plus()` and
   `product_normal()` gain the argument `autoscale`. The same call to `rstanarm`
-  can be another prior. `print()` and `summary()` now show the prior of the
+  can be another prior. The prior on sigma follows the same rule, below. `print()` and `summary()` now show the prior of the
   coefficients and that of sigma, with the scales used, and the fit holds them
   as `fit$prior` and `fit$sigma_prior`.
 
-* The help for `prior_aux` said a written constructor has `autoscale = TRUE`. It
-  is read as written, with `autoscale = FALSE` unless you set it, as in
-  `rstanarm`, so `prior_aux = exponential(1)` fits a rate of 1 in the response's
-  units.
+* A prior on sigma, `prior_aux`, written without a scale follows the data too:
+  `normal()`, `student_t()` and `cauchy()` have the standard deviation of the
+  response as their scale, and `exponential()` 1 over it as its rate, as the
+  default does. In 0.0-13 the first three had a scale of 1 as it is, and so had
+  `rstanarm::exponential()`, still read so: with a response in the tens of
+  thousands `normal()` pulled sigma to a hundredth of its size, and the
+  coefficients with it.
+  0.0-13's own `exponential()` was scaled by the response whether or not a rate
+  was written; now a rate that is written is read as written, so
+  `exponential(2)` is a rate of 2 in the response's units, and
+  `exponential(2, autoscale = TRUE)` is what it was.
 
 ## Deprecated
 

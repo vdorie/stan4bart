@@ -1285,12 +1285,12 @@ local({
   expect_identical(seen$value, paste0("the response is constant: the prior on the residual ",
                                       "standard deviation is scaled by the response's standard ",
                                       "deviation, which is zero; give it a scale, as in ",
-                                      "prior_aux = exponential(1, autoscale = FALSE)"))
+                                      "prior_aux = exponential(1)"))
 
   # under a prior of a stated scale it fits: BART's own warning for a constant
   # response stands, no range is installed, and a restore installs none
   seen <- observe(tryCatch(fit_short(y ~ x + bart(u), flat,
-    prior_aux = exponential(1, autoscale = FALSE)), error = conditionMessage))
+    prior_aux = exponential(1)), error = conditionMessage))
   expect_inherits(seen$value, "stan4bartFit")
   expect_true(any(startsWith(seen$warned, "response values are indistinguishable")))
   if (inherits(seen$value, "stan4bartFit")) {

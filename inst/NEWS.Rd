@@ -188,6 +188,12 @@
             \code{autoscale}. The same call to \pkg{rstanarm} can be another
             prior. \code{print()} and \code{summary()} show the priors of the
             coefficients and of sigma, with the scales used.
+      \item A prior on sigma, \code{prior_aux}, written without a scale follows
+            the data too, as the default does: \code{normal()},
+            \code{student_t()} and \code{cauchy()} have the standard deviation
+            of the response as their scale, where 0.0-13 had 1. A rate written
+            in \code{exponential()} is now read as written; 0.0-13 divided it
+            by that standard deviation, as \code{autoscale = TRUE} does.
       \item A fit kept with \code{bart_args = list(keepTrees = TRUE)} and
             saved with \code{saveRDS()} predicts and gives its trees when read
             back. 0.0-13 held the trees only in the session that made the fit,

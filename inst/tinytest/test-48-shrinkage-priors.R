@@ -2,8 +2,8 @@
 # product_normal, through stan4bart(): each family fits every response and
 # link, its latents show nowhere but in the raw rows, from which the
 # coefficients are rebuilt here, and an argument that does not fit its prior is
-# refused. Also what every coefficient prior shares: a scale that is not
-# written follows the data, and a fit shows the prior it used. test-17 holds the
+# refused. Also what every prior on the coefficients or on sigma shares: a scale
+# that is not written follows the data, and a fit shows the prior it used. test-17 holds the
 # densities.
 
 set.seed(48)
@@ -211,16 +211,34 @@ for (prior in alist(normal(), student_t(3), cauchy(), hs(), hs_plus(), laplace()
   expect_true(max(abs(fixef_in_units(prior, 10000) / own - 1)) > 0.01, info = info)
 }
 
-# prior_aux is read as written, by the same constructors
-aux <- function(prior_aux) eval(bquote(fit_call(prior_aux = .(prior_aux))))$sigma_prior
-expect_false(aux(quote(cauchy()))$autoscale)
-expect_equal(aux(quote(cauchy()))$scale, 1)
-expect_equal(aux(quote(normal(autoscale = TRUE)))$adjusted_scale, sd(df$y))
+# The prior on sigma follows the same rule: sigma, and the coefficients, are the
+# same in units of the response, and the same as under the scale written.
+in_units <- function(prior_aux, response) {
+  df$y <- df$y * response
+  fit <- eval(bquote(stan4bart(y ~ x1 + x2 + (1 | g) + bart(xb), df, prior_aux = .(prior_aux), cores = 1L,
+                               chains = 1L, warmup = 10L, iter = 20L, seed = 1L, verbose = -1L,
+                               bart_args = list(n.trees = 3L))))
+  rbind(extract(fit, "fixef"), sigma = extract(fit, "sigma")) / response
+}
+for (case in list(list(quote(exponential()), quote(exponential(1 / sd(df$y)))),
+                  list(quote(normal()), quote(normal(0, sd(df$y)))),
+                  list(quote(student_t(3)), quote(student_t(3, 0, sd(df$y)))),
+                  list(quote(cauchy()), quote(cauchy(0, sd(df$y)))))) {
+  prior <- case[[1L]]
+  info <- deparse(prior)
+  own <- in_units(prior, 1)
+  expect_equal(in_units(prior, 100), own, tolerance = 1e-5, info = info)
+  expect_equal(in_units(prior, 10000), own, tolerance = 1e-5, info = info)
+  expect_equal(in_units(case[[2L]], 1), own, tolerance = 1e-8, info = info)
+  # and they are not under rstanarm's reading of the same call
+  prior$autoscale <- FALSE
+  expect_true(max(abs(in_units(prior, 10000) / own - 1)) > 0.01, info = info)
+}
 # the note on stan_args comes once a session
 assign("stan_args", NULL, envir = stan4bart:::.message_env)
 expect_warning(legacy <- fit_call(stan_args = list(prior = normal(), prior_aux = normal())), "deprecated")
 expect_true(legacy$prior$autoscale)
-expect_false(legacy$sigma_prior$autoscale)
+expect_true(legacy$sigma_prior$autoscale)
 
 # ---- the prior a fit shows -------------------------------------------------
 shown <- function(fit) {
@@ -249,6 +267,12 @@ expect_identical(shown(fit_call(prior = product_normal(3), prior_aux = NULL)), c
   "prior on sigma: flat"))
 expect_identical(shown(fit_call(prior = normal(), QR = TRUE))[2L],
                  paste0("  scale used: ", number(2.5 * sd(df$y)), " (scale * sd(y), sd(y) = ", sd_y, ")"))
+expect_identical(shown(fit_call(prior_aux = student_t(3)))[3:4], c(
+  "prior on sigma: student_t(df = 3, location = 0, scale = 1), scaled by the data",
+  paste0("  scale used: ", sd_y, " (scale * sd(y), sd(y) = ", sd_y, ")")))
+expect_identical(shown(fit_call(prior_aux = exponential(2, autoscale = TRUE)))[3:4], c(
+  "prior on sigma: exponential(rate = 2), scaled by the data",
+  paste0("  rate used: ", number(2 / sd(df$y)), " (rate / sd(y), sd(y) = ", sd_y, ")")))
 # as written
 expect_identical(shown(fit_call(prior = hs_plus(2, 3, slab_scale = 1), prior_aux = cauchy(0, 2))), c(
   "prior on coefficients: hs_plus(df1 = 2, df2 = 3, global_df = 1, global_scale = 0.01, slab_df = 4, slab_scale = 1)",
