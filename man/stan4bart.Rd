@@ -116,14 +116,14 @@ stan4bart(formula,
   missing weight or \code{offset_test} stops the fit under the default unless a
   missing predictor drops the row; under \code{na.omit} and \code{na.exclude}
   the row drops from the test sample, as in training. Test rows read the
-  weights by the fit's \code{weights} expression where it names columns of
-  \code{data}, and also need a column for any other variable in it that has a
-  value for each training row; weights that name none, a vector or a variable
-  outside \code{data}, are the training rows' alone. Without weights of their
-  own the test rows draw at weight 1. The fit does not warn of this; \code{extract} and \code{fitted} of
+  weights by the fit's \code{weights} expression where they have the
+  columns it needs: those of \code{data} that it names, and one for any other
+  variable in it that has a value for each training row. Weights given as a
+  vector are the training rows' alone. Without weights of their own the test
+  rows draw at weight 1. The fit does not warn of this; \code{extract} and \code{fitted} of
   \code{type = "ppd"} at such test rows, and \code{predict} at new data given
   no weights, warn once per call that the draws assume weight 1, naming the
-  column to add where the weights were one of \code{data}. A treatment fit's
+  column to add where the weights name one. A treatment fit's
   counterfactual rows draw at the fit's weights and do not warn. Test weights
   must be non-negative and finite, and 0 or 1 for a binary
   response. The initial fit

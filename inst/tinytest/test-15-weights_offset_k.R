@@ -126,10 +126,10 @@ local({
   expect_equal(with_warnings(extract(fit_two, "ppd", sample = "test"))$caught,
                no_weights_warning("test", c("wa", "wb")))
 
-  # weights that name no column of the data, a vector given as a value, as
-  # do.call writes it, or a variable outside the data, are the training rows'
-  # alone: the test rows draw at weight 1 without a warning, whatever their
-  # count
+  # weights given as a value, as do.call writes them, are the training rows'
+  # alone, as are those of a variable outside the data that the test rows have
+  # no column for: they draw at weight 1 without a warning from the fit,
+  # whatever their count, and the draws name the variable
   w.outside <- wt.fit
   for (test in list(df.test, rbind(df.test, df.test[1:6, ]))) {
     for (weights_arg in list(wt.fit, quote(w.outside))) {
@@ -139,7 +139,7 @@ local({
       expect_true(is.null(res$fit$test$frame[["(weights)"]]), info = info)
       expect_equal(res$fit$weights, wt.fit, info = info)
       drawn <- with_warnings(extract(res$fit, "ppd", sample = "test"))
-      expect_equal(drawn$caught, no_weights_warning("test"), info = info)
+      expect_equal(drawn$caught, no_weights_warning("test", if (is.name(weights_arg)) "w.outside"), info = info)
       expect_false(anyNA(drawn$value), info = info)
     }
   }

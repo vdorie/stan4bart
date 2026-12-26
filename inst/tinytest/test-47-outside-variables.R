@@ -112,15 +112,29 @@ expect_error(predict(fit_with(y ~ x + bart(z), offset = plusv(x)), new), "one va
 fit <- fit_with(y ~ x + bart(z), offset = with(list(k = 5), x * k))
 expect_equal(predict(fit, new), predict(fit, new, type = "indiv.bart") + predict(fit, new, type = "indiv.fixef") + 5 * new$x)
 
-# weights: rows that lack the variable draw at weight 1 and the warning names it
-fit <- fit_with(y ~ x + bart(z), weights = w * exp(x))
-column <- fit_with(y ~ x + bart(z), weights = w, data = cbind(df, w = w * exp(df$x)))
-expect_warning(predict(fit, new, type = "ppd"), "assume weight 1; add the column 'w' to 'newdata'", fixed = TRUE)
-ppd <- function(fit, rows) {
+# weights: rows that lack the variable draw at weight 1 and the warning names
+# it, whether or not the weights read a column of the data as well
+seeded <- function(draws) {
   set.seed(1)
-  predict(fit, rows, type = "ppd")
+  draws
 }
-expect_equal(ppd(fit, cbind(new, w = 2)), ppd(column, cbind(new, w = 2 * exp(new$x))))
+has_w <- cbind(new, w = 0.5 + seq_len(n))
+lacks_w <- "assume weight 1; add the column 'w' to '%s'"
+fits <- list(alone = quote(fit_with(y ~ x + bart(z), weights = w)),
+             `with a column` = quote(fit_with(y ~ x + bart(z), weights = w * exp(x))))
+for (name in names(fits)) {
+  own <- has_w$w * if (name == "alone") 1 else exp(new$x)
+  fit <- eval(fits[[name]])
+  expect_warning(predict(fit, new, type = "ppd"), sprintf(lacks_w, "newdata"), fixed = TRUE, info = name)
+  for (rows in list(seq_len(n), 1:7))
+    expect_equal(seeded(predict(fit, has_w[rows, ], type = "ppd")),
+                 seeded(predict(fit, new[rows, ], type = "ppd", weights = own[rows])), info = name)
+  call <- fits[[name]]
+  call$test <- quote(new)
+  expect_warning(extract(eval(call), "ppd", sample = "test"), sprintf(lacks_w, "test"), fixed = TRUE, info = name)
+  call$test <- quote(has_w)
+  expect_equal(eval(call)$test$frame[["(weights)"]], own, info = name)
+}
 
 # the training rows need nothing, nor do a treatment fit's counterfactual rows,
 # and the fit leaves the random number stream as it finds it

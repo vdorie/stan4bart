@@ -88,15 +88,15 @@
   \code{\link[stats]{predict.lm}}. They mean what the fit's weights mean: a precision, a
   row of weight \eqn{w} drawing its noise at \eqn{\sigma / \sqrt{w}}{sigma /
   sqrt(w)}, and for a binary response a 0 or 1. With none given and the fit's
-  \code{weights} naming columns of its data, the weights are read from
-  \code{newdata} where it holds those columns, by the fit's expression and never
-  from a variable of the same name elsewhere; otherwise new rows draw at weight
-  1, and \code{type = "ppd"} warns once per call that they do, naming the
-  column to add where the weights were one of the fit's data. A missing weight is refused, naming its rows. Other types read no
-  weights, but the form of \code{weights} is checked at every type. Where the
-  fit's \code{weights} also use a variable that is not a column of its data, it
-  is read as one in the formula is, but new rows that lack its values draw at
-  weight 1, with the warning.}
+  \code{weights} naming variables, whether columns of its data or not, the
+  weights are read from \code{newdata} where it has columns of those names, by
+  the fit's expression and never from a variable of the same name elsewhere;
+  otherwise new rows draw at weight 1, and \code{type = "ppd"} warns once per
+  call that they do, naming the column to add. A missing weight is refused, naming its rows. Other types read no
+  weights, but the form of \code{weights} is checked at every type. A
+  variable in the fit's \code{weights} that is not a column of its data and has
+  one value for all rows keeps its value from the fit where \code{newdata} has
+  no column of its name.}
   \item{\dots}{not currently in use, but provided to match signatures of
   other generics.}
 }

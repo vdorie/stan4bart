@@ -196,8 +196,8 @@
 * `predict()` takes `weights` for `type = "ppd"`, meant as the fit's weights
   are: a precision, a row of weight `w` drawing its noise at
   `sigma / sqrt(w)`, and 0 or 1 for a binary response. Given none, a fit whose
-  `weights` named columns of its data reads them from `newdata` where it holds
-  those columns, by the fit's expression and never from a variable of that
+  `weights` named variables, columns of its data or not, reads them from
+  `newdata` where it has columns of those names, by the fit's expression and never from a variable of that
   name elsewhere, as `test` data are read; weights given beside the column
   win. 0.0-13 drew every new row at weight 1 and ignored `weights` with a
   warning, so new rows of a weighted fit drew noise at the scale of a weight
@@ -206,10 +206,7 @@
   refused, naming its rows. Test weights that are negative, infinite or, for a
   binary response, other than 0 or 1 now stop the fit. The form of `weights`
   (numbers or logicals, read as 1 and 0 as `predict.lm()` reads them; one
-  value or one per row) is checked at every `type`. A
-  variable in the fit's `weights` that is not a column of the data is read as
-  one in the formula is, but new rows that lack its values draw at weight 1,
-  with a warning that names it.
+  value or one per row) is checked at every `type`.
 
 * A weighted continuous fit's predictive draws (`type = "ppd"`) at a fixed
   seed differ from 0.0-13's: every continuous fit now draws its noise in one
@@ -856,9 +853,9 @@
   data reads the weights from the test data by the same expression as for the
   fit, so a weights column the formula does not name is no longer dropped.
   Test rows without weights draw at weight 1: those of a `test` that lacks a
-  column of the data that the weights name, and, for weights that name no
-  column, a vector or a variable outside the data, which are the training
-  rows' alone, all of them (0.0-13 read them on the test rows when they had
+  column for a variable that the weights name, in the data or outside it, and,
+  for weights given as a vector, which are the training rows' alone, all of
+  them (0.0-13 read them on the test rows when they had
   the test rows' count). A variable of the column's name outside `test` with
   the test rows' count was read silently before, so the test draws of such a
   fit change. The fit no longer warns about these rows, as 0.0-13 did
@@ -866,7 +863,7 @@
   `fitted()` of `type = "ppd"` at the test rows, and `predict()` of `type =
   "ppd"` at new data given no weights, warn once per call that "predictive
   draws at rows with no weights assume weight 1", naming the column to add
-  when the weights were a column of the data. The other types, an unweighted
+  when the weights name one. The other types, an unweighted
   fit, the training rows and a treatment fit's counterfactual rows, which draw
   at the fit's weights, do not warn. A variable in the weights
   expression that is not a column of the data is read for the test rows as for

@@ -182,11 +182,11 @@ stan4bart <-
   if (is.null(written_env)) written_env <- parent.frame()
   result$requirements <- row_requirements(variables[-attr(frame_terms, "response")], data, written_env)
   # Test and new rows are read for weights only where they hold every column
-  # these need, one of the data's at least.
+  # these need.
   # d$w and d@w read a vector from an object, not a column of the data
   if (length(weights) > 0L && !any(c("$", "@") %in% all.names(mc$weights))) {
     requirements <- row_requirements(list(weights = mc$weights), data, written_env)
-    if (length(requirements$held) == 0L && any(requirements$columns$weights %in% names(data))) {
+    if (length(requirements$held) == 0L && length(requirements$columns$weights) > 0L) {
       result$weights_columns <- requirements$columns$weights
       result$weights_expr <- mc$weights
       result$weights_requirements <- requirements
@@ -299,9 +299,9 @@ stan4bart <-
         # evaluated again against a frame that holds only the formula's variables
         test_weights <- result$frame[["(weights)"]]
       }
-      # only weights that read columns of the data are read on the test rows: a
-      # vector, or a variable outside the data alone, says nothing of them, and
-      # the test rows draw at weight 1, as predict's new rows do
+      # only weights that need columns are read on the test rows: a vector says
+      # nothing of them, and the test rows draw at weight 1, as predict's new
+      # rows do
       else if (length(result$weights_columns) > 0L) {
         # read by the fit's expression as predict reads it at the same rows
         weights_env <- requirements_env(result$weights_requirements, written_env)
