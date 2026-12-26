@@ -22,7 +22,7 @@ including its quirks. The free (unconstrained) position vector, in continuous.st
 The coefficients' coordinates are an affine map of continuous.stan's `z_beta`, so the
 constant Jacobian leaves the target as it was. `stan4bart_fit` sets
 `coef_coordinate_scale` to the smaller of the prior's scale and the default prior's
-(`2.5` sd(y)/sd(x), autoscaled as the default is, and stated in the QR basis when
+(`2.5` sd(y)/sd(x), sd(y) over the rows of positive weight, autoscaled as the default is, and stated in the QR basis when
 `QR = TRUE`), the default's alone under a flat prior. Where the two are equal the map
 is the identity and every draw is as it was. Where the coordinate scale is the smaller,
 `u_beta = 0` is `beta = 0` and a unit of `u_beta` there is `coef_coordinate_scale`
@@ -97,14 +97,14 @@ T_i * z_b_level`.
 
 The log-density (parametric_model.hpp:382-556; parameter-independent constants
 dropped so the value matches Stan's `log_prob` up to a constant, not exactly):
-Gaussian likelihood `-N*log(actual_aux) - 0.5*lambda*sum_i w_i*(y_i-eta_i)^2` with
-`lambda = 1/actual_aux^2`, `eta = offset_ + X*beta + Z*b` (Z sparse, CSR); Normal(0,1)
-priors on `z_beta` (under a normal or student_t prior)/`z_b`/`z_T`; Beta(a1,a2) onion-regularization priors on `rho`;
+Gaussian likelihood `-n*log(actual_aux) - 0.5*lambda*sum_i w_i*(y_i-eta_i)^2` with
+`n` the number of rows of positive weight, `lambda = 1/actual_aux^2` and
+`eta = offset_ + X*beta + Z*b` (Z sparse, CSR); Normal(0,1) priors on `z_beta` (under a normal or student_t prior)/`z_b`/`z_T`; Beta(a1,a2) onion-regularization priors on `rho`;
 Gamma priors on `zeta`/`tau`; the matching logit/log constraint Jacobians added by
 hand exactly where Stan's `transformed parameters` block would add them
 automatically. **The weighted-normalizer quirk**: the likelihood's normalizing term
-is `-n*log(actual_aux)`, `n` the number of rows of positive weight, NOT `sum(w)` (the
-summed weight) even in the weighted case - continuous.stan:365's deliberate choice.
+is `-n*log(actual_aux)`, NOT `-sum(w)*log(actual_aux)`, even in the weighted case -
+continuous.stan:365's deliberate choice.
 continuous.stan counted every row, those of weight 0 among them, which drew sigma too
 small; `num_rows_in` leaves them out, as dbarts leaves them out of its residual degrees
 of freedom (2026-12-25). With no weight of 0 the two agree. Getting this wrong shifts the

@@ -6,8 +6,8 @@
 # Bernoulli-logit likelihood with the forest's Polya-Gamma precisions omega
 # integrated out. The reference (route b, option stan4bart.logit_reference,
 # for tests only) draws it conditioned on omega, as the Gaussian likelihood at
-# sd 1 with weights omega on the response (y - 1/2) / omega: plain Gibbs on
-# the joint of the forest, the parametric part and omega (Polson, Scott and
+# sd 1 with weights omega on the response (y - 1/2) / omega (these fits have
+# no weights of their own): plain Gibbs on the joint of the forest, the parametric part and omega (Polson, Scott and
 # Windle 2013, Theorem 1), but for the collapsed rescaling move, which
 # integrates omega out and is completed by the augmentation draw that follows
 # it. Both have the same posterior; long runs of each on the same data are

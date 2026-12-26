@@ -69,7 +69,7 @@ if (at_home() && requireNamespace("lme4", quietly = TRUE)) local({
   # The early gradient clip. A correlated random intercept and slope at init_r
   # 10 starts the log residual sd and group scales up to 10 from their origins,
   # where their squared gradient, unclipped, collapses the inverse mass and the
-  # chain does not move again. Without the clip, 45 of 100 such fits (seeds 1
+  # chain does not move again. Without the clip, over 40 of 100 such fits (seeds 1
   # to 100) leave a chain's x2 or sigma outside the bounds below, seeds 1 and 16
   # among them, sigma under a twentieth of lmer's. With it, every chain's mean
   # of x2 is within four standard errors of lmer's estimate and of sigma within
