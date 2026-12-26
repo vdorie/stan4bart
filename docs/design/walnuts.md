@@ -85,24 +85,23 @@ against 0 of 10 at 30 under 0.0-13. Holding the scale coordinates within
 radius 2 keeps both probes at 0 failures at `init_r` 30 and 100, but makes
 `init_r` mean less than in rstanarm.
 
-Transforms (parametric_model.hpp:246-266): `rho = inv_logit(rho_free)`,
-`zeta = exp(zeta_free)`, `tau = exp(tau_free)` (all per-block/per-element), and for
-continuous responses `aux_unscaled = exp(aux_unscaled_free)` then
-`aux = prior_scale_for_aux * aux_unscaled [+ prior_mean_for_aux]` depending on the
-aux prior family; `beta` is either the affine Normal transform
-(`z_beta * prior_scale + prior_mean`) or, for student_t/cauchy, the Cornish-Fisher
-polynomial `CFt(z_beta, df)` (parametric_model.hpp:36-55, ported from
-continuous.stan:146-158) composed with the same affine map, or one of the shrinkage
-families' below. `make_theta_L`/`make_b`
-(parametric_model.hpp:269-349) are a direct port of continuous.stan's decov "onion"
-construction: each grouping-factor block gets a lower-triangular Cholesky factor `T`
-built from `tau` (overall scale), a Dirichlet simplex over `zeta` (splitting the
-trace across the block's `nc` correlated coefficients), `rho` (canonical partial
-correlations, `T21 = 2*rho-1` for `nc==2`), and, for `nc>=3`, the "onion method"
-threading `z_T` through `scale_factor = sqrt(rho/dot_self(T_row)) * sd`; `b_level =
-T_i * z_b_level`.
+Transforms (`ParametricModel::buildFactors`, `transformCoefficients`): `rho =
+inv_logit(rho_free)`, `zeta = exp(zeta_free)`, `tau = exp(tau_free)` (all
+per-block/per-element), and for continuous responses `aux_unscaled =
+exp(aux_unscaled_free)` then `aux = prior_scale_for_aux * aux_unscaled [+
+prior_mean_for_aux]` depending on the aux prior family; `beta` is either the affine
+Normal transform (`z_beta * prior_scale + prior_mean`) or, for student_t/cauchy, the
+Cornish-Fisher polynomial `CFt(z_beta, df)` (ported from continuous.stan's `CFt`)
+composed with the same affine map, or one of the shrinkage families' below. The blocks'
+factors (`buildFactors`) and `b` (`eval`) are a direct port of `make_theta_L` and
+`make_b`, continuous.stan's decov "onion" construction: each grouping-factor block gets
+a lower-triangular Cholesky factor `T` built from `tau` (overall scale), a Dirichlet
+simplex over `zeta` (splitting the trace across the block's `nc` correlated
+coefficients), `rho` (canonical partial correlations, `T21 = 2*rho-1` for `nc==2`), and,
+for `nc>=3`, the "onion method" threading `z_T` through `scale_factor =
+sqrt(rho/dot_self(T_row)) * sd`; `b_level = T_i * z_b_level`.
 
-The log-density (parametric_model.hpp:382-556; parameter-independent constants
+The log-density (`ParametricModel::eval`; parameter-independent constants
 dropped so the value matches Stan's `log_prob` up to a constant, not exactly):
 Gaussian likelihood `-n*log(actual_aux) - 0.5*lambda*sum_i w_i*(y_i-eta_i)^2` with
 `n` the number of rows of positive weight, `lambda = 1/actual_aux^2` and
@@ -111,7 +110,7 @@ Gamma priors on `zeta`/`tau`; the matching logit/log constraint Jacobians added 
 hand exactly where Stan's `transformed parameters` block would add them
 automatically. **The weighted-normalizer quirk**: the likelihood's normalizing term
 is `-n*log(actual_aux)`, NOT `-sum(w)*log(actual_aux)`, even in the weighted case -
-continuous.stan:365's deliberate choice.
+continuous.stan's deliberate choice.
 continuous.stan counted every row, those of weight 0 among them, which drew sigma too
 small; `num_rows_in` leaves them out, as dbarts leaves them out of its residual degrees
 of freedom (2026-12-25). With no weight of 0 the two agree. Getting this wrong shifts the
@@ -126,18 +125,17 @@ along with it.
 
 ## The hand adjoint and its two-oracle validation history
 
-The forward pass above is plain arithmetic - no autodiff needed. The work is the
-reverse pass: a hand-written backprop mirroring the forward loops term by term
-(parametric_model.hpp:394-565), NOT a general autodiff (reintroducing that
-dependency is exactly what this arc removes). The riskiest term is the `nc>=3`
-onion, where `z_T` couples through a `dot_self` and a square root
-(parametric_model.hpp:450-471); every other term (the Gaussian likelihood, the
-affine/Cornish-Fisher beta transforms, the `nc==1`/`nc==2` closed-form theta_L, the
-rho/zeta/tau priors and Jacobians) is mechanically simple.
+The forward pass above is plain arithmetic - no autodiff needed. The work is the reverse
+pass: a hand-written backprop mirroring the forward loops term by term (the second half
+of `eval`, and `reverseCoefficients`), NOT a general autodiff (reintroducing that
+dependency is exactly what this arc removes). The riskiest term is the `nc>=3` onion,
+where `z_T` couples through a `dot_self` and a square root; every other term (the
+Gaussian likelihood, the affine/Cornish-Fisher beta transforms, the `nc==1`/`nc==2`
+closed-form theta_L, the rho/zeta/tau priors and Jacobians) is mechanically simple.
 
 Two independent oracles validated this code, built BEFORE it was trusted (C1):
 
-1. **Finite-difference gradient gate** (tests/testthat/test-12-gradient.R, still
+1. **Finite-difference gradient gate** (inst/tinytest/test-17-gradient.R, still
    live): central differences of the hand-written value vs the hand-written
    gradient at fixed-seed random unconstrained points, across ten fixtures
    spanning every tier - fixed effects only, nc=1/nc=2/nc>=3 (onion),
@@ -187,7 +185,7 @@ ADAPTING transition per warmup sweep (`run(true)` -> `(*adapter)()`), `freeze()`
 sweep (`run(false)` -> `(*sampler)()`). `WarmupConfig` is sized to the outer loop's
 actual warmup sweep count so WALNUTS' internal mass-adaptation windows schedule
 correctly against the one-transition-per-sweep cadence the Gibbs loop drives
-(walnuts_sampler.cpp:224-247). `setOffset`/`setResponse` are in-place `memcpy`s
+(`WalnutsSampler`'s constructor). `setOffset`/`setResponse` are in-place `memcpy`s
 into the functor's held `offset_`/`y_` vectors (the bairrtt
 `logp_grad.theta = ...` pattern) - no functor reconstruction between sweeps.
 
@@ -292,7 +290,7 @@ the freeze with an inverse mass outside (0, inf), against 0, 0 and 13 under
 Stan's NUTS in 0.0-13. At `init_r` 10 and below none of those fits fail (the
 start section above has the counts).
 
-**The non-finite throw-contract lesson** (parametric_model.hpp:558-564): WALNUTS
+**The non-finite throw-contract lesson** (the end of `ParametricModel::eval`): WALNUTS
 assumes Stan's `log_prob` contract that a non-finite result is signaled by a
 THROW, not by silently returning `inf`/`nan`. At extreme leapfrog positions,
 `exp()` overflow in `tau`/`zeta`/`aux` can produce a non-finite log density or
@@ -358,9 +356,9 @@ there is no cross-chain handle to attach it to). There is NO treedepth, divergen
 n_leapfrog, or energy hook at all - re-verified against the freshly-vendored
 headers at C1, not assumed from the bairrtt-era snapshot. So all three checks are
 lost categorically, not case-by-case. `WalnutsSampler::run` still writes
-`stepsize__`/`treedepth__`/`n_leapfrog__`/`divergent__`/`energy__` rows
-(walnuts_sampler.cpp:290-293), but as constant zero - a Stan-row-layout
-placeholder so `result$stan`'s dimnames are unchanged, not real diagnostics.
+`stepsize__`/`treedepth__`/`n_leapfrog__`/`divergent__`/`energy__` rows, but as constant
+zero - a Stan-row-layout placeholder so `result$stan`'s dimnames are unchanged, not real
+diagnostics.
 `check_sampler_diagnostics` (R/stan4bart.R) is now a documented no-op: inspecting
 the actual pre-WALNUTS code turned up that `object$diagnostics` - the field every
 one of its checks read - was never populated in the first place (the real data
@@ -372,9 +370,13 @@ call site, in case WALNUTS or a future handler grows a real diagnostic to plug i
 ## The shrinkage priors
 
 `hs`, `hs_plus`, `laplace`, `lasso` and `product_normal` are continuous.stan's (rstanarm
-2.32.2), sampled in its parameterization: the target's value differs from rstanarm's
-`log_prob` by a constant, in all five families, continuous and binary. The sampler went
-without them at first (Q(b) of the plan) and refused their codes.
+2.32.2), sampled in its parameterization. For a continuous response without weights and
+for logit the target's value differs from rstanarm's `log_prob` by a constant, under
+hs_plus once the two global scales nothing reads (below) are set aside. With weights and
+under probit the priors are the same and the likelihood is not: rstanarm's weighted
+Gaussian takes the residual sd to the power `-sum(w) / 2`, and its probit has no latent
+response. The sampler went without these priors at first (Q(b) of the plan) and refused
+their codes.
 
 **State.** Each family is a set of standard normals `z` and positive latents, the
 latents held as logs. With `s` the residual sd or, for a binary response, 1, and `m` and

@@ -14,6 +14,9 @@
 #       the gradient passes (a), the value is that of the densities written out
 #       in R, and a stored row gives back the coefficients, the residual sd and
 #       the fixed effects' part of the linear predictor.
+#   (e) MOVES: under the same priors the ridge and level moves change the
+#       group effects' coordinates and no other, the coefficients' latents
+#       included.
 #
 # A second proof used to live here - a cross-check of value(mine) against
 # Stan's own log_prob<false, true> at the same points (constant-difference
@@ -415,7 +418,7 @@ local({
       par <- C_start(d, seed, init_r)
       expect_identical(par, C_start(d, seed, init_r))
       expect_equal(length(par), model_dim(d))
-      expect_true(all(abs(par[-z_b_index]) < init_r), info = nm)
+      expect_true(all(abs(par[-z_b_index]) < init_r & par[-z_b_index] != 0), info = nm)
       for (bi in seq_len(d$t)) {
         # coefficient x level, the layout make_b reads
         z <- matrix(par[z_b_index][boff[bi] + seq_len(d$p[bi] * d$l[bi])], d$p[bi])
@@ -700,5 +703,46 @@ local({
   for (code in c(-1L, 8L)) {
     d$prior_dist <- code
     expect_error(C_grad(d, par), "unsupported beta prior_dist")
+  }
+})
+
+# ---- (e) MOVES -------------------------------------------------------------
+# The latents of the coefficients' prior lie between the coefficients and the
+# group effects, where the other priors have nothing, so a move that counted
+# its place from the coefficients would change them. The ridge move changes the
+# standardized effects and the group scales, and the level move the standardized
+# effects; every other coordinate stays as it was. The first leaves the linear
+# predictor alone, the second lowers it by the shift, and with the offset raised
+# by the shift changes the log density by its factor's quadratic.
+local({
+  ridge_move_check <- function(d, par, seed) .Call(stan4bart:::C_stan4bart_ridge_move_check, d, par, seed)
+  level_factor <- function(d, par, shift) .Call(stan4bart:::C_stan4bart_level_factor, d, par, shift)
+  level_move_check <- function(d, par, seed, shift)
+    .Call(stan4bart:::C_stan4bart_level_move_check, d, par, seed, shift)
+  shift <- 0.7
+  for (family in names(SHRINKAGE)) for (link in c("identity", "probit", "logit")) {
+    d <- shrinkage_data(family, link)
+    raised <- replace(d, "offset_", list(d$offset_ + shift))
+    z_b <- num_coef_coordinates(d) + seq_len(d$q)
+    tau <- model_dim(d) - (link == "identity") - d$t + seq_len(d$t)
+    for (pt in 1:3) {
+      info <- paste(family, link, pt)
+      par <- gen_point(d, 200L * d$prior_dist + pt)
+
+      ridge <- ridge_move_check(d, par, pt)
+      expect_identical(which(ridge$after != par), c(z_b, tau), info = info)
+      expect_equal(ridge$eta_after, ridge$eta_before, tolerance = 1e-12, info = info)
+
+      level <- level_factor(d, par, shift)
+      expect_identical(which(level$moved != par), z_b, info = info)
+      expect_equal(level$moved_mean, level$mean - shift, tolerance = 1e-12, info = info)
+      before <- C_grad(d, par)$value
+      change <- C_grad(raised, level$moved)$value - before
+      quadratic <- level$omega * shift * (level$a - shift / 2)
+      expect_true(abs(change - quadratic) <= 1e-11 * (1 + abs(before)),
+                  info = sprintf("%s: %.6g against %.6g", info, change, quadratic))
+      # the sampler's own move, whose one block takes the whole shift
+      expect_identical(level_move_check(d, par, pt, shift)$moved, level$moved, info = info)
+    }
   }
 })

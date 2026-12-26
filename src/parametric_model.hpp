@@ -23,8 +23,7 @@
 /// reads and no prior bounds.
 ///
 /// The gradient is a hand-written reverse-mode adjoint mirroring the forward
-/// loops (NOT a general autodiff), gated by finite differences and by a
-/// cross-check against Stan's own log_prob (see tests/testthat/test-12).
+/// loops (NOT a general autodiff), gated by finite differences.
 ///
 /// Free (unconstrained) position vector, in continuous.stan's `parameters`
 /// declaration order (the same order Stan's log_prob reads):
@@ -381,10 +380,10 @@ struct ParametricModel {
       if (isExponentialMixture()) {
         slope = std::numbers::sqrt2;
         z0 = target / slope;
-      } else if (prior_dist == CoefPrior::student_t && solveCFt(target, prior_df[k], z0)) {
-        slope = dCFt(z0, prior_df[k]);
-      } else {
-        z0 = target;
+      } else if (prior_dist == CoefPrior::student_t) {
+        // without a root to center at, the normal prior's map
+        if (solveCFt(target, prior_df[k], z0)) slope = dCFt(z0, prior_df[k]);
+        else z0 = target;
       }
       dz_beta_du_[k] = r / slope;
       z_beta_shift_[k] = -z0;
@@ -986,7 +985,8 @@ struct ParametricModel {
       // log(1 + exp(eta)), plogis(eta) and 1 - plogis(eta) are formed from
       // exp(-|eta|), which cannot overflow, and y - plogis(eta) as
       // y (1 - plogis(eta)) - (1 - y) plogis(eta), which for y of 0 or 1 takes
-      // one of the two without cancellation.
+      // one of the two without cancellation. log1pExp is logOnePlusExp(e),
+      // written out because all three share the one exponential.
       const double* __restrict yp = y_.data();
       const double* __restrict etap = eta_.data();
       double* __restrict getap = g_eta_.data();
@@ -1180,8 +1180,7 @@ struct ParametricModel {
     // aux_unscaled (continuous): likelihood-direct + dispersion coupling + the
     // horseshoe's scale + prior on aux_unscaled + log Jacobian
     if (!is_binary()) {
-      double g_aux = (-num_rows_in / aux + S / (aux * aux * aux)) + g_disp;
-      if (isHorseshoe()) g_aux += g_log_aux_coef / aux;
+      double g_aux = (-num_rows_in / aux + S / (aux * aux * aux)) + g_disp + g_log_aux_coef / aux;
       double g_au = g_aux * daux_dau;
       if (prior_dist_for_aux > 0 && prior_scale_for_aux > 0.0) {
         if (prior_dist_for_aux == 1) { g_au += -au; logp += -0.5 * au * au; }
