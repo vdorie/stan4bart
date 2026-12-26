@@ -124,11 +124,11 @@ struct ParametricModel {
   Eigen::MatrixXd X;        // N x K, centered fixed-effect design
   Eigen::VectorXd y_;       // N
   Eigen::VectorXd offset_;  // N
-  Eigen::VectorXd weights;  // N (empty when !has_weights)
+  Eigen::VectorXd weights;  // N (empty when !has_weights); set by setWeights()
   /// \brief The rows the Gaussian likelihood holds, its power of
   ///        1 / actual_aux: a row of positive weight w, of variance
   ///        actual_aux^2 / w, gives one power whatever w is, and a row of
-  ///        weight 0 none (filled by finalize()).
+  ///        weight 0 none (set by setWeights()).
   int num_rows_in = 0;
 
   // --- fixed-effect coefficient prior ---
@@ -262,11 +262,19 @@ struct ParametricModel {
   /// \brief The cumulative leapfrog-hot-path eval count (see eval_count_).
   long long evalCount() const { return eval_count_; }
 
+  /// \brief Take a copy of the N rows' weights, null for none, and count the
+  ///        rows they leave in. The one place either is set, so the count
+  ///        always follows the weights in force.
+  void setWeights(const double* values) {
+    has_weights = values != nullptr;
+    if (has_weights) weights = Eigen::Map<const Eigen::VectorXd>(values, N);
+    else             weights.resize(0);
+    num_rows_in = has_weights ? static_cast<int>((weights.array() > 0.0).count()) : N;
+  }
+
   /// \brief Validate the reachable scope and precompute segment offsets and
   ///        the rho Beta shapes. Call once after populating the data members.
   void finalize() {
-    num_rows_in = has_weights ? static_cast<int>((weights.array() > 0.0).count()) : N;
-
     if (prior_dist != 0 && prior_dist != 1 && prior_dist != 2)
       throw std::invalid_argument(
           "parametric_model: unsupported beta prior_dist (only none/normal/"

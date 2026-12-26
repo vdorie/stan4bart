@@ -136,12 +136,17 @@ ParametricModel buildParametricModel(SEXP dataExpr) {
   pm.q = getIntElt(dataExpr, "q");
   if (!responseLinkFromCode(getIntElt(dataExpr, "link"), pm.link))
     Rf_error("stan data field 'link' must be 0, 1 or 2");
-  pm.has_weights = getIntElt(dataExpr, "has_weights") != 0;
 
   pm.X = getEigenMat(dataExpr, "X");
   pm.y_ = getEigenVec(dataExpr, "y");
   pm.offset_ = getEigenVec(dataExpr, "offset_");
-  if (pm.has_weights) pm.weights = getEigenVec(dataExpr, "weights");
+  if (getIntElt(dataExpr, "has_weights") != 0) {
+    const vector_d weights = getEigenVec(dataExpr, "weights");
+    if (weights.size() != pm.N) Rf_error("stan data field 'weights' must hold one value per row");
+    pm.setWeights(weights.data());
+  } else {
+    pm.setWeights(nullptr);
+  }
 
   pm.prior_dist  = getIntElt(dataExpr, "prior_dist");
   pm.prior_scale = getEigenVec(dataExpr, "prior_scale");
@@ -837,8 +842,7 @@ void WalnutsSampler::setResponse(const double* y) {
 void WalnutsSampler::setWeights(const double* weights) {
   if (!impl_->model.has_weights)
     throw std::logic_error("internal error: weights set on a target built without them");
-  std::memcpy(impl_->model.weights.data(), weights,
-              static_cast<size_t>(impl_->model.N) * sizeof(double));
+  impl_->model.setWeights(weights);
   impl_->logp_stale = true;
 }
 
