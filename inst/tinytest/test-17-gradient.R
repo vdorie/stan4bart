@@ -42,7 +42,8 @@ build_stan_data <- function(N, X, y, blocks, is_binary,
                             prior_dist_for_aux = 3L, prior_scale_for_aux = 1.0,
                             prior_mean_for_aux = 0.0, prior_df_for_aux = 0.0,
                             global_prior_df = 1.0, global_prior_scale = 1.0,
-                            slab_df = 1.0, slab_scale = 1.0, num_normals = integer(0)) {
+                            slab_df = 1.0, slab_scale = 1.0, prior_df2 = double(0),
+                            num_normals = integer(0)) {
   K <- ncol(X)
   t <- length(blocks)
   if (is.null(prior_scale)) prior_scale <- rep(2.5, K)
@@ -102,7 +103,7 @@ build_stan_data <- function(N, X, y, blocks, is_binary,
     coef_coordinate_scale = as.numeric(coef_coordinate_scale),
     prior_df_for_aux = as.numeric(prior_df_for_aux),
     global_prior_df = global_prior_df, global_prior_scale = global_prior_scale,
-    slab_df = slab_df, slab_scale = slab_scale, num_normals = as.integer(num_normals),
+    slab_df = slab_df, slab_scale = slab_scale, prior_df2 = as.numeric(prior_df2), num_normals = as.integer(num_normals),
     t = as.integer(t), p = as.integer(p), l = as.integer(l), q = as.integer(q),
     len_theta_L = as.integer(len_theta_L),
     shape = as.numeric(shape), scale = as.numeric(scale),
@@ -268,6 +269,7 @@ shrinkage_data <- function(family, link = c("identity", "probit", "logit"), weig
                   prior_mean = if (family %in% c("hs", "hs_plus")) double(4L) else c(0, 0.3, -0.2, 0),
                   coef_coordinate_scale = c(2.5, 0.2, 5, 0.1), prior_scale_for_aux = 1.5,
                   global_prior_df = 1.5, global_prior_scale = 0.05, slab_df = 4, slab_scale = 2.5,
+                  prior_df2 = if (family == "hs_plus") c(4, 1, 3, 1.5) else double(0),
                   num_normals = if (family == "product_normal") c(2L, 3L, 1L, 4L) else integer(0))
 }
 
@@ -560,11 +562,11 @@ shrinkage_oracle <- function(d, par) {
       inverse_gamma(x[["global.2"]], d$global_prior_df) + inverse_gamma(x[["caux.1"]], d$slab_df)
     if (d$prior_dist == 4L) {
       lambda <- lambda * local(3) * sqrt(local(4))
-      lp <- lp + sum(half_normal(local(3))) + sum(inverse_gamma(local(4), d$prior_scale))
+      lp <- lp + sum(half_normal(local(3))) + sum(inverse_gamma(local(4), d$prior_df2))
     }
     t <- x[["global.1"]] * sqrt(x[["global.2"]]) * d$global_prior_scale * sigma
     c2 <- d$slab_scale^2 * x[["caux.1"]]
-    beta <- z * t * lambda * sqrt(c2 / (c2 + t^2 * lambda^2))
+    beta <- d$prior_scale * z * t * lambda * sqrt(c2 / (c2 + t^2 * lambda^2))
   } else if (d$prior_dist %in% 5:6) {
     mix <- unname(x[startsWith(names(x), "mix.")])
     lp <- lp + sum(dexp(mix, log = TRUE))
@@ -656,7 +658,7 @@ local({
     at <- setNames(seq_along(latent_names(d)), latent_names(d)) + num_z(d)
     par[at[["local.2.3"]]] <- 1600
     beta <- C_row(d, par, FALSE)$row[["beta.3"]]
-    expect_equal(beta, par[3L] * d$slab_scale * exp(par[at[["caux.1"]]] / 2), tolerance = 1e-12, info = family)
+    expect_equal(beta, d$prior_scale[3L] * par[3L] * d$slab_scale * exp(par[at[["caux.1"]]] / 2), tolerance = 1e-12, info = family)
     result <- C_grad(d, par)
     expect_true(is.finite(result$value) && all(is.finite(result$gradient)), info = family)
     expect_true(fd_error(d, par) < fd_tol, info = family)
@@ -681,7 +683,7 @@ local({
     d <- shrinkage_data(family)
     d$K <- 0L
     d$X <- d$X[, 0L]
-    for (field in c("prior_scale", "prior_mean", "prior_df", "coef_coordinate_scale")) d[[field]] <- double(0)
+    for (field in c("prior_scale", "prior_mean", "prior_df", "prior_df2", "coef_coordinate_scale")) d[[field]] <- double(0)
     d$num_normals <- integer(0)
     normal <- d
     normal$prior_dist <- 1L
@@ -703,6 +705,26 @@ local({
   for (code in c(-1L, 8L)) {
     d$prior_dist <- code
     expect_error(C_grad(d, par), "unsupported beta prior_dist")
+  }
+  d <- shrinkage_data("hs_plus")
+  par <- gen_point(d, 12L)
+  d$prior_df2 <- 1
+  expect_error(C_grad(d, par), "'prior_df2' must hold one value per coefficient")
+})
+
+# A horseshoe's scale is the predictor's unit: the coefficient of a column
+# divided by s is s times that of the column at the scale 1, the slab and the
+# global scale as they are.
+local({
+  for (family in c("hs", "hs_plus")) for (link in c("identity", "logit")) {
+    d <- shrinkage_data(family, link)
+    spread <- 1 / d$prior_scale
+    divided <- replace(d, c("X", "prior_scale"), list(sweep(d$X, 2L, spread, "/"), rep(1, d$K)))
+    par <- gen_point(d, 13L)
+    expect_equal(C_grad(divided, par), C_grad(d, par), tolerance = 1e-12, info = paste(family, link))
+    beta <- paste0("beta.", 1:4)
+    expect_equal(C_row(divided, par, FALSE)$row[beta], C_row(d, par, FALSE)$row[beta] * spread, tolerance = 1e-12,
+                 info = paste(family, link))
   }
 })
 

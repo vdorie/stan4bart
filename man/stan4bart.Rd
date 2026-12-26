@@ -306,54 +306,69 @@ stan4bart(formula,
   details below.}
   \item{prior}{the prior on the fixed effect coefficients, as in
   \code{stan_glmer} of the \code{rstanarm} package; the default is
-  \code{normal(0, 2.5, autoscale = TRUE)}. One of
+  \code{normal()}. One of
   \itemize{
-    \item \code{normal(location = 0, scale = NULL, autoscale = FALSE)}
-    \item \code{student_t(df = 1, location = 0, scale = NULL, autoscale = FALSE)},
+    \item \code{normal(location = 0, scale = NULL, autoscale = is.null(scale))}
+    \item \code{student_t(df = 1, location = 0, scale = NULL,
+    autoscale = is.null(scale))},
     which needs \code{df} of at least 1, since its coefficients are drawn
     through \code{rstanarm}'s approximation to the t distribution, which below
     1 is no longer close to the t
-    \item \code{cauchy(location = 0, scale = NULL, autoscale = FALSE)}
+    \item \code{cauchy(location = 0, scale = NULL, autoscale = is.null(scale))}
     \item \code{hs(df = 1, global_df = 1, global_scale = 0.01, slab_df = 4,
-    slab_scale = 2.5)}, the horseshoe: it pulls most coefficients close to zero
-    and leaves a few large ones nearly as they are, as long as those are not
+    slab_scale = NULL, autoscale = is.null(slab_scale))}, the horseshoe: it
+    pulls most coefficients close to zero and leaves a few large ones nearly as they are, as long as those are not
     large beside \code{slab_scale}. A smaller \code{global_scale} pulls all of
     them harder, and the slab, a t distribution with \code{slab_df} degrees of
     freedom and scale \code{slab_scale}, limits how large one can be
     \item \code{hs_plus(df1 = 1, df2 = 1, global_df = 1, global_scale = 0.01,
-    slab_df = 4, slab_scale = 2.5)}, the horseshoe with a second scale for each
+    slab_df = 4, slab_scale = NULL, autoscale = is.null(slab_scale))}, the
+    horseshoe with a second scale for each
     coefficient, which separates small from large more sharply
-    \item \code{laplace(location = 0, scale = NULL, autoscale = FALSE)}, the
+    \item \code{laplace(location = 0, scale = NULL,
+    autoscale = is.null(scale))}, the
     double exponential distribution, with more mass near its location and in its
     tails than the normal
-    \item \code{lasso(df = 1, location = 0, scale = NULL, autoscale = FALSE)},
+    \item \code{lasso(df = 1, location = 0, scale = NULL,
+    autoscale = is.null(scale))},
     the Laplace prior with one more factor in the scale of every coefficient,
     which is estimated; its prior is chi-square with \code{df} degrees of
     freedom
-    \item \code{product_normal(df = 2, location = 0, scale = 1)}, the
-    distribution of a product of \code{df} normal variables, a whole number of
-    at least 2. Each has standard deviation \code{scale}, so the coefficient's
-    is \code{scale^df}, and each is one more parameter to sample
+    \item \code{product_normal(df = 2, location = 0, scale = NULL,
+    autoscale = is.null(scale))}, the
+    distribution of a product of \code{df} normal variables, a whole number;
+    a \code{df} of 1 is the normal prior. Each has standard deviation
+    \code{scale}, so the coefficient's is \code{scale^df}, and each is one
+    more parameter to sample
   }
-  \code{NULL} is a flat (improper) prior, as in \code{rstanarm}. A scale of
-  \code{NULL} is 2.5. An argument that applies to each coefficient,
+  \code{NULL} is a flat (improper) prior, as in \code{rstanarm}. An argument
+  that applies to each coefficient,
   \code{location}, \code{scale}, \code{df}, \code{df1} or \code{df2}, takes one
   value or one for each; the \code{df} of \code{lasso} and the global and slab
   arguments take one.
 
-  A constructor written in the call is read as written, with
-  \code{autoscale = FALSE} unless you set it, as in \code{rstanarm}; only the
-  default prior is autoscaled. \code{hs}, \code{hs_plus} and
-  \code{product_normal} read each predictor's units as they are, so put the
-  predictors on one scale first, with \code{\link{scale}}.
+  A prior written without a \code{scale}, or for \code{hs} and
+  \code{hs_plus} without a \code{slab_scale}, follows the data. Its scale is
+  2.5, or 1 for \code{product_normal}, times the standard deviation of a
+  continuous response over that of the predictor, so the units of neither
+  matter; for a binary response it is over that of the predictor alone. The
+  response's is taken over the rows of positive weight. A scale you write is
+  read as written, in the units of the response per unit of the predictor.
+  \code{autoscale} says otherwise: \code{TRUE} multiplies the scale you write
+  in the same way, and \code{FALSE} takes 2.5 or 1 as it is. A \code{location}
+  is always read as written. \code{print} and \code{summary} of the fit show
+  the prior and the scales used.
 
-  For a continuous response the units of the response matter too:
-  \code{slab_scale}, and any \code{scale} without \code{autoscale}, are read in
-  them. With a response in the thousands the defaults of \code{hs},
-  \code{hs_plus}, \code{laplace} and \code{product_normal} pull
-  every coefficient to nearly zero, large ones included, and no message says
-  so. Put the response on a scale near 1 as well, or set \code{slab_scale} or
-  \code{scale} to the size a large coefficient could have.
+  Under \code{hs} and \code{hs_plus} it is \code{slab_scale} that is
+  multiplied so. \code{global_scale}, a multiple of the residual standard
+  deviation in units of the response already, is divided by the predictor's
+  standard deviation. Under \code{product_normal} the coefficient's standard
+  deviation, \code{scale^df}, is what is multiplied, whatever \code{df} is.
+
+  So a prior written without a scale can differ from the one the same call has
+  in \code{rstanarm}, which takes 2.5 or 1 as it is; add
+  \code{autoscale = FALSE} for that prior. A prior made by a function of
+  \code{rstanarm} itself is read as \code{rstanarm} reads it.
 
   The constructor is written in the
   argument and needs nothing attached, as \code{k = chi(2, Inf)} does in
@@ -373,8 +388,8 @@ stan4bart(formula,
   responses only): \code{exponential(rate = 1, autoscale = TRUE)}, the default,
   \code{normal}, \code{student_t} or \code{cauchy}, as in \code{rstanarm};
   \code{NULL} is a flat (improper) prior, as in \code{rstanarm}. A constructor
-  written in the call is read as written: \code{exponential(rate = 1)} has
-  \code{autoscale = FALSE}, as in \code{rstanarm}, and fits the rate as
+  written here is read as written, with or without a scale, as in
+  \code{rstanarm}: \code{exponential(rate = 1)} fits the rate as
   given; write \code{autoscale = TRUE} to scale it by the standard deviation
   of the response over the rows of positive weight.}
   \item{prior_covariance}{the prior on the random effect covariance matrices:
@@ -384,7 +399,8 @@ stan4bart(formula,
   \item{QR}{logical, default \code{FALSE}: whether to fit the fixed effects on
   a QR decomposition of their design matrix, mapped back after sampling. It
   needs two or more fixed predictors. As in \code{rstanarm}, the \code{prior}
-  then applies to the coefficients of the rotated predictors, which are not easy
+  then applies to the coefficients of the rotated predictors, whose standard
+  deviations are 1 where the prior follows the data. They are not easy
   to interpret, so \code{QR = TRUE} is recommended only without an informative
   prior.}
   \item{adapt_delta}{the acceptance rate the parametric sampler's step size is
@@ -901,8 +917,14 @@ stan4bart(formula,
   \item{\code{callback}}{samples returned by an optional callback function}
   
   Other items:
-  \item{\code{prior}}{the prior on the fixed effect coefficients, as the list
-  its constructor makes; absent when it is flat}
+  \item{\code{prior}, \code{sigma_prior}}{the priors on the fixed effect
+  coefficients and on the residual standard deviation, each as the list its
+  constructor makes, with \code{dist} \code{"flat"} for a flat one. One scaled
+  by the data also holds the standard deviation of the response,
+  \code{sd_y}, and the scales used, \code{adjusted_scale}, or
+  \code{adjusted_global_scale} and \code{adjusted_slab_scale} for \code{hs}
+  and \code{hs_plus}. \code{prior} is absent for a model without fixed
+  effects, \code{sigma_prior} for a binary response}
   \item{\code{mixing}}{named vector of the split R-hats of the checked
   quantities: \code{sigma}, one \dQuote{\var{group} sd} per grouping factor
   term, and \code{fit}; \code{NA} for one that could not be computed}

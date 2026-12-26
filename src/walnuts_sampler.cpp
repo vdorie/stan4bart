@@ -162,6 +162,10 @@ ParametricModel buildParametricModel(SEXP dataExpr) {
     pm.global_prior_scale = getDoubleElt(dataExpr, "global_prior_scale");
     pm.slab_df            = getDoubleElt(dataExpr, "slab_df");
     pm.slab_scale         = getDoubleElt(dataExpr, "slab_scale");
+    if (pm.prior_dist == CoefPrior::hs_plus) {
+      pm.prior_df2 = getEigenVec(dataExpr, "prior_df2");
+      if (pm.prior_df2.size() != pm.K) Rf_error("stan data field 'prior_df2' must hold one value per coefficient");
+    }
   } else if (pm.prior_dist == CoefPrior::product_normal) {
     pm.num_normals = getIntVec(dataExpr, "num_normals");
   }

@@ -2,7 +2,9 @@
 # product_normal, through stan4bart(): each family fits every response and
 # link, its latents show nowhere but in the raw rows, from which the
 # coefficients are rebuilt here, and an argument that does not fit its prior is
-# refused. test-17 holds the densities.
+# refused. Also what every coefficient prior shares: a scale that is not
+# written follows the data, and a fit shows the prior it used. test-17 holds the
+# densities.
 
 set.seed(48)
 n <- 60L
@@ -27,13 +29,14 @@ said <- function(expr) {
   words
 }
 
-# an argument of each kind that differs between the coefficients
+# an argument of each kind that differs between the coefficients, with the
+# scales as written and from the data
 priors <- list(
   hs = quote(hs(df = c(1, 3), global_df = 2, global_scale = 0.1, slab_df = 5, slab_scale = 1.5)),
-  hs_plus = quote(hs_plus(df1 = c(1, 3), df2 = c(4, 2), global_scale = 0.1, slab_scale = 1.5)),
+  hs_plus = quote(hs_plus(df1 = c(1, 3), df2 = c(4, 2), global_scale = 0.1)),
   laplace = quote(laplace(c(0, 0.5), c(0.5, 20))),
-  lasso = quote(lasso(3, c(0, 0.5), c(0.5, 20))),
-  product_normal = quote(product_normal(df = c(2, 3), location = c(0, 0.5), scale = c(0.8, 1.2))))
+  lasso = quote(lasso(3, c(0, 0.5), c(0.5, 20), autoscale = TRUE)),
+  product_normal = quote(product_normal(df = c(2, 3), location = c(0, 0.5))))
 fit_prior <- function(name, ...) eval(bquote(fit_call(..., prior = .(priors[[name]]))))
 
 responses <- list(
@@ -41,8 +44,14 @@ responses <- list(
   probit = function(...) fit_prior(..., formula = yb ~ x1 + x2 + (1 | g) + bart(xb), family = binomial("probit")),
   logit = function(...) fit_prior(..., formula = yb ~ x1 + x2 + (1 | g) + bart(xb), family = binomial("logit")))
 
+# The scale by coefficient that a fit's prior says it used.
+used_scale <- function(prior, field = "scale") {
+  adjusted <- prior[[paste0("adjusted_", field)]]
+  unname(rep_len(if (is.null(adjusted)) prior[[field]] else adjusted, 2L))
+}
+
 # The coefficients of the stored rows of one fit, a coefficient by draw matrix
-# for each chain, from the raw rows and the prior's own arguments.
+# for each chain, from the raw rows and the prior the fit shows.
 rebuild_beta <- function(rows, prior, sigma) {
   row <- function(...) rows[paste(..., sep = "."), , ]
   z <- function(j) row("z_beta", j)
@@ -50,14 +59,15 @@ rebuild_beta <- function(rows, prior, sigma) {
     hs = , hs_plus = lapply(1:2, function(k) {
       local <- row("local", 1L, k) * sqrt(row("local", 2L, k))
       if (prior$dist == "hs_plus") local <- local * row("local", 3L, k) * sqrt(row("local", 4L, k))
-      wide <- row("global", 1L) * sqrt(row("global", 2L)) * prior$global_scale * sigma * local
-      slab <- prior$slab_scale * sqrt(row("caux", 1L))
+      wide <- row("global", 1L) * sqrt(row("global", 2L)) * used_scale(prior, "global_scale")[k] * sigma * local
+      slab <- used_scale(prior, "slab_scale")[k] * sqrt(row("caux", 1L))
       z(k) / sqrt(1 / wide^2 + 1 / slab^2)
     }),
     laplace = , lasso = lapply(1:2, function(k)
-      prior$location[k] + prior$scale[k] * sqrt(2 * row("mix", 1L, k)) * z(k) *
+      prior$location[k] + used_scale(prior)[k] * sqrt(2 * row("mix", 1L, k)) * z(k) *
         (if (prior$dist == "lasso") row("one_over_lambda", 1L) else 1)),
-    product_normal = list(0 + 0.8^2 * z(1L) * z(2L), 0.5 + 1.2^3 * z(3L) * z(4L) * z(5L)))
+    product_normal = list(0 + used_scale(prior)[1L]^2 * z(1L) * z(2L),
+                          0.5 + used_scale(prior)[2L]^3 * z(3L) * z(4L) * z(5L)))
 }
 
 latent <- "^(z_beta|global|local|caux|mix|one_over_lambda)\\."
@@ -124,14 +134,148 @@ for (name in names(priors)) {
 expect_identical(
   fit_call(prior = list(dist = "hs", df = 1, location = 0, scale = 1, global_df = 1,
                         global_scale = 0.01, slab_df = 4, slab_scale = 2.5))$stan,
-  fit_call(prior = hs())$stan)
+  fit_call(prior = hs(autoscale = FALSE))$stan)
 
-# autoscale puts the scale in units of the response per unit of each predictor
-by_hand <- sd(df$y) * 1.5 / c(sd(df$x1), sd(df$x2))
-expect_equal(fit_call(prior = laplace(0, 1.5, autoscale = TRUE))$stan, fit_call(prior = laplace(0, by_hand))$stan,
-             tolerance = 1e-10)
-expect_equal(fit_call(prior = lasso(1, 0, 1.5, autoscale = TRUE))$stan, fit_call(prior = lasso(1, 0, by_hand))$stan,
-             tolerance = 1e-10)
+# ---- the scale from the data ----------------------------------------------
+# A scale that is not written, or one with autoscale = TRUE, is a multiple of
+# the response's sd over the predictor's: the same prior as with the products
+# written by hand.
+sd_x <- c(sd(df$x1), sd(df$x2))
+unit <- sd(df$y) / sd_x
+# in the order the fit multiplies: a scale that is off the default prior's by
+# one rounding is sampled in other coordinates, with other draws
+default_by_hand <- 2.5 * sd(df$y) / sd_x
+same_stan <- function(call, by_hand) {
+  fit <- eval(call)
+  expect_equal(fit$stan, eval(by_hand)$stan, tolerance = 1e-8, info = deparse(call)[1L])
+  fit$prior
+}
+used <- same_stan(quote(fit_call(prior = normal())), quote(fit_call(prior = normal(0, default_by_hand))))
+expect_equal(used$adjusted_scale, setNames(default_by_hand, c("x1", "x2")))
+same_stan(quote(fit_call(prior = student_t(3))), quote(fit_call(prior = student_t(3, 0, default_by_hand))))
+same_stan(quote(fit_call(prior = cauchy(1))), quote(fit_call(prior = cauchy(1, default_by_hand))))
+same_stan(quote(fit_call(prior = laplace())), quote(fit_call(prior = laplace(0, default_by_hand))))
+same_stan(quote(fit_call(prior = laplace(0, 1.5, autoscale = TRUE))), quote(fit_call(prior = laplace(0, 1.5 * unit))))
+same_stan(quote(fit_call(prior = lasso(2, scale = c(1, 3), autoscale = TRUE))),
+          quote(fit_call(prior = lasso(2, 0, c(1, 3) * unit))))
+# a product of df normals has the whole factor, each a root of it
+same_stan(quote(fit_call(prior = product_normal(c(2, 3)))),
+          quote(fit_call(prior = product_normal(c(2, 3), 0, unit^(1 / c(2, 3))))))
+same_stan(quote(fit_call(prior = product_normal(1))), quote(fit_call(prior = product_normal(1, 0, unit))))
+# with a binary response the predictors' sds alone
+binary <- function(prior) eval(bquote(fit_call(yb ~ x1 + x2 + (1 | g) + bart(xb), family = binomial("logit"),
+                                               prior = .(prior))))
+expect_equal(binary(quote(laplace()))$stan, binary(quote(laplace(0, 2.5 / sd_x)))$stan,
+             tolerance = 1e-8)
+
+# hs and hs_plus are the prior on the coefficients of the predictors divided by
+# their sds, whose slab alone is in units of the response
+divided <- df
+divided[c("x1", "x2")] <- Map(`/`, df[c("x1", "x2")], sd_x)
+fixef_of <- function(data, prior)
+  extract(eval(bquote(stan4bart(y ~ x1 + x2 + (1 | g) + bart(xb), data, prior = .(prior), cores = 1L, chains = 2L,
+                                warmup = 10L, iter = 20L, seed = 1L, verbose = -1L, bart_args = list(n.trees = 3L)))),
+          "fixef")
+for (prior in alist(hs(), hs_plus())) {
+  divided_prior <- prior
+  divided_prior$slab_scale <- 2.5 * sd(df$y)
+  expect_equal(fixef_of(df, prior), fixef_of(divided, divided_prior) / sd_x, tolerance = 1e-8,
+               info = deparse(prior))
+}
+
+# So the units of the data do not matter: with the response times 100 or 10000
+# the draws are 100 or 10000 times what they were, and with a predictor times
+# 1000 its coefficient is a thousandth, under each prior, with or without QR.
+# lme4, whose fit starts the sampler, warns of a predictor that large.
+fixef_in_units <- function(prior, response = 1, x2 = 1, formula = y ~ x1 + x2 + (1 | g) + bart(xb), ...) {
+  df$y <- df$y * response
+  df$x2 <- df$x2 * x2
+  fit <- suppressWarnings(eval(bquote(
+    stan4bart(.(formula), df, ..., prior = .(prior), cores = 1L, chains = 1L, warmup = 10L, iter = 20L, seed = 1L,
+              verbose = -1L, bart_args = list(n.trees = 3L)))))
+  extract(fit, "fixef") * c(1, x2) / response
+}
+for (prior in alist(normal(), student_t(3), cauchy(), hs(), hs_plus(), laplace(), lasso(), product_normal(),
+                    product_normal(3))) {
+  info <- deparse(prior)
+  own <- fixef_in_units(prior)
+  expect_equal(fixef_in_units(prior, 100), own, tolerance = 1e-5, info = info)
+  expect_equal(fixef_in_units(prior, 10000), own, tolerance = 1e-5, info = info)
+  expect_equal(fixef_in_units(prior, x2 = 1000), own, tolerance = 1e-5, info = info)
+  expect_equal(fixef_in_units(prior, 100, QR = TRUE), fixef_in_units(prior, QR = TRUE), tolerance = 1e-5, info = info)
+  logit <- function(x2) fixef_in_units(prior, x2 = x2, formula = yb ~ x1 + x2 + (1 | g) + bart(xb),
+                                       family = binomial("logit"))
+  expect_equal(logit(1000), logit(1), tolerance = 1e-5, info = info)
+  # and they do under rstanarm's reading of the same call
+  prior$autoscale <- FALSE
+  expect_true(max(abs(fixef_in_units(prior, 10000) / own - 1)) > 0.01, info = info)
+}
+
+# prior_aux is read as written, by the same constructors
+aux <- function(prior_aux) eval(bquote(fit_call(prior_aux = .(prior_aux))))$sigma_prior
+expect_false(aux(quote(cauchy()))$autoscale)
+expect_equal(aux(quote(cauchy()))$scale, 1)
+expect_equal(aux(quote(normal(autoscale = TRUE)))$adjusted_scale, sd(df$y))
+# the note on stan_args comes once a session
+assign("stan_args", NULL, envir = stan4bart:::.message_env)
+expect_warning(legacy <- fit_call(stan_args = list(prior = normal(), prior_aux = normal())), "deprecated")
+expect_true(legacy$prior$autoscale)
+expect_false(legacy$sigma_prior$autoscale)
+
+# ---- the prior a fit shows -------------------------------------------------
+shown <- function(fit) {
+  of_print <- grep("prior on| used: ", capture.output(print(fit)), value = TRUE)
+  of_summary <- grep("prior on| used: ", capture.output(print(summary(fit))), value = TRUE)
+  expect_identical(of_print, of_summary)
+  of_print
+}
+number <- function(x) format(x, digits = 3L)
+sd_y <- number(sd(df$y))
+used <- function(x) paste0("x1 ", number(x[1L]), ", x2 ", number(x[2L]))
+expect_identical(shown(fit_call()), c(
+  "prior on coefficients: normal(location = 0, scale = 2.5), scaled by the data",
+  paste0("  scale used: ", used(default_by_hand), " (scale * sd(y) / sd(x), sd(y) = ", sd_y, ")"),
+  "prior on sigma: exponential(rate = 1), scaled by the data",
+  paste0("  rate used: ", number(1 / sd(df$y)), " (rate / sd(y), sd(y) = ", sd_y, ")")))
+expect_identical(shown(fit_call(prior = hs(c(1, 3)), prior_aux = exponential(2))), c(
+  paste0("prior on coefficients: hs(df = c(1, 3), global_df = 1, global_scale = 0.01, slab_df = 4, ",
+         "slab_scale = 2.5), scaled by the data"),
+  paste0("  global_scale used: ", used(0.01 / sd_x), " (global_scale / sd(x))"),
+  paste0("  slab_scale used: ", used(default_by_hand), " (slab_scale * sd(y) / sd(x), sd(y) = ", sd_y, ")"),
+  "prior on sigma: exponential(rate = 2)"))
+expect_identical(shown(fit_call(prior = product_normal(3), prior_aux = NULL)), c(
+  "prior on coefficients: product_normal(df = 3, location = 0, scale = 1), scaled by the data",
+  paste0("  scale used: ", used(unit^(1 / 3)), " (scale * (sd(y) / sd(x))^(1 / df), sd(y) = ", sd_y, ")"),
+  "prior on sigma: flat"))
+expect_identical(shown(fit_call(prior = normal(), QR = TRUE))[2L],
+                 paste0("  scale used: ", number(2.5 * sd(df$y)), " (scale * sd(y), sd(y) = ", sd_y, ")"))
+# as written
+expect_identical(shown(fit_call(prior = hs_plus(2, 3, slab_scale = 1), prior_aux = cauchy(0, 2))), c(
+  "prior on coefficients: hs_plus(df1 = 2, df2 = 3, global_df = 1, global_scale = 0.01, slab_df = 4, slab_scale = 1)",
+  "prior on sigma: cauchy(location = 0, scale = 2)"))
+expect_identical(shown(fit_call(prior = NULL))[1L], "prior on coefficients: flat")
+expect_identical(shown(fit_call(prior = NULL, prior_aux = NULL)),
+                 c("prior on coefficients: flat", "prior on sigma: flat"))
+# a binary response has no sigma, and a model without coefficients no prior on
+# them
+expect_identical(shown(binary(quote(laplace()))), c(
+  "prior on coefficients: laplace(location = 0, scale = 2.5), scaled by the data",
+  paste0("  scale used: ", used(2.5 / sd_x), " (scale / sd(x))")))
+expect_identical(shown(fit_call(y ~ (1 | g) + bart(xb), prior_aux = exponential(1))),
+                 "prior on sigma: exponential(rate = 1)")
+# five of many coefficients, and nothing for a fit saved before there was a record
+many <- fit_call(y ~ poly(x1, 7) + bart(xb), prior = laplace(1:7 / 10))
+expect_identical(shown(many)[1L],
+                 paste0("prior on coefficients: laplace(location = c(0.1, 0.2, 0.3, 0.4, 0.5, ...), scale = 2.5), ",
+                        "scaled by the data"))
+expect_equal(length(many$prior$adjusted_scale), 7L)
+many$prior$adjusted_scale[] <- 1:7
+expect_true(grepl("poly(x1, 7)5 5, and 2 more (scale * sd(y) / sd(x)", shown(many)[2L], fixed = TRUE))
+many[c("prior", "sigma_prior")] <- NULL
+expect_identical(shown(many), character())
+
+# the response's sd is that of the rows in the likelihood
+expect_equal(fit_call(weights = df$w, prior = hs())$prior$sd_y, sd(df$y[df$w > 0]))
 
 # arguments that do not fit, one row of each kind. A list by hand meets the
 # same words.
@@ -152,8 +296,8 @@ refused(quote(fit_call(prior = product_normal(Inf))), "product_normal() needs a 
 refused(quote(fit_call(prior = lasso(df = -1))), "lasso() needs df to be one positive number")
 refused(quote(fit_call(prior = lasso(df = 1:2))), "lasso() needs df to be one positive number")
 refused(quote(fit_call(prior = lasso(scale = c(1, 0)))), "lasso() needs a positive scale")
-refused(quote(fit_call(prior = product_normal(df = 1))), "product_normal() needs whole-number df of at least 2")
-refused(quote(fit_call(prior = product_normal(df = 2.5))), "product_normal() needs whole-number df of at least 2")
+refused(quote(fit_call(prior = product_normal(df = 2.5))), "product_normal() needs whole-number df of at least 1")
+refused(quote(fit_call(prior = product_normal(autoscale = NA))), "autoscale should be TRUE or FALSE")
 # before the data are read
 refused(quote(stan4bart(y ~ x1 + bart(xb), df, iter = 0, prior = laplace(0, -1))), "laplace() needs a positive scale")
 

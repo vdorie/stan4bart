@@ -172,10 +172,22 @@
             \code{laplace} and \code{lasso} ended the R session, and
             \code{product_normal} was right; for a binary response all but
             \code{product_normal} ended the session. A call that used
-            \code{hs} or \code{hs_plus} should be run again. Their default
-            scales suit a continuous response and predictors on a scale near
-            1. An argument that does not fit its prior is refused, as in
+            \code{hs} or \code{hs_plus} should be run again. An argument that
+            does not fit its prior is refused, as in
             \dQuote{hs() needs slab_df to be one positive number}.
+      \item A prior on the coefficients written without a scale now follows
+            the data, as the default prior does: \code{prior = normal()} has
+            scale 2.5 times the standard deviation of the response over that
+            of each predictor. In 0.0-13 it was 2.5 as it is, which with a
+            response in the thousands pulled every coefficient to nearly zero
+            without a word. Calls with \code{normal()}, \code{student_t()} or
+            \code{cauchy()} and no scale give other results than before; a
+            scale that is written is read as written, and
+            \code{autoscale = FALSE} gives the old reading. \code{hs()},
+            \code{hs_plus()} and \code{product_normal()} gain
+            \code{autoscale}. The same call to \pkg{rstanarm} can be another
+            prior. \code{print()} and \code{summary()} show the priors of the
+            coefficients and of sigma, with the scales used.
       \item A fit kept with \code{bart_args = list(keepTrees = TRUE)} and
             saved with \code{saveRDS()} predicts and gives its trees when read
             back. 0.0-13 held the trees only in the session that made the fit,

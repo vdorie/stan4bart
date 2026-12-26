@@ -16,14 +16,14 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 # Constructors that only this file defines. normal, student_t, cauchy, hs,
-# hs_plus, laplace, lasso, exponential and validate_parameter_value live in
-# rstanarm_functions.R, with rstanarm's defaults: a constructor written in a
-# call is read as written, autoscale = FALSE unless the user sets it.
+# hs_plus, laplace, lasso, exponential, validate_parameter_value and
+# validate_autoscale live in rstanarm_functions.R.
 
-product_normal <- function(df = 2, location = 0, scale = 1) {
+product_normal <- function(df = 2, location = 0, scale = NULL, autoscale = is.null(scale)) {
   validate_parameter_value(df)
   validate_parameter_value(scale)
-  nlist(dist = "product_normal", df, location, scale)
+  validate_autoscale(autoscale)
+  nlist(dist = "product_normal", df, location, scale, autoscale)
 }
 
 decov <- function(regularization = 1, concentration = 1, 

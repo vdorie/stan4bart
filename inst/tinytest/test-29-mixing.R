@@ -64,7 +64,7 @@ out <- capture.output(print(summary(fit)))
 line <- grep("^R-hat: ", out, value = TRUE)
 expect_equal(length(line), 1L)
 expect_equal(line, format_mixing(fit$mixing)[1L])
-expect_false(any(grepl("\\*|over 1", out)))
+expect_false(any(grepl("\\*|over 1", grep(" used: ", out, value = TRUE, invert = TRUE))))
 expect_false(any(grepl("R-hat", capture.output(print(fit)))))
 
 # a fit with no grouping factor has no group sd; a binary fit has no sigma
@@ -116,7 +116,7 @@ for (verbose in c(-1L, 0L)) {
   expect_true(any(short$mixing > 1.1), info = verbose)
 }
 out <- capture.output(print(summary(short)))
-expect_false(any(grepl("\\*|over 1", out)))
+expect_false(any(grepl("\\*|over 1", grep(" used: ", out, value = TRUE, invert = TRUE))))
 expect_true(grepl(sprintf("sigma %.2f", short$mixing[["sigma"]]), grep("^R-hat: ", out, value = TRUE), fixed = TRUE))
 
 # the fit quantity is taken in the sampling loop: each draw's in-sample RMSE,

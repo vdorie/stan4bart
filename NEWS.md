@@ -220,10 +220,24 @@
   with R's "NAs produced" warning, and a fixed seed's draws on such fits
   change.
 
-* The help for `prior` and `prior_aux` said a written constructor has
-  `autoscale = TRUE`. It is read as written, with `autoscale = FALSE` unless
-  you set it, as in `rstanarm`, so `prior_aux = exponential(1)` fits a rate of
-  1 in the response's units; only the default prior is autoscaled.
+* A prior on the coefficients written without a scale now follows the data, as
+  the default prior does: `prior = normal()` has scale 2.5 times the standard
+  deviation of the response over that of each predictor. In 0.0-13 it was 2.5
+  as it is, so with a response in the thousands every coefficient was pulled to
+  nearly zero without a word. A call with `normal()`, `student_t()` or
+  `cauchy()` and no scale therefore gives other results than in 0.0-13; a scale
+  that is written is read as written, as before, and `autoscale = FALSE` gives
+  the old reading. This holds for every prior on the coefficients, for `hs()`
+  and `hs_plus()` where no `slab_scale` is written, and `hs()`, `hs_plus()` and
+  `product_normal()` gain the argument `autoscale`. The same call to `rstanarm`
+  can be another prior. `print()` and `summary()` now show the prior of the
+  coefficients and that of sigma, with the scales used, and the fit holds them
+  as `fit$prior` and `fit$sigma_prior`.
+
+* The help for `prior_aux` said a written constructor has `autoscale = TRUE`. It
+  is read as written, with `autoscale = FALSE` unless you set it, as in
+  `rstanarm`, so `prior_aux = exponential(1)` fits a rate of 1 in the response's
+  units.
 
 ## Deprecated
 
@@ -484,8 +498,7 @@
   for a continuous response, `hs` and `hs_plus` ran and gave wrong answers,
   `laplace` and `lasso` ended the R session, and `product_normal` was right;
   for a binary response all but `product_normal` ended the session. A call that
-  used `hs` or `hs_plus` should be run again. Their default scales suit a
-  continuous response and predictors on a scale near 1. An argument that does not fit its
+  used `hs` or `hs_plus` should be run again. An argument that does not fit its
   prior is refused, as in "hs() needs slab_df to be one positive number".
 
 * The response of a row of weight 0 no longer moves a continuous fit. The

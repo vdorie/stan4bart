@@ -99,8 +99,29 @@ resolve_parametric_args <- function(exprs, values) {
   }
   refuse_low_df_prior(result$prior)
   refuse_shrinkage_arguments(result$prior)
+  result["prior"] <- list(complete_prior(result$prior))
+  # only a coefficient's prior follows the data where no scale is written
+  if (is.list(result$prior_aux) && isFALSE(result$prior_aux$autoscale_written))
+    result$prior_aux$autoscale <- FALSE
+  result["prior_aux"] <- list(complete_prior(result$prior_aux, scale = 1))
   refuse_covariance_prior_kind(result$prior_covariance)
   result
+}
+
+# A prior's list with the numbers the fit reads where it has none: the scale,
+# the location 0 and a t distribution's df of 1.
+complete_prior <- function(prior, scale = if (identical(prior$dist, "product_normal")) 1 else 2.5) {
+  if (!is.list(prior)) return(prior)
+  prior$autoscale_written <- NULL
+  if (prior$dist %in% c("hs", "hs_plus")) {
+    if (is.null(prior$slab_scale)) prior$slab_scale <- scale
+    return(prior)
+  }
+  if (is.null(prior$scale)) prior$scale <- scale
+  if (length(prior$location) == 0L) prior$location <- 0
+  prior$location[is.na(prior$location)] <- 0
+  if (identical(prior$dist, "t")) prior$df[is.na(prior$df)] <- 1
+  prior
 }
 
 # The constructor a call writes to make a prior's list, by the list's 'dist';
@@ -178,7 +199,9 @@ refuse_shrinkage_arguments <- function(prior) {
   if (prior$dist %in% c("hs", "hs_plus")) {
     need_positive("df")
     if (prior$dist == "hs_plus") need_positive("scale")
-    for (field in c("global_df", "global_scale", "slab_df", "slab_scale")) need_one(field)
+    for (field in c("global_df", "global_scale", "slab_df")) need_one(field)
+    # none is the default scale
+    if (!is.null(prior$slab_scale)) need_one("slab_scale")
   } else {
     need(is.null(prior$location) || all(is.na(prior$location)) || is.numeric(prior$location),
          "a numeric location")
@@ -187,8 +210,7 @@ refuse_shrinkage_arguments <- function(prior) {
     if (!is.null(prior$scale)) need_positive("scale")
     if (prior$dist == "lasso") need_one("df")
     if (prior$dist == "product_normal") {
-      need(positive(prior$df) && all(prior$df >= 2 & prior$df == round(prior$df)),
-           "whole-number df of at least 2")
+      need(positive(prior$df) && all(prior$df == round(prior$df)), "whole-number df of at least 1")
       finite("df")
     }
   }

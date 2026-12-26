@@ -41,18 +41,21 @@
 /// The shrinkage families are continuous.stan's. With z standard normal, s the
 /// residual sd or, for a binary response, 1, and m and scale the prior's
 /// location and scale:
-///   hs             beta_k = z_k t L_k sqrt(c2 / (c2 + t^2 L_k^2)),
+///   hs             beta_k = scale_k z_k t L_k sqrt(c2 / (c2 + t^2 L_k^2)),
 ///                  t = global_1 sqrt(global_2) global_prior_scale s,
 ///                  L_k = local_1k sqrt(local_2k), c2 = slab_scale^2 caux;
 ///                  global_1 and local_1k half-normal(0, 1), and global_2,
 ///                  local_2k and caux inverse-gamma(df / 2, df / 2) at
 ///                  global_prior_df, prior_df[k] and slab_df
 ///   hs_plus        as hs with L_k also times local_3k sqrt(local_4k), of the
-///                  same priors, local_4k's df being prior_scale[k]
+///                  same priors, local_4k's df being prior_df2[k]
 ///   laplace        beta_k = m_k + scale_k sqrt(2 mix_k) z_k, mix_k ~ Exp(1)
 ///   lasso          as laplace, the deviation from m_k also times
 ///                  one_over_lambda ~ chi-square(prior_df[0])
 ///   product_normal beta_k = m_k + prod_j (scale_k z_kj)
+/// continuous.stan has no scale_k under hs and hs_plus. It is the unit of the
+/// predictor: t and the slab are then in units of the response, and a column
+/// divided by its spread is a scale_k of 1 over the spread.
 ///
 /// The coefficients' coordinates are an affine map of continuous.stan's
 /// z_beta, so the constant Jacobian leaves the target unchanged. Where the
@@ -60,8 +63,8 @@
 /// is narrower, u_beta = 0 is beta = 0 and a unit of u_beta there is
 /// coef_coordinate_scale units of beta, for laplace and lasso at latents of 1;
 /// under a flat prior beta = coef_coordinate_scale * u_beta. Under hs, hs_plus
-/// and product_normal, whose prior_scale is not the coefficient's scale, u_beta
-/// is z_beta. See coef_coordinate_scale.
+/// and product_normal, under which prior_scale alone does not set the
+/// coefficient's scale, u_beta is z_beta. See coef_coordinate_scale.
 
 #include <algorithm>  // std::any_of
 #include <cassert>    // assert
@@ -169,9 +172,10 @@ struct ParametricModel {
 
   // --- fixed-effect coefficient prior ---
   CoefPrior prior_dist = CoefPrior::normal;
-  Eigen::VectorXd prior_scale;    // K (hs_plus: the second local df)
+  Eigen::VectorXd prior_scale;    // K
   Eigen::VectorXd prior_mean;     // K (not read by hs, hs_plus)
   Eigen::VectorXd prior_df;       // K (student_t, hs, hs_plus; lasso the first)
+  Eigen::VectorXd prior_df2;      // K (hs_plus)
   double global_prior_df = 1.0, global_prior_scale = 1.0;  // hs, hs_plus
   double slab_df = 1.0, slab_scale = 1.0;                  // hs, hs_plus
   /// \brief The standard normals each coefficient is made of (K): the
@@ -776,7 +780,7 @@ struct ParametricModel {
           const double log_variance = 2.0 * (log_t + log_L);  // before the slab
           const double log_weight = -logOnePlusExp(log_variance - log_c2);
           slab_weight_[k] = std::exp(log_weight);
-          dbeta_dz_[k] = std::exp(0.5 * (log_variance + log_weight));
+          dbeta_dz_[k] = prior_scale[k] * std::exp(0.5 * (log_variance + log_weight));
           beta_[k] = z_beta_[k] * dbeta_dz_[k];
         }
         break;
@@ -847,7 +851,7 @@ struct ParametricModel {
         g_log_c2 += 0.5 * g * (1.0 - slab_weight_[k]);
         for (int j = 0; j < num_local; j += 2) {
           halfNormal(off_local + j * K + k, g_log_L);
-          inverseGamma(off_local + (j + 1) * K + k, 0.5 * g_log_L, j == 0 ? prior_df[k] : prior_scale[k]);
+          inverseGamma(off_local + (j + 1) * K + k, 0.5 * g_log_L, (j == 0 ? prior_df : prior_df2)[k]);
         }
       }
       halfNormal(off_global, g_log_t);

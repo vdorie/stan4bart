@@ -1,5 +1,5 @@
-# The prior constructors are copies of rstanarm's, so a constructor written in
-# a prior argument reads as it does there. The table is rstanarm 2.32.2's
+# The prior constructors are copies of rstanarm's but for the arguments named
+# in own_formals, below. The table is rstanarm 2.32.2's
 # formals (name, deparsed default), read once from the package; the nightly
 # gates leg compares it with the current CRAN release
 # (benchmarks/R/check-rstanarm-priors.R).
@@ -22,18 +22,40 @@ rstanarm_formals <- list(
   R2             = c(location = "NULL", what = 'c("mode", "mean", "median", "log")')
 )
 
+# What differs, constructor by constructor: a coefficient prior's scale that is
+# not written follows the data, and 'autoscale' says so.
+# benchmarks/R/check-rstanarm-priors.R holds the same table.
+follows <- c(autoscale = "is.null(scale)")
+follows_slab <- c(slab_scale = "NULL", autoscale = "is.null(slab_scale)")
+own_formals <- list(
+  normal = follows, student_t = follows, cauchy = follows, laplace = follows, lasso = follows,
+  hs = follows_slab, hs_plus = follows_slab, product_normal = c(scale = "NULL", follows))
+
 formals_of <- function(f)
   vapply(formals(f), function(x) paste(deparse(x), collapse = ""), "")
 
 for (nm in names(rstanarm_formals)) {
   f <- get(nm, envir = asNamespace("stan4bart"), inherits = FALSE)
-  expect_identical(formals_of(f), rstanarm_formals[[nm]], info = nm)
+  expected <- rstanarm_formals[[nm]]
+  expected[names(own_formals[[nm]])] <- own_formals[[nm]]
+  expect_identical(formals_of(f), expected, info = nm)
 }
 
-# a written constructor is read as written; exponential too
-expect_false(stan4bart:::normal(0, 1)$autoscale)
-expect_false(stan4bart:::student_t(4)$autoscale)
-expect_false(stan4bart:::cauchy()$autoscale)
+# a coefficient prior is autoscaled where its scale is not written, and where
+# 'autoscale' says so; exponential only there
+for (nm in names(own_formals)) {
+  f <- get(nm, envir = asNamespace("stan4bart"), inherits = FALSE)
+  scale <- if (nm %in% c("hs", "hs_plus")) "slab_scale" else "scale"
+  prior <- function(...) do.call(f, list(...))
+  expect_true(prior()$autoscale, info = nm)
+  expect_false(prior(autoscale = FALSE)$autoscale, info = nm)
+  written <- do.call(f, setNames(list(3), scale))
+  expect_false(written$autoscale, info = nm)
+  expect_equal(written[[scale]], 3, info = nm)
+  expect_true(do.call(f, setNames(list(3, TRUE), c(scale, "autoscale")))$autoscale, info = nm)
+  for (value in list(NA, NULL, "yes", c(TRUE, TRUE)))
+    expect_error(do.call(f, list(autoscale = value)), "autoscale should be TRUE or FALSE", info = nm)
+}
 expect_false(stan4bart:::exponential(1)$autoscale)
 expect_equal(stan4bart:::exponential(2)$scale, 0.5)
 expect_true(stan4bart:::exponential(1, autoscale = TRUE)$autoscale)

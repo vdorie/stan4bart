@@ -1440,6 +1440,7 @@ print.stan4bartFit <- function(x, ...)
     dims <- dim(x$stan)
     cat(dims[3L], " chains, ", dims[2L], " samples per chain\n", sep = "")
   }
+  cat(format_priors(x), sep = "\n")
 
   warn_if_leapfrog_high(x)
 
@@ -1452,6 +1453,7 @@ summary.stan4bartFit <- function(object, ...)
 
   result <- list(call = object$call, formula = written_formula(object),
                  family = family_label(object$family),
+                 prior = object[["prior"]], sigma_prior = object[["sigma_prior"]],
                  dim = if (!is.null(object$stan)) dim(object$stan)[2L:3L] else NULL,
                  adaptation = object$adaptation[intersect(
                    c("step_size", "mean_leapfrog", "mean_leapfrog_warmup"),
@@ -1470,6 +1472,7 @@ print.summary.stan4bartFit <- function(x, ...)
   cat("family:  ", x$family, "\n", sep = "")
   if (!is.null(x$dim))
     cat(x$dim[2L], " chains, ", x$dim[1L], " samples per chain\n", sep = "")
+  cat(format_priors(x), sep = "\n")
   if (!is.null(x$range.bart))
     cat("BART response range: ", paste(format_range(x$range.bart), collapse = " to "), " (",
         x$range.route,

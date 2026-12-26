@@ -7,7 +7,7 @@
 \title{Print and Summarize stan4bart Model Fits}
 \description{
   Print a brief description of a fitted model, or compute and print a short
-  summary of it. Both say so when the parametric sampler took many steps per
+  summary of it. Both show the priors the fit used, and say so when the parametric sampler took many steps per
   draw.
 }
 \usage{
@@ -25,6 +25,12 @@
   generics.}
 }
 \details{
+  Both \code{print} and \code{summary} show the prior on the coefficients and
+  the one on \code{sigma}. Where the scale came from the data, a second line
+  gives the scale used, for each predictor, and what it was made from;
+  a fit with more than five shows the first five, and the rest are in
+  \code{object$prior} (see \code{\link{stan4bart}}).
+
   Both \code{print} and \code{summary} examine
   \code{object$adaptation$mean_leapfrog}, the mean number of leapfrog
   (gradient evaluation) steps per transition during the sampling phase, per
@@ -43,7 +49,7 @@
 
   \code{summary} additionally returns an object of class
   \code{summary.stan4bartFit}, printed by \code{print.summary.stan4bartFit},
-  giving the formula, family, chain/sample counts, the per-chain warmup
+  giving the formula, family, chain/sample counts, priors, the per-chain warmup
   and sampling mean leapfrog counts, and the fit's R-hats, which are the
   numbers of the mixing check (see \dQuote{Mixing check} in
   \code{\link{stan4bart}}): one compact line such as

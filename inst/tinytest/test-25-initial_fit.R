@@ -106,7 +106,7 @@ if (has_lme4) local({
   expect_identical(fit$range.route, "mixed")
   expect_null(fit$range.fallback)
   expect_identical(fit$range.info, route$info)
-  expect_identical(suppressMessages(capture.output(print(summary(fit))))[5L],
+  expect_identical(grep("^BART", suppressMessages(capture.output(print(summary(fit)))), value = TRUE),
                    paste0("BART response range: ", format(route$range[1L], digits = 6L), " to ",
                           format(route$range[2L], digits = 6L), " (mixed)"))
 })
@@ -336,7 +336,7 @@ local({
   expect_identical(seen$value$range.bart, own_range)
   expect_identical(seen$value$range.fallback, "lme4")
   expect_identical(state_pairs(seen$value), matrix(own_range, 2L, 2L))
-  expect_identical(suppressMessages(capture.output(print(summary(seen$value))))[5L],
+  expect_identical(grep("^BART", suppressMessages(capture.output(print(summary(seen$value)))), value = TRUE),
                    paste0("BART response range: ", format(own_range[1L], digits = 6L), " to ",
                           format(own_range[2L], digits = 6L), " (mixed; the response's own: lme4)"))
 })

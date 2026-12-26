@@ -384,8 +384,8 @@ latents held as logs. With `s` the residual sd or, for a binary response, 1, and
 
 | family | coefficient | latents and their priors |
 |---|---|---|
-| hs | `z_k t L_k sqrt(c2 / (c2 + t^2 L_k^2))`, `t = global_1 sqrt(global_2) global_scale s`, `L_k = local_1k sqrt(local_2k)`, `c2 = slab_scale^2 caux` | `global_1`, `local_1k` half-normal(0, 1); `global_2`, `local_2k`, `caux` inverse-gamma(df / 2, df / 2) at `global_df`, `df_k`, `slab_df` |
-| hs_plus | as hs, `L_k` also times `local_3k sqrt(local_4k)` | as hs; `local_3k` half-normal(0, 1), `local_4k` inverse-gamma at `df2_k`, which arrives in `prior_scale` |
+| hs | `scale_k z_k t L_k sqrt(c2 / (c2 + t^2 L_k^2))`, `t = global_1 sqrt(global_2) global_scale s`, `L_k = local_1k sqrt(local_2k)`, `c2 = slab_scale^2 caux` | `global_1`, `local_1k` half-normal(0, 1); `global_2`, `local_2k`, `caux` inverse-gamma(df / 2, df / 2) at `global_df`, `df_k`, `slab_df` |
+| hs_plus | as hs, `L_k` also times `local_3k sqrt(local_4k)` | as hs; `local_3k` half-normal(0, 1), `local_4k` inverse-gamma at `df2_k` |
 | laplace | `m_k + scale_k sqrt(2 mix_k) z_k` | `mix_k` exponential(1) |
 | lasso | `m_k + one_over_lambda scale_k sqrt(2 mix_k) z_k` | `mix_k` as laplace; one `one_over_lambda`, chi-square(`df_1`) |
 | product_normal | `m_k + scale_k^n_k prod_j z_kj`, `n_k = df_k` | none; `Kz = sum(n_k)` |
@@ -395,7 +395,36 @@ The segments follow `u_beta` in the order `global` (2), `local` (`num_local` vec
 the other families' vector and draws are what they were. continuous.stan's `hs_plus`
 declares four global scales, gives a prior to two and reads two; the other two have a
 flat prior on the positive half-line, which makes rstanarm's posterior improper. The
-target holds the two that are read.
+target holds the two that are read. continuous.stan's hs has no `scale_k` and its hs_plus
+reads `df2` from `prior_scale`; here `prior_scale` is the scale under every family, 1 for
+a prior read as written, and `df2` has the field `prior_df2`.
+
+**The scale from the data.** A coefficient's prior written without a scale, or without
+`slab_scale` under hs and hs_plus, has `autoscale = TRUE`: it is the prior written, on
+the coefficients of the predictors in units of their sds and the response in units of
+its own. Let `s_k = sd(x_k)`, and `r = sd(y)` over the rows of positive weight, 1 for a
+binary response. The coefficient on those units is `b_k = beta_k s_k / r`, so a prior of
+scale `a` on `b_k` is one of scale `a r / s_k` on `beta_k`: normal, student_t, cauchy,
+laplace and lasso, as the default prior always was. A predictor without spread has
+`s_k = 1`. A location stays as written. For the others:
+
+- hs, hs_plus. In those units the residual sd is `s / r`, so
+  `b_k = z_k t' L_k sqrt(c2' / (c2' + t'^2 L_k^2))` with `t' = global_1 sqrt(global_2)
+  global_scale s / r = t / r` and `c2' = slab_scale^2 caux`. Multiplying by `r / s_k`,
+  and `c2'` and `t'^2` in the root by `r^2`, gives
+  `beta_k = (1 / s_k) z_k t L_k sqrt(c2 / (c2 + t^2 L_k^2))` with
+  `c2 = (r slab_scale)^2 caux`. The response enters `t` once, through `s`, and the slab
+  once, through `r`; `1 / s_k` multiplies the whole coefficient. So `r` goes into
+  `slab_scale`, `1 / s_k` is `scale_k`, and `global_scale` is passed as written. The
+  coefficient is linear in `scale_k`, which the reverse pass carries in the
+  likelihood's derivative in `z_k` and in the log sd alike.
+- product_normal. `b_k = prod_j(a z_kj)` over `n_k` factors has sd `a^n_k`, and
+  `beta_k` needs `a^n_k r / s_k`, so each factor's scale is `a (r / s_k)^(1 / n_k)`.
+  Multiplying each by `r / s_k` would give its power of `n_k`.
+
+Under QR the prior is on the coefficients of the orthogonal columns of sd 1, as the
+default prior's is, with `s_k = 1`. `autoscale_coef_prior()` does this, and
+`used_priors()` keeps the prior used in the fit, for `print()` and `summary()`.
 
 **The log-weight form.** With `v_k = t^2 L_k^2`, `d_k = log v_k - log c2` and
 `w_k = 1 / (1 + exp(d_k))`, the coefficient's sd given the latents is
@@ -411,20 +440,23 @@ side, since a factor may be 0.
 
 **Coordinates.** laplace and lasso take the affine map of the wide normal prior; `z`
 itself was seen to stick at `laplace(0, 1e6)` (3 of 6 fits). For hs, hs_plus and
-product_normal no field of the prior is the coefficient's scale, so they sample `z`.
+product_normal no one field of the prior is the coefficient's scale, so they sample `z`.
 
 **Raw rows.** Under `stan4bart.save_raw_parameters` the latents are stored on their own
 scale, by the names 0.0-13 used: `global.<j>`, `local.<j>.<k>`, `caux.1`, `mix.1.<k>`,
 `one_over_lambda.1`. Nothing else shows them.
 
 **Surface.** R refuses a value a family cannot take (`refuse_shrinkage_arguments`,
-`refuse_prior_lengths`); the target takes what it is given. `print` and `summary` do not
+`refuse_prior_lengths`); the target takes what it is given. `prior_aux` is read as
+written, scale or none, as in rstanarm. `print` and `summary` do not
 remark on the steps per draw under these families, whose good fits take 40 and more.
 
 **Gates.** test-17-gradient.R, part (d): finite differences, the value against the
 densities written out in R, and the stored row read back; part (e): the moves leave the
-latents alone. test-48-shrinkage-priors.R: `stan4bart()` itself.
-`benchmarks/R/compare-rstanarm-shrinkage.R` compares the posteriors with rstanarm's.
+latents alone. test-48-shrinkage-priors.R: `stan4bart()` itself, and that the units of
+the response and of a predictor do not matter under any family.
+`benchmarks/R/compare-rstanarm-shrinkage.R` compares the posteriors with rstanarm's, the
+scaled ones with rstanarm's under the scaled numbers written by hand.
 
 ## The control-arg compatibility resolution (Q(c))
 

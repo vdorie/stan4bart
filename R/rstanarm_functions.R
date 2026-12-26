@@ -30,50 +30,62 @@ default_prior_coef_gaussian = function() {
   out
 }
 
-normal <- function(location = 0, scale = NULL, autoscale = FALSE) {
+# The constructors of the coefficients' priors are rstanarm's but for the
+# scale: one that is not written follows the data, where rstanarm reads its
+# default as it is. 'autoscale_written' is for prior_aux, where normal(),
+# student_t() and cauchy() stay as rstanarm has them (resolve_parametric_args).
+normal <- function(location = 0, scale = NULL, autoscale = is.null(scale)) {
   validate_parameter_value(scale)
-  nlist(dist = "normal", df = NA, location, scale, autoscale)
+  validate_autoscale(autoscale)
+  nlist(dist = "normal", df = NA, location, scale, autoscale, autoscale_written = !missing(autoscale))
 }
 
-student_t <- function(df = 1, location = 0, scale = NULL, autoscale = FALSE) {
+student_t <- function(df = 1, location = 0, scale = NULL, autoscale = is.null(scale)) {
   validate_parameter_value(scale)
   validate_parameter_value(df)
-  nlist(dist = "t", df, location, scale, autoscale)
+  validate_autoscale(autoscale)
+  nlist(dist = "t", df, location, scale, autoscale, autoscale_written = !missing(autoscale))
 }
 
-cauchy <- function(location = 0, scale = NULL, autoscale = FALSE) {
-  student_t(df = 1, location = location, scale = scale, autoscale)
+cauchy <- function(location = 0, scale = NULL, autoscale = is.null(scale)) {
+  result <- student_t(df = 1, location = location, scale = scale, autoscale = autoscale)
+  result$autoscale_written <- !missing(autoscale)
+  result
 }
 
 hs <- function(df = 1, global_df = 1, global_scale = 0.01,
-               slab_df = 4, slab_scale = 2.5) {
+               slab_df = 4, slab_scale = NULL, autoscale = is.null(slab_scale)) {
   validate_parameter_value(df)
   validate_parameter_value(global_df)
   validate_parameter_value(global_scale)
   validate_parameter_value(slab_df)
   validate_parameter_value(slab_scale)
+  validate_autoscale(autoscale)
   nlist(dist = "hs", df, location = 0, scale = 1, 
-        global_df, global_scale, slab_df, slab_scale)
+        global_df, global_scale, slab_df, slab_scale, autoscale)
 }
 
 hs_plus <- function(df1 = 1, df2 = 1, global_df = 1, global_scale = 0.01,
-                    slab_df = 4, slab_scale = 2.5) {
+                    slab_df = 4, slab_scale = NULL, autoscale = is.null(slab_scale)) {
   validate_parameter_value(df1)
   validate_parameter_value(df2)
   validate_parameter_value(global_df)
   validate_parameter_value(global_scale)
   validate_parameter_value(slab_df)
   validate_parameter_value(slab_scale)
+  validate_autoscale(autoscale)
   # scale gets used as a second df hyperparameter
   nlist(dist = "hs_plus", df = df1, location = 0, scale = df2, global_df, 
-        global_scale, slab_df, slab_scale)
+        global_scale, slab_df, slab_scale, autoscale)
 }
 
-laplace <- function(location = 0, scale = NULL, autoscale = FALSE) {
+laplace <- function(location = 0, scale = NULL, autoscale = is.null(scale)) {
+  validate_autoscale(autoscale)
   nlist(dist = "laplace", df = NA, location, scale, autoscale)
 }
 
-lasso <- function(df = 1, location = 0, scale = NULL, autoscale = FALSE) {
+lasso <- function(df = 1, location = 0, scale = NULL, autoscale = is.null(scale)) {
+  validate_autoscale(autoscale)
   nlist(dist = "lasso", df, location, scale, autoscale)
 }
 
@@ -93,6 +105,11 @@ validate_parameter_value <- function(x) {
         stop(nm, " should be positive", call. = FALSE)
   }
   invisible(TRUE)
+}
+
+validate_autoscale <- function(autoscale) {
+  if (!isTRUE(autoscale) && !isFALSE(autoscale))
+    stop("autoscale should be TRUE or FALSE", call. = FALSE)
 }
 
 
@@ -242,112 +259,6 @@ pad_reTrms <- function(Ztlist, cnms, flist) {
   return(nlist(Z, cnms, flist))
 }
 
-summarize_glm_prior <-
-  function(user_prior,
-           user_prior_intercept,
-           user_prior_aux,
-           user_prior_covariance,
-           has_intercept, 
-           has_predictors,
-           adjusted_prior_scale,
-           adjusted_prior_intercept_scale, 
-           adjusted_prior_aux_scale,
-           family) {
-    rescaled_coef <-
-      user_prior$prior_autoscale && 
-      has_predictors &&
-      !is.na(user_prior$prior_dist_name) &&
-      !all(user_prior$prior_scale == adjusted_prior_scale)
-    rescaled_int <-
-      user_prior_intercept$prior_autoscale_for_intercept &&
-      has_intercept &&
-      !is.na(user_prior_intercept$prior_dist_name_for_intercept) &&
-      (user_prior_intercept$prior_scale_for_intercept != adjusted_prior_intercept_scale)
-    rescaled_aux <- user_prior_aux$prior_autoscale_for_aux &&
-      !is.na(user_prior_aux$prior_dist_name_for_aux) &&
-      (user_prior_aux$prior_scale_for_aux != adjusted_prior_aux_scale)
-    
-    if (has_predictors && user_prior$prior_dist_name %in% "t") {
-      if (all(user_prior$prior_df == 1)) {
-        user_prior$prior_dist_name <- "cauchy"
-      } else {
-        user_prior$prior_dist_name <- "student_t"
-      }
-    }
-    if (has_intercept &&
-        user_prior_intercept$prior_dist_name_for_intercept %in% "t") {
-      if (all(user_prior_intercept$prior_df_for_intercept == 1)) {
-        user_prior_intercept$prior_dist_name_for_intercept <- "cauchy"
-      } else {
-        user_prior_intercept$prior_dist_name_for_intercept <- "student_t"
-      }
-    }
-    if (user_prior_aux$prior_dist_name_for_aux %in% "t") {
-      if (all(user_prior_aux$prior_df_for_aux == 1)) {
-        user_prior_aux$prior_dist_name_for_aux <- "cauchy"
-      } else {
-        user_prior_aux$prior_dist_name_for_aux <- "student_t"
-      }
-    }
-    prior_list <- list(
-      prior = 
-        if (!has_predictors) NULL else with(user_prior, list(
-          dist = prior_dist_name,
-          location = prior_mean,
-          scale = prior_scale,
-          adjusted_scale = if (rescaled_coef)
-            adjusted_prior_scale else NULL,
-          df = if (prior_dist_name %in% c
-                   ("student_t", "hs", "hs_plus", "lasso", "product_normal"))
-            prior_df else NULL
-        )),
-      prior_intercept = 
-        if (!has_intercept) NULL else with(user_prior_intercept, list(
-          dist = prior_dist_name_for_intercept,
-          location = prior_mean_for_intercept,
-          scale = prior_scale_for_intercept,
-          adjusted_scale = if (rescaled_int)
-            adjusted_prior_intercept_scale else NULL,
-          df = if (prior_dist_name_for_intercept %in% "student_t")
-            prior_df_for_intercept else NULL
-        ))
-    )
-    if (length(user_prior_covariance))
-      prior_list$prior_covariance <- user_prior_covariance
-    
-    aux_name <- .rename_aux(family)
-    prior_list$prior_aux <- if (is.na(aux_name)) 
-      NULL else with(user_prior_aux, list(
-        dist = prior_dist_name_for_aux,
-        location = if (!is.na(prior_dist_name_for_aux) && 
-                       prior_dist_name_for_aux != "exponential")
-          prior_mean_for_aux else NULL,
-        scale = if (!is.na(prior_dist_name_for_aux) && 
-                    prior_dist_name_for_aux != "exponential")
-          prior_scale_for_aux else NULL,
-        adjusted_scale = if (rescaled_aux)
-          adjusted_prior_aux_scale else NULL,
-        df = if (!is.na(prior_dist_name_for_aux) && 
-                 prior_dist_name_for_aux %in% "student_t")
-          prior_df_for_aux else NULL, 
-        rate = if (!is.na(prior_dist_name_for_aux) && 
-                   prior_dist_name_for_aux %in% "exponential")
-          1 / prior_scale_for_aux else NULL,
-        aux_name = aux_name
-      ))
-      
-    return(prior_list)
-  }
-
-# rename aux parameter based on family
-.rename_aux <- function(family) {
-  fam <- family$family
-  if (fam == "gaussian") "sigma" else
-    if (fam == "Gamma") "shape" else
-      if (fam == "inverse.gaussian") "lambda" else 
-        if (fam == "neg_binomial_2") "reciprocal_dispersion" else NA
-}
-
 .sample_indices <- function(wts, n_draws) {
   ## Stratified resampling
   ##   Kitagawa, G., Monte Carlo Filter and Smoother for Non-Gaussian
@@ -430,7 +341,7 @@ handle_glm_prior <- function(prior, nvars, default_scale, link,
     return(list(prior_dist = 0L, prior_mean = as.array(rep(0, nvars)),
                 prior_scale = as.array(rep(1, nvars)),
                 prior_df = as.array(rep(1, nvars)), prior_dist_name = NA,
-                global_prior_scale = 0, global_prior_df = 0,
+                prior_df2 = double(0), global_prior_scale = 0, global_prior_df = 0,
                 slab_df = 0, slab_scale = 0,
                 prior_autoscale = FALSE))
 
@@ -443,6 +354,7 @@ handle_glm_prior <- function(prior, nvars, default_scale, link,
   prior_df <- prior$df
   prior_mean[is.na(prior_mean)] <- 0.0
   prior_df[is.na(prior_df)] <- 1
+  prior_df2 <- double(0)
   global_prior_scale <- 0
   global_prior_df <- 0
   slab_df <- 0
@@ -465,6 +377,9 @@ handle_glm_prior <- function(prior, nvars, default_scale, link,
     global_prior_df <- prior$global_df
     slab_df <- prior$slab_df
     slab_scale <- prior$slab_scale
+    # hs_plus() keeps its df2 in 'scale'
+    if (prior_dist_name == "hs_plus") prior_df2 <- as.array(maybe_broadcast(prior_scale, nvars))
+    prior_scale <- 1
   } else if (prior_dist_name %in% "exponential") {
     prior_dist <- 3L # only used for scale parameters so 3 not a conflict with 3 for hs
   }
@@ -479,6 +394,7 @@ handle_glm_prior <- function(prior, nvars, default_scale, link,
         prior_mean, 
         prior_scale, 
         prior_df, 
+        prior_df2,
         prior_dist_name, 
         global_prior_scale,
         global_prior_df,

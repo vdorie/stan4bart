@@ -237,6 +237,28 @@ coef_prior_scale <- function(scale, autoscale, ss, x, QR)
   as.array(pmin(.Machine$double.xmax, scale))
 }
 
+# A coefficient prior, as handle_glm_prior() returns it, with the scales the
+# sampler takes. Autoscaled it is the prior written, on the coefficients of a
+# response and predictors each divided by its spread, which multiplies the
+# scale of a coefficient by sd(y) / sd(x). Under product_normal that is
+# shared among a coefficient's df factors. Under hs and hs_plus the global
+# scale is a multiple of the residual standard deviation, in units of the
+# response already, so the slab alone takes sd(y) and both take 1 / sd(x).
+autoscale_coef_prior <- function(prior, ss, x, QR)
+{
+  autoscaled <- prior$prior_dist > 0L && prior$prior_autoscale
+  if (prior$prior_dist_name %in% c("hs", "hs_plus")) {
+    prior$prior_scale <- coef_prior_scale(prior$prior_scale, autoscaled, NULL, x, QR)
+    if (autoscaled && !is.null(ss)) prior$slab_scale <- max(1e-12, ss * prior$slab_scale)
+  } else if (prior$prior_dist_name %in% "product_normal") {
+    unit <- coef_prior_scale(rep(1, ncol(x)), autoscaled, ss, x, QR)
+    prior$prior_scale <- prior$prior_scale * unit^(1 / prior$prior_df)
+  } else {
+    prior$prior_scale <- coef_prior_scale(prior$prior_scale, autoscaled, ss, x, QR)
+  }
+  prior
+}
+
 # Each random-effect block's level direction: the v with r_i' v = 1 on every
 # row i, r_i the row's entries in its level's columns of the block's part of
 # Z (n x sum(p * l), a level's p columns together), found by solving the
@@ -467,9 +489,9 @@ stan4bart_fit <-
       stan_args$prior_scale_for_aux <- ss * stan_args$prior_scale_for_aux
   }
   
-  stan_args$prior_scale <-
-    coef_prior_scale(stan_args$prior_scale, stan_args$prior_dist > 0L && stan_args$prior_autoscale,
-                     ss, xtemp, stan_args$QR)
+  stan_args[c("prior_scale", "slab_scale")] <-
+    autoscale_coef_prior(prior_stuff, ss, xtemp, stan_args$QR)[c("prior_scale", "slab_scale")]
+  priors <- used_priors(stan_args, ss, xtemp)
   # dbarts' warning that it reads every row is not passed on under a range the
   # user gave, which replaces the scale it speaks of (eval_bart_spec), so a
   # prior here that reads every row is said here
@@ -485,8 +507,8 @@ stan4bart_fit <-
   # that origin, so the units must be of the order of the posterior spread,
   # which a prior wider than the default does not bound. The default's scale
   # is stated in the basis the coefficients are sampled in, below under QR.
-  # hs, hs_plus and product_normal have no scale of a coefficient, and the
-  # sampler does not read this one under them.
+  # Under hs, hs_plus and product_normal the sampler draws the prior's own
+  # standard normals and does not read this one.
   default_prior <- default_prior_coef_gaussian()
   default_coef_scale <-
     coef_prior_scale(rep_len(default_prior$scale, ncol(xtemp)), default_prior$autoscale,
@@ -536,17 +558,13 @@ stan4bart_fit <-
     prior_scale_for_intercept = c(prior_scale_for_intercept),
     prior_mean_for_intercept = c(prior_mean_for_intercept),
     prior_df_for_intercept = c(prior_df_for_intercept), 
-    global_prior_df, global_prior_scale, slab_df, slab_scale, # for hs priors
+    prior_df2, global_prior_df, global_prior_scale, slab_df, slab_scale, # for hs priors
     prior_df_for_intercept = c(prior_df_for_intercept),
     prior_dist_for_aux = prior_dist_for_aux,
     num_normals = if(prior_dist == 7) as.integer(prior_df) else integer(0)
     # mean,df,scale for aux added below depending on family
   ))
 
-  # make a copy of user specification before modifying 'group' (used for keeping
-  # track of priors)
-  user_covariance <- decov
-  
   data.stan <- c(data.stan, random_effect_data(group, decov, length(y)))
   
   data.stan$coef_coordinate_scale <- as.array(coef_coordinate_scale)
@@ -586,19 +604,6 @@ stan4bart_fit <-
     data.stan$len_y <- length(y)
   }
     
-  prior_info <- with(stan_args, summarize_glm_prior(
-    user_prior = prior_stuff,
-    user_prior_intercept = prior_intercept_stuff,
-    user_prior_aux = prior_aux_stuff,
-    user_prior_covariance = prior_covariance,
-    has_intercept = has_intercept,
-    has_predictors = nvars.fixef > 0,
-    adjusted_prior_scale = prior_scale,
-    adjusted_prior_intercept_scale = prior_scale_for_intercept,
-    adjusted_prior_aux_scale = prior_scale_for_aux,
-    family = family
-  ))
- 
   for (varName in names(data.stan))
     if (is.logical(data.stan[[varName]]))
       data.stan[[varName]] <- as.integer(data.stan[[varName]])
@@ -900,6 +905,7 @@ stan4bart_fit <-
                        env = spec_call_values(spec_call, bart_env), cut = cut_args))
   }
 
+  attr(chainResults, "priors") <- priors
   chainResults
 }
 
