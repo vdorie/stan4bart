@@ -979,9 +979,10 @@ stan4bart(formula,
   \item{\code{k}}{samples of the leaf sensitivity parameter; only present when
   it is modeled}
   \item{\code{ranef}}{samples of random effects, or modeled coefficients; will
-  be a named list, with effects for each grouping factor}
+  be a named list, with effects for each grouping factor, those of all of its
+  terms together}
   \item{\code{Sigma}}{samples of covariance of random effects; also a named list
-  with one element for each grouping factor}
+  with one element for each group term, two for \code{(x || g)}}
   \item{\code{fixef}}{samples of the fixed effects, or unmodeled coefficients}
   \item{\code{callback}}{samples returned by an optional callback function}
   
@@ -1001,8 +1002,10 @@ stan4bart(formula,
   element for each group term: for each column of the term, the value the prior
   took off it and the one it divided it by, 0 and 1 for a column read as it is}
   \item{\code{mixing}}{named vector of the split R-hats of the checked
-  quantities: \code{sigma}, one \dQuote{\var{group} sd} per grouping factor
-  term, and \code{fit}; \code{NA} for one that could not be computed}
+  quantities: \code{sigma}, one \dQuote{\var{group} sd} per grouping factor,
+  or, for a factor with several predictors, one \dQuote{\var{group} sd
+  \var{predictor}} for each, and \code{fit}; \code{NA} for one that could not
+  be computed}
   \item{\code{fit_rmse}}{iterations by chains matrix of each draw's in-sample
   root mean squared difference between the expected value and the response
   (on the probability scale for a binary response), over the rows the fit

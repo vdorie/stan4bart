@@ -260,7 +260,14 @@ autoscale_coef_prior <- function(prior, ss, x, QR)
   prior
 }
 
-# The levels of each group term's grouping factor, in the order of the terms.
+# The group terms on each grouping factor, by the factor's name: (x || g) is two
+# terms on g.
+group_factor_terms <- function(reTrms)
+  setNames(lapply(seq_along(reTrms$flist), function(i) which(attr(reTrms$flist, "assign") == i)),
+           names(reTrms$flist))
+
+# The count of levels of each group term's grouping factor, in the order of the
+# terms.
 group_term_levels <- function(reTrms)
   vapply(attr(reTrms$flist, "assign"), function(i) nlevels(reTrms$flist[[i]]), 0L)
 

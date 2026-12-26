@@ -108,19 +108,12 @@ as.array.stan4bartFit <- function (x, include_warmup = FALSE, ...)
     par_names[startsWith(par_names, "beta")] <- colnames(x$X)[beta_col + as.integer(has_intercept)]
   }
   if (any(startsWith(par_names, "b."))) {
-    numGroupingFactors <- length(x$reTrms$cnms)
-    numRanefPerGroupingFactor <- unname(lengths(x$reTrms$cnms))
-    group_names <- lapply(x$reTrms$flist, levels)
-    
-    ranef_names <- paste0(
-      "b[",
-      unlist(sapply(seq_along(x$reTrms$cnms), function(j) rep(x$reTrms$cnms[[j]], times = length(group_names[[j]])))),
-      " ",
-      rep(names(group_names), times = numRanefPerGroupingFactor * lengths(group_names)),
-      ":",
-      unlist(sapply(seq_along(group_names), function(j) rep(group_names[[j]], each = numRanefPerGroupingFactor[j]))),
-      "]"
-    )
+    # term by term, as they are stored; two terms can share a grouping factor
+    flist <- x$reTrms$flist
+    ranef_names <- unlist(Map(function(predictors, i)
+      paste0("b[", predictors, " ", names(flist)[i], ":",
+             rep(levels(flist[[i]]), each = length(predictors)), "]"),
+      x$reTrms$cnms, attr(flist, "assign")))
     
     par_names[startsWith(par_names, "b.")] <- ranef_names
   }
@@ -594,20 +587,21 @@ extract.stan4bartFit <-
     ranef <- get_samples(object$stan[ranef_parameters,,,drop = FALSE],
                          include_warmup, only_warmup)
     
-    numGroupingFactors <- length(object$reTrms$cnms)
-    numRanefPerGroupingFactor <- unname(lengths(object$reTrms$cnms))
-  
-    result <- lapply(seq_len(numGroupingFactors), function(j) {
-      ranef.group <- ranef[seq.int(object$reTrms$Gp[j] + 1L, object$reTrms$Gp[j + 1L]),,,drop = FALSE]
-      result <- array(ranef.group, c(numRanefPerGroupingFactor[j], dim(ranef.group)[1L] %/% numRanefPerGroupingFactor[j], dim(ranef.group)[-1L]),
-                      dimnames = list(
-                        predictor = object$reTrms$cnms[[j]],
-                        group = levels(object$reTrms$flist[[j]]),
-                        iterations = NULL,
-                        chains = dimnames(ranef.group)[[3L]]))
-      result
-    })
-    names(result) <- names(object$reTrms$cnms)
+    # An array for each grouping factor, the predictors of all of its terms in
+    # one, as lme4's ranef() has them. The effects are stored term by term, a
+    # level's predictors together.
+    reTrms <- object$reTrms
+    predictor_rows <- function(j)
+      matrix(seq.int(reTrms$Gp[j] + 1L, reTrms$Gp[j + 1L]), length(reTrms$cnms[[j]]))
+    result <- Map(function(terms, group) {
+      rows <- do.call(rbind, lapply(terms, predictor_rows))
+      array(ranef[rows,,,drop = FALSE], c(dim(rows), dim(ranef)[-1L]),
+            dimnames = list(
+              predictor = unlist(reTrms$cnms[terms], use.names = FALSE),
+              group = levels(group),
+              iterations = NULL,
+              chains = dimnames(ranef)[[3L]]))
+    }, group_factor_terms(reTrms), reTrms$flist)
   } else if (type == "Sigma") {
     thetas <- get_samples(object[[draws]][Sigma_parameters,,,drop = FALSE],
                           include_warmup, only_warmup)
@@ -1084,10 +1078,28 @@ fitted_fixed <- function(object, x, include_warmup)
           dimnames = list(observation = NULL, sample = NULL, chain = NULL))
 }
 
+# The draws of each grouping factor's covariance, over the predictors of all of
+# its terms as extract(type = "ranef") has them: zero between two terms.
+group_factor_covariances <- function(object, include_warmup)
+{
+  Sigmas <- extract(object, "Sigma", include_warmup = include_warmup, combine_chains = FALSE)
+  lapply(group_factor_terms(object$reTrms), function(terms) {
+    if (length(terms) == 1L) return(Sigmas[[terms]])
+    p <- lengths(object$reTrms$cnms, use.names = FALSE)[terms]
+    result <- array(0, c(sum(p), sum(p), dim(Sigmas[[terms[1L]]])[3L:4L]))
+    for (k in seq_along(terms)) {
+      at <- sum(p[seq_len(k - 1L)]) + seq_len(p[k])
+      result[at, at, , ] <- Sigmas[[terms[k]]]
+    }
+    result
+  })
+}
+
 fitted_random <- function(object, reTrms, include_warmup, sample_new_levels)
 {
+  term_levels <- function(reTrms) lapply(reTrms$flist, levels)[attr(reTrms$flist, "assign")]
   # quick version if the new data have the same form as that fitted in the model
-  if (identical(reTrms$cnms, object$reTrms$cnms) && identical(row.names(reTrms$Zt), row.names(object$reTrms$Zt))) {
+  if (identical(reTrms$cnms, object$reTrms$cnms) && identical(term_levels(reTrms), term_levels(object$reTrms))) {
     b_rows <- grep("^b\\.", dimnames(object$stan)[[1L]])
     # the draws asked for: the sampling ones, the warmup ones, or both
     b_draws <- get_samples(object$stan[b_rows,,,drop = FALSE], !isFALSE(include_warmup),
@@ -1111,7 +1123,7 @@ fitted_random <- function(object, reTrms, include_warmup, sample_new_levels)
   
   new_levels <- lapply(reTrms$flist, function(x) levels(factor(x)))
   
-  Sigmas <- extract(object, "Sigma", combine_chains = FALSE)
+  Sigmas <- group_factor_covariances(object, include_warmup)
   re_x <- Map(function(r, n, Sigma) levelfun(r, n, sample_new_levels, Sigma), 
               re[names(new_levels)], new_levels, Sigmas[names(new_levels)])
   get_re <- function(rname, cnms) {

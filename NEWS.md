@@ -579,6 +579,21 @@
   level's effect in 0.0-13. The level no fitted row holds is a new level,
   drawn or set to 0 by `sample_new_levels`.
 
+* With two grouping factors, a new group in the test rows or in `predict()`'s
+  new rows could take the effect of a group of the other factor in 0.0-13. This
+  happened when the names of the groups in the new rows, listed factor by
+  factor, were those of the fit, as with `g` of 1 to 3 and `h` of 4 and 5 in the
+  fit, and `g` of 1 to 4 and `h` of 5 in the new rows. Group 4 of `g` is now a
+  new group.
+
+* `extract(include_warmup = )` at test rows with new groups draws each warmup
+  effect from that draw's own covariance. 0.0-13 used the covariances of other
+  draws.
+
+* A formula that has the same column twice for one grouping factor is refused
+  also when the first of its terms is not one of the two, as in
+  `(1 | g) + (0 + x | g) + (0 + x | g)`, which 0.0-13 fit.
+
 * `predict()` at new data no longer stops ("'length = 2' in coercion to
   'logical(1)'") on a fit whose weights were given as a value rather than a
   name, as `do.call()` writes them.

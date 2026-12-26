@@ -230,6 +230,19 @@
             of the later levels took another level's effect in 0.0-13. The
             level no fitted row holds is a new level, drawn or set to 0 by
             \code{sample_new_levels}.
+      \item With two grouping factors, a new group in the test rows or in
+            \code{predict()}'s new rows could take the effect of a group of the
+            other factor in 0.0-13. This happened when the names of the groups in
+            the new rows, listed factor by factor, were those of the fit, as with
+            \code{g} of 1 to 3 and \code{h} of 4 and 5 in the fit, and \code{g}
+            of 1 to 4 and \code{h} of 5 in the new rows. Group 4 of \code{g} is
+            now a new group.
+      \item \code{extract(include_warmup = )} at test rows with new groups
+            draws each warmup effect from that draw's own covariance. 0.0-13
+            used the covariances of other draws.
+      \item A formula that has the same column twice for one grouping factor is
+            refused also when the first of its terms is not one of the two, as in
+            \code{(1 | g) + (0 + x | g) + (0 + x | g)}, which 0.0-13 fit.
       \item A \code{treatment} fit's counterfactual rows follow the fit's own: a
             row the fit dropped stayed in the counterfactual sample, and is now
             omitted under \code{na.omit} and missing otherwise.

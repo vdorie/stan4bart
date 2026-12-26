@@ -148,9 +148,13 @@
       individual level mean component deriving from the fixed effects,
       \eqn{X^f\beta}
       \item \code{"ranef"} - the random effects, varying intercepts and slopes,
-      or \dQuote{modeled} coefficients, \eqn{b}; \eqn{b} has substantial
-      structure that is represented as the returned value, where coefficients
-      are reported within their grouping factors
+      or \dQuote{modeled} coefficients, \eqn{b}: a named list with one array for
+      each grouping factor, of predictors by groups by samples, or by samples by
+      chains when \code{combine_chains} is \code{FALSE}. \code{fitted} gives
+      the predictors by groups matrix of their means. A factor used in several
+      terms, as \code{g} is in \code{(x || g)}, which means
+      \code{(1 | g) + (0 + x | g)}, has one array with the predictors of all of
+      them, as in \code{lme4::ranef()}
       \item \code{"indiv.ranef"} - individual level mean component deriving
       from the random effects, \eqn{Zb}
       \item \code{"indiv.bart"} - individual level mean component deriving
@@ -158,7 +162,11 @@
       \item \code{"sigma"} - for continuous responses, the residual standard
       error
       \item \code{"Sigma"} - when applicable, the covariance matrices of the
-      random effects
+      random effects: a named list with one array for each group term, of
+      predictors by predictors by samples, or by samples by chains. Several
+      terms on one grouping factor are independent, so each has its own; they
+      are named as in \code{lme4::VarCorr()}, \code{g} and \code{g.1} for
+      \code{(x || g)}
       \item \code{"stan"} - raw matrix or array of the parametric component's
       sampled transformed parameters (named \code{"stan"} for historical
       reasons; the parametric component is now sampled with a gradient-based

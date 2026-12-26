@@ -491,7 +491,7 @@ check_reTrms <- function(reTrms) {
   nms <- names(reTrms$cnms)
   dupes <- duplicated(nms)
   for (i in which(dupes)) {
-    original <- reTrms$cnms[[nms[i]]]
+    original <- unlist(reTrms$cnms[seq_len(i - 1L)][nms[seq_len(i - 1L)] == nms[i]])
     dupe <- reTrms$cnms[[i]]
     overlap <- dupe %in% original
     if (any(overlap))

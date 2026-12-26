@@ -61,10 +61,10 @@ set_rhat <- function(result, name, rhat)
 }
 
 # Named vector of the R-hats of a fit's checked quantities: "sigma" unless
-# the response is binary, "<factor> sd" (with the term appended for a factor
-# with several) per grouping factor, and "fit", the per-draw weighted
-# in-sample RMSE the sampling loop took. A fit made with keep_fits = FALSE
-# keeps sigma's and the covariance factor's draws for it.
+# the response is binary, "<factor> sd" per grouping factor (with the predictor
+# appended for a factor with several, over all of its terms), and "fit", the
+# per-draw weighted in-sample RMSE the sampling loop took. A fit made with
+# keep_fits = FALSE keeps sigma's and the covariance factor's draws for it.
 fit_mixing <- function(object)
 {
   result <- numeric()
@@ -74,11 +74,13 @@ fit_mixing <- function(object)
 
   if (any(startsWith(parameters, "theta_L."))) {
     Sigmas <- extract(object, "Sigma", combine_chains = FALSE)
+    cnms <- object$reTrms$cnms
     for (j in seq_along(Sigmas)) {
       Sigma <- Sigmas[[j]]
-      terms <- dimnames(Sigma)[[1L]]
+      group <- names(cnms)[j]
+      several <- sum(lengths(cnms[names(cnms) == group])) > 1L
       for (k in seq_len(dim(Sigma)[1L])) {
-        label <- paste0(names(Sigmas)[j], " sd", if (length(terms) > 1L) paste0(" ", terms[k]))
+        label <- paste0(group, " sd", if (several) paste0(" ", cnms[[j]][k]))
         result[label] <- split_rhat(matrix(sqrt(Sigma[k, k, , ]), dim(Sigma)[3L], dim(Sigma)[4L]))
       }
     }
