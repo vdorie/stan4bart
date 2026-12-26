@@ -184,12 +184,13 @@ watch_environment <- function(env, names, state, in_function)
       if (assigned_in == state$evaluation) return(own)
       if (is.null(found)) {
         x <- get(name, envir = env)
-        found <<- list(x = x, watched = watch_functions(x, state), count = if (in_function) count_values(x))
+        found <<- list(x = x, watched = watch_functions(x, state),
+                       count = if (in_function || is.function(x)) count_values(x))
       }
       x <- found$watched
-      if (is.function(x)) return(x)
-      if (in_function) state$inside[name] <- max(state$inside[name], found$count, na.rm = TRUE)
+      if (in_function || is.function(x)) state$inside[name] <- max(state$inside[name], found$count, na.rm = TRUE)
       else state$outside[name] <- list(found$x)
+      if (is.function(x)) return(x)
       if (!is.null(state$blank))
         x <- if (is.environment(x)) list2env(blank_rows(as.list(x), state$blank$rows, state$blank$n), parent = parent.env(x))
              else blank_rows(x, state$blank$rows, state$blank$n)
@@ -201,7 +202,7 @@ watch_environment <- function(env, names, state, in_function)
 
 # 'x' with the functions of the user's in it, itself or at whatever depth in a
 # list, finding their variables in a watched environment, one for each function.
-# One that a package's function made, as Vectorize(f), may lead to them too.
+# What packages hold or made is left as it is.
 watch_functions <- function(x, state)
 {
   if (is.list(x) && !is.data.frame(x) && !isS4(x)) {
@@ -209,7 +210,7 @@ watch_functions <- function(x, state)
     attributes(parts) <- attributes(x)
     return(parts)
   }
-  if (!is.function(x) || is.primitive(x) || isNamespace(environment(x))) return(x)
+  if (!is.function(x) || is_of_package(x)) return(x)
   known <- Find(function(known) identical(known$x, x), state$functions)
   if (is.null(known)) {
     known <- list(x = x, watched = x)
@@ -266,6 +267,16 @@ parts_of <- function(expr)
   parts[!vapply(parts, identical, NA, quote(expr = ))]
 }
 
+is_of_package <- function(x)
+  is.primitive(x) || isNamespace(topenv(environment(x)))
+
+# Whether a package's function made the function 'x', as Vectorize(f) and
+# splinefun(x, y) do. It has variables of its own, which may be right only
+# together, a store of values and an index to it: they are not to be watched,
+# and may be values of rows.
+is_made_by_package <- function(x)
+  is_of_package(x) && !is.primitive(x) && !isNamespace(environment(x))
+
 # The count of values in 'x' that may be those of rows, whatever its depth in a
 # list; Inf for what cannot be looked into.
 count_values <- function(x)
@@ -274,7 +285,7 @@ count_values <- function(x)
     sum(vapply(parts_of(x), count_values, 0))
   else if (is.atomic(x) && !isS4(x))
     length(x)
-  else if (is.symbol(x) || is.function(x))
+  else if (is.symbol(x) || is.function(x) && !is_made_by_package(x))
     0
   else
     Inf
