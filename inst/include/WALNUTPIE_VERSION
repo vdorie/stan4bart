@@ -2,9 +2,9 @@ Walnutpie (vendored)
 ====================
 
 Upstream:  https://github.com/flatironinstitute/walnutpie
-Commit:    f3c1833117d9d2f76db1671d70d2ce0810ad8436
-Date:      2026-09-11 (upstream commit date, UTC)
-Vendored:  2026-09-29
+Commit:    5710b0334ba69cf0caa35fc02a2338b61d756953
+Date:      2026-10-01 (upstream commit date, UTC)
+Vendored:  2026-12-26
 License:   MIT, (c) 2025--2026 by the Walnutpie Developers
            (see WALNUTPIE_LICENSE)
 
@@ -45,11 +45,13 @@ three local edits, and only these:
      is steeper (Adam gains a restart()).
      All default to
      off, which builds upstream's sampler; src/walnuts_sampler.cpp turns
-     them on. Sampling always uses the two-sided bound. Upstream is on the
-     same failure (walnutpie issue #113, and PR #111 for the mass
-     estimate), so this patch is expected to conflict at the next
-     re-vendoring and to be re-derived, or replaced by builder calls
-     where upstream's options cover it.
+     them on. Sampling always uses the two-sided bound. AdaptiveWalnuts
+     reads these options at every warmup transition, so the patch gives it
+     a copy of the warmup configuration, which upstream's own class no
+     longer holds. Upstream is on the same failure (walnutpie issue #113,
+     and PR #111, open at this vendoring, for the mass estimate), so this
+     patch is expected to conflict once that merges and to be re-derived,
+     or replaced by builder calls where upstream's options cover it.
 
   3. Added a warmup option, WarmupConfigBuilder::unit_first_transition,
      carried as tools/walnutpie-patches/0003-unit-first-transition.patch,
@@ -72,8 +74,7 @@ config, walnuts, and below them adam, concepts, online_moments, util,
 validate). Upstream's api/adapt/sampler/spsc_buffer/summary headers drive
 its own multi-chain thread pool, which this package does not use; its
 load_stan header dlopen()s a compiled Stan model. Neither is vendored, and
-walnutpie.hpp lists only the eight that are. Upstream deleted handlers.hpp,
-which the previous vendoring carried and nothing here reached.
+walnutpie.hpp lists only the eight that are.
 
 The set is this list, which tools/vendor-walnutpie.sh trims to:
 
@@ -102,42 +103,24 @@ clean against inst/include. What the script cannot do is reread upstream - the
 API drift and numerics notes below describe the move from the PREVIOUS sha and
 have to be rewritten by hand after every update.
 
-API drift vs 5854be8, and how src/ absorbed it:
-  - Namespace walnuts -> walnutpie. src/walnuts_sampler.cpp spells it the
-    new way; no vendored file is patched for it.
-  - SampleHandler now subsumes an ErrorCallback: a handler must supply
-    on_logp_exception(const Eigen::VectorXd&, const std::exception&).
-    NoExceptLogpGrad takes the handler as a second template argument and
-    calls it before returning -inf. LatestDraw gained the member.
-  - AdaptiveWalnuts and WalnutsSampler now evaluate the log density and
-    gradient once in their constructors and carry (logp, grad) at the
-    current position across transitions, so transition_w takes them as
-    in/out rather than recomputing at every transition's first state.
-  - The lifecycle this package drives is otherwise unchanged: AdaptiveWalnuts
-    -> freeze (sampler()) -> WalnutsSampler, the diagonal MassEstimator, the
-    InitChainConfig(step_size, position, mass) ctor, the WarmupConfig and
-    SamplingConfig builders, and the handler callbacks on_sample /
-    on_warmup / on_warmup_complete.
+API drift vs f3c1833, and how src/ absorbed it:
+  - AdaptiveWalnuts copies its SamplingConfig, where it held a reference,
+    and no longer keeps the WarmupConfig, which it never read (PR #109).
+    Patch 2 reads the warmup configuration and so keeps a copy of it, and
+    patches 2 and 3 read both as values. The configurations given to the
+    constructor need no longer outlive the sampler; the random number
+    generator, the handler and the log density still must. No signature
+    changed and src/ needed no edit: its configurations outlived the
+    adapter before.
+  - The rest of the move is outside the vendored set: adapt.hpp, which
+    decides when several chains' warmups have converged, takes the absolute
+    deviation of each chain's step size (PR #108). This package runs a fixed
+    number of warmup iterations and does not carry that file.
 
-Numerics changed, so draws moved:
-  - The discounted Welford update materializes the deviation from the old
-    mean before updating the mean, fixing an aliased expression in the mass
-    estimator.
-  - transition_w reports completed doublings rather than the loop counter,
-    so the min-micro-steps estimator is no longer fed twice the true state
-    count on a capped or aborted warmup draw.
-  - A non-finite acceptance statistic is treated as a rejection by step-size
-    adaptation instead of poisoning Adam.
-  - The gradient at the selected position is stored and reused. This is the
-    change refresh_logp_grad() above exists for.
-
-Nothing needed re-recording. The posterior baseline is a Stan-era oracle
-compared against pre-registered tolerances rather than a snapshot of these
-draws, and it passes on all five tiers; the tree-replay exactness gate
-recomputes rather than compares against stored numbers, and it passes. The
-re-scale mixing baseline describes the previous build's draws; the refreshed
-group-scale figures are in docs/plans/re-scale-mixing.md.
+Numerics: none of it changes what is computed, and no draw moves. Seeded fits
+on dbarts' reference build are bitwise those of the previous vendoring, and
+nothing needed re-recording.
 
 Diagnostics: the ChainHandler concept (concepts.hpp) still surfaces only
-position / lp / step_size / diag_inv_mass, plus the new on_logp_exception.
+position / lp / step_size / diag_inv_mass, plus on_logp_exception.
 There are still NO treedepth, divergent, n_leapfrog, or energy hooks.

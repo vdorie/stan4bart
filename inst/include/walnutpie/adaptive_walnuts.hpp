@@ -49,6 +49,9 @@ class MassEstimator {
    * variance estimator) and the inverse variance of the draws (the
    * variance estimator).
    *
+   * The warmup configuration is copied and elements of the initial
+   * chain configuration are copied.
+   *
    * @param[in] warmup_cfg The warmup configuration.
    * @param[in] init_cfg The initialization configuration.
    * @throw std::invalid_argument If the position and gradient are not the same
@@ -269,17 +272,12 @@ class AdaptiveWalnuts {
   /**
    * @brief Construct an adaptive Walnuts sampler.
    *
-   * The configuration objects, the base random number generator, and
-   * the log density/gradient function are held by reference. The RNG
-   * changes state every time a random number is generated. The
-   * target depth specifies the expected Nuts tree depth, which is
-   * controlled through the minimum number of micro steps per macro
-   * step and adjusted with a mean estimator to achieve this average.
+   * The sampler copies the configuration values it needs. It holds the
+   * random number generator, event handler, and log density/gradient
+   * function by reference.
    *
-   * @param[in] rng The base random number generator, stored by reference and
-   * modifed.
-   * @param[in,out] handler Event handler for adaptation and sampling, stored by
-   * reference and called back.
+   * @param[in,out] rng The base random number generator.
+   * @param[in,out] handler Event handler for adaptation and sampling.
    * @param[in] logp_grad The target log density and gradient function.
    * @param[in] init_chain_cfg The initialization configuration for a single
    * chain.
@@ -290,8 +288,8 @@ class AdaptiveWalnuts {
                   const InitChainConfig& init_chain_cfg,
                   const WarmupConfig& warmup_cfg,
                   const SamplingConfig& sampling_cfg)
-      : warmup_cfg_(std::cref(warmup_cfg)),
-        sampling_cfg_(std::cref(sampling_cfg)),
+      : warmup_cfg_(warmup_cfg),
+        sampling_cfg_(sampling_cfg),
         rand_(rng),
         handler_(handler),
         logp_grad_(logp_grad, handler),
@@ -321,7 +319,7 @@ class AdaptiveWalnuts {
     Eigen::VectorXd inv_mass;
     std::size_t depth;
     const bool unit_first =
-        iteration_ == 0 && warmup_cfg_.get().unit_first_transition();
+        iteration_ == 0 && warmup_cfg_.unit_first_transition();
     double unit_step = 0.0;
     if (unit_first) {
       // the unit matrix is its own Cholesky factor
@@ -372,10 +370,10 @@ class AdaptiveWalnuts {
     handler_.get().on_warmup_complete(step_size(), inv_mass());
     return WalnutsSampler<F, RNG, H>(
         rand_.rng(), handler_, logp_grad_.logp_grad_, theta_, inv_mass(),
-        step_size(), sampling_cfg_.get().max_trajectory_doublings(),
-        sampling_cfg_.get().max_step_halvings(),
+        step_size(), sampling_cfg_.max_trajectory_doublings(),
+        sampling_cfg_.max_step_halvings(),
         min_micro_estimator_.min_micro_steps(),
-        sampling_cfg_.get().max_hamiltonian_error());
+        sampling_cfg_.max_hamiltonian_error());
   }
 
   /**
@@ -457,12 +455,12 @@ class AdaptiveWalnuts {
   Eigen::VectorXd transition(const Eigen::VectorXd& inv_mass,
                              const Eigen::VectorXd& chol_mass, double step,
                              A& adapt_handler, std::size_t& depth) {
-    if (iteration_ < warmup_cfg_.get().early_window()) {
+    if (iteration_ < warmup_cfg_.early_window()) {
       return transition<detail::EnergyBound::OneSided>(
           inv_mass, chol_mass, step, adapt_handler, depth);
     }
-    return transition<detail::EnergyBound::TwoSided>(
-        inv_mass, chol_mass, step, adapt_handler, depth);
+    return transition<detail::EnergyBound::TwoSided>(inv_mass, chol_mass, step,
+                                                     adapt_handler, depth);
   }
 
   /**
@@ -483,13 +481,13 @@ class AdaptiveWalnuts {
   Eigen::VectorXd transition(const Eigen::VectorXd& inv_mass,
                              const Eigen::VectorXd& chol_mass, double step,
                              A& adapt_handler, std::size_t& depth) {
-    return detail::transition_w<B>(
-        rand_, logp_grad_, inv_mass, chol_mass, step,
-        sampling_cfg_.get().max_trajectory_doublings(),
-        sampling_cfg_.get().max_step_halvings(),
-        min_micro_estimator_.min_micro_steps(),
-        sampling_cfg_.get().max_hamiltonian_error(), std::move(theta_), depth,
-        grad_, logp_, adapt_handler);
+    return detail::transition_w<B>(rand_, logp_grad_, inv_mass, chol_mass, step,
+                                   sampling_cfg_.max_trajectory_doublings(),
+                                   sampling_cfg_.max_step_halvings(),
+                                   min_micro_estimator_.min_micro_steps(),
+                                   sampling_cfg_.max_hamiltonian_error(),
+                                   std::move(theta_), depth, grad_, logp_,
+                                   adapt_handler);
   }
 
   /**
@@ -500,17 +498,17 @@ class AdaptiveWalnuts {
    * @return `true` if the estimate restarts at this iteration.
    */
   bool mass_restart_due() const noexcept {
-    const std::size_t first = warmup_cfg_.get().mass_matrix_switch_freq();
+    const std::size_t first = warmup_cfg_.mass_matrix_switch_freq();
     return first > 0 && iteration_ % first == 0 &&
            std::has_single_bit(iteration_ / first) &&
-           2 * iteration_ < warmup_cfg_.get().max_iter();
+           2 * iteration_ < warmup_cfg_.max_iter();
   }
 
   /** The warmup configuration. */
-  std::reference_wrapper<const WarmupConfig> warmup_cfg_;
+  WarmupConfig warmup_cfg_;
 
   /** The Walnuts sampler configuration. */
-  std::reference_wrapper<const SamplingConfig> sampling_cfg_;
+  SamplingConfig sampling_cfg_;
 
   /** The random number generator required for Nuts. */
   detail::Random<RNG> rand_;

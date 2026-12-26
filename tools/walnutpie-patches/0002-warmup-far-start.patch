@@ -36,6 +36,9 @@ builds the same sampler as upstream:
     from the same point. A non-finite gradient or seed keeps the old
     estimator instead.
 
+AdaptiveWalnuts copies the warmup configuration, as upstream copies the
+sampling configuration: these options are read at every warmup transition.
+
 The option names follow nuts-rs where it has one. Upstream discusses the same failure in walnutpie
 issue #113 and clamps the mass estimate in PR #111; this patch is expected to
 conflict with either and to be re-derived, or replaced by builder calls, at the
@@ -67,7 +70,7 @@ index 26b2082..b2b72c7 100644
     * Observe an acceptance probability in (0, 1).
     *
 diff --git a/walnutpie/adaptive_walnuts.hpp b/walnutpie/adaptive_walnuts.hpp
-index 25cb96c..91dc467 100644
+index 5c2ff5a..6724001 100644
 --- a/walnutpie/adaptive_walnuts.hpp
 +++ b/walnutpie/adaptive_walnuts.hpp
 @@ -1,6 +1,7 @@
@@ -89,7 +92,7 @@ index 25cb96c..91dc467 100644
     *
     * The final estimate for the inverse mass matrix is given by the
     * geometric mean of the variance of the scores (the inverse
-@@ -73,10 +76,68 @@ class MassEstimator {
+@@ -76,10 +79,68 @@ class MassEstimator {
     */
    void observe(const Eigen::VectorXd& theta, const Eigen::VectorXd& grad,
                 std::size_t iteration) {
@@ -161,7 +164,7 @@ index 25cb96c..91dc467 100644
    }
  
    /**
-@@ -94,6 +155,19 @@ class MassEstimator {
+@@ -97,6 +158,19 @@ class MassEstimator {
    }
  
   private:
@@ -181,7 +184,7 @@ index 25cb96c..91dc467 100644
    /** The warmup configuration for adaptive Walnutpie. */
    WarmupConfig warmup_cfg_;
  
-@@ -102,6 +176,9 @@ class MassEstimator {
+@@ -105,6 +179,9 @@ class MassEstimator {
  
    /** The online inverse variance estimator for scores. */
    OnlineMoments score_var_estimator_;
@@ -191,7 +194,7 @@ index 25cb96c..91dc467 100644
  };
  
  /**
-@@ -173,7 +250,12 @@ namespace walnutpie {
+@@ -176,7 +253,12 @@ namespace walnutpie {
   * The adaptive Walnuts sampler is configured in the constructor, then
   * provides a functor method `operator()()` for returning the next
   * state in warmup. Warmup re-estimates step size and mass matrix
@@ -205,18 +208,28 @@ index 25cb96c..91dc467 100644
   *
   * @tparam F Type of log density/gradient function.
   * @tparam RNG Type of base random number generator.
-@@ -237,13 +319,15 @@ class AdaptiveWalnuts {
+@@ -204,7 +286,8 @@ class AdaptiveWalnuts {
+                   const InitChainConfig& init_chain_cfg,
+                   const WarmupConfig& warmup_cfg,
+                   const SamplingConfig& sampling_cfg)
+-      : sampling_cfg_(sampling_cfg),
++      : warmup_cfg_(warmup_cfg),
++        sampling_cfg_(sampling_cfg),
+         rand_(rng),
+         handler_(handler),
+         logp_grad_(logp_grad, handler),
+@@ -234,13 +317,15 @@ class AdaptiveWalnuts {
      Eigen::VectorXd inv_mass = mass_estimator_.inv_mass_estimate();
      Eigen::VectorXd chol_mass = inv_mass.array().inverse().sqrt().matrix();
      std::size_t depth;
 -    theta_ =
 -        transition_w(rand_, logp_grad_, inv_mass, chol_mass, adam_.step_size(),
--                     sampling_cfg_.get().max_trajectory_doublings(),
--                     sampling_cfg_.get().max_step_halvings(),
+-                     sampling_cfg_.max_trajectory_doublings(),
+-                     sampling_cfg_.max_step_halvings(),
 -                     min_micro_estimator_.min_micro_steps(),
--                     sampling_cfg_.get().max_hamiltonian_error(),
--                     std::move(theta_), depth, grad_, logp_, adam_);
-+    theta_ = iteration_ < warmup_cfg_.get().early_window()
+-                     sampling_cfg_.max_hamiltonian_error(), std::move(theta_),
+-                     depth, grad_, logp_, adam_);
++    theta_ = iteration_ < warmup_cfg_.early_window()
 +                 ? transition<detail::EnergyBound::OneSided>(inv_mass,
 +                                                             chol_mass, depth)
 +                 : transition<detail::EnergyBound::TwoSided>(inv_mass,
@@ -228,7 +241,7 @@ index 25cb96c..91dc467 100644
      mass_estimator_.observe(theta_, grad_, iteration_);
      min_micro_estimator_.observe(1 << depth);
      handler_.get().on_warmup(theta_, logp_, step_size(), inv_mass);
-@@ -341,6 +425,44 @@ class AdaptiveWalnuts {
+@@ -338,6 +423,47 @@ class AdaptiveWalnuts {
    std::size_t iter() const noexcept { return iteration_; }
  
   private:
@@ -249,11 +262,11 @@ index 25cb96c..91dc467 100644
 +                             std::size_t& depth) {
 +    return detail::transition_w<B>(
 +        rand_, logp_grad_, inv_mass, chol_mass, adam_.step_size(),
-+        sampling_cfg_.get().max_trajectory_doublings(),
-+        sampling_cfg_.get().max_step_halvings(),
++        sampling_cfg_.max_trajectory_doublings(),
++        sampling_cfg_.max_step_halvings(),
 +        min_micro_estimator_.min_micro_steps(),
-+        sampling_cfg_.get().max_hamiltonian_error(), std::move(theta_), depth,
-+        grad_, logp_, adam_);
++        sampling_cfg_.max_hamiltonian_error(), std::move(theta_), depth, grad_,
++        logp_, adam_);
 +  }
 +
 +  /**
@@ -264,14 +277,17 @@ index 25cb96c..91dc467 100644
 +   * @return `true` if the estimate restarts at this iteration.
 +   */
 +  bool mass_restart_due() const noexcept {
-+    const std::size_t first = warmup_cfg_.get().mass_matrix_switch_freq();
++    const std::size_t first = warmup_cfg_.mass_matrix_switch_freq();
 +    return first > 0 && iteration_ % first == 0 &&
 +           std::has_single_bit(iteration_ / first) &&
-+           2 * iteration_ < warmup_cfg_.get().max_iter();
++           2 * iteration_ < warmup_cfg_.max_iter();
 +  }
 +
-   /** The warmup configuration. */
-   std::reference_wrapper<const WarmupConfig> warmup_cfg_;
++  /** The warmup configuration. */
++  WarmupConfig warmup_cfg_;
++
+   /** The Walnuts sampler configuration. */
+   SamplingConfig sampling_cfg_;
  
 diff --git a/walnutpie/config.hpp b/walnutpie/config.hpp
 index 3d7f51c..00b6a13 100644
