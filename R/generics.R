@@ -1081,18 +1081,31 @@ fitted_fixed <- function(object, x, include_warmup)
           dimnames = list(observation = NULL, sample = NULL, chain = NULL))
 }
 
-# The draws of each grouping factor's covariance, over the predictors of all of
-# its terms as extract(type = "ranef") has them: zero between two terms.
-group_factor_covariances <- function(object, include_warmup)
+# Each draw's lower-triangular factor L, L L' the covariance, of the effects of
+# each grouping factor's terms, in the order extract(type = "ranef") has them:
+# blocks of zeros between two terms. A predictors x predictors x draws x chains
+# array per grouping factor, read from the stored factor itself: the covariance
+# L L' cannot be factored again where a predictor's mean is far from zero for
+# its spread, which leaves two effects correlated at -1 to rounding.
+group_covariance_factors <- function(object, include_warmup)
 {
-  Sigmas <- extract(object, "Sigma", include_warmup = include_warmup, combine_chains = FALSE)
+  theta_rows <- grep("^theta_L\\.", dimnames(object$stan)[[1L]])
+  theta <- get_samples(object$stan[theta_rows,,,drop = FALSE], !isFALSE(include_warmup),
+                       identical(include_warmup, "only"))
+  p <- lengths(object$reTrms$cnms, use.names = FALSE)
+  term_end <- cumsum(p * (p + 1L) / 2L)
   lapply(group_factor_terms(object$reTrms), function(terms) {
-    if (length(terms) == 1L) return(Sigmas[[terms]])
-    p <- lengths(object$reTrms$cnms, use.names = FALSE)[terms]
-    result <- array(0, c(sum(p), sum(p), dim(Sigmas[[terms[1L]]])[3L:4L]))
-    for (k in seq_along(terms)) {
-      at <- sum(p[seq_len(k - 1L)]) + seq_len(p[k])
-      result[at, at, , ] <- Sigmas[[terms[k]]]
+    q <- sum(p[terms])
+    result <- array(0, c(q, q, dim(theta)[-1L]))
+    offset <- 0L
+    for (j in terms) {
+      lower <- lower.tri(diag(p[j]), diag = TRUE)
+      at <- offset + seq_len(p[j])
+      values <- theta[term_end[j] - sum(lower) + seq_len(sum(lower)),,,drop = FALSE]
+      block <- matrix(0, p[j]^2L, prod(dim(theta)[-1L]))
+      block[which(lower),] <- values
+      result[at, at, , ] <- block
+      offset <- offset + p[j]
     }
     result
   })
@@ -1126,9 +1139,9 @@ fitted_random <- function(object, reTrms, include_warmup, sample_new_levels)
   
   new_levels <- lapply(reTrms$flist, function(x) levels(factor(x)))
   
-  Sigmas <- group_factor_covariances(object, include_warmup)
-  re_x <- Map(function(r, n, Sigma) levelfun(r, n, sample_new_levels, Sigma), 
-              re[names(new_levels)], new_levels, Sigmas[names(new_levels)])
+  factors <- group_covariance_factors(object, include_warmup)
+  re_x <- Map(function(r, n, L) levelfun(r, n, sample_new_levels, L), 
+              re[names(new_levels)], new_levels, factors[names(new_levels)])
   get_re <- function(rname, cnms) {
     nms <- dimnames(re[[rname]])$predictor
     if (identical(cnms, "(Intercept)") && length(nms) == 1 && grepl("^s(.*)$", nms)) {

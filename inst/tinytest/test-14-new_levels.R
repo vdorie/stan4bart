@@ -137,3 +137,39 @@ ranef.train <- extract(fit.lv, "indiv.ranef", sample = "train")
 kept.g <- as.character(missing.z$g[-1L])
 expect_equal(unname(ranef.train[-1L, ]), unname(ranef.of(fit.lv, levels = kept.g)))
 expect_true(all(is.na(ranef.train[1L, ])))
+
+# A new group's effects are L u, L the draw's stored lower factor of their
+# covariance and u standard normals: the covariance L L' itself cannot be
+# factored again where a slope's predictor is far from zero for its spread,
+# as a time in seconds over a few seconds is.
+set.seed(1)
+n <- 100L
+secs <- data.frame(g = sample(8L, n, replace = TRUE), x = runif(n), s = runif(n, 0, 30))
+secs$y <- secs$x + rnorm(8L)[secs$g] + rnorm(8L, 0, 0.05)[secs$g] * secs$s + rnorm(n, 0, 0.5)
+secs$t <- 1.7e9 + secs$s
+new <- secs[1:2, ]
+new$g <- 20L
+new$s <- c(5, 25)
+new$t <- 1.7e9 + new$s
+
+for (column in c("s", "t")) {
+  fit <- withCallingHandlers(
+    stan4bart(as.formula(sprintf("y ~ bart(x) + (1 + %s | g)", column)), secs, cores = 1, verbose = -1L,
+              chains = 2, warmup = 20, iter = 30, seed = 2, bart_args = list(n.trees = 5)),
+    warning = function(w) if (startsWith(conditionMessage(w), "lme4 is not installed"))
+      invokeRestart("muffleWarning"))
+  theta <- fit$stan[grep("^theta_L\\.", rownames(fit$stan)), , ]
+  theta <- matrix(theta, 3L)
+  set.seed(5)
+  effects <- predict(fit, new, type = "indiv.ranef")
+  set.seed(5)
+  u <- matrix(rnorm(2L * ncol(theta)), 2L)
+  intercept <- theta[1L, ] * u[1L, ]
+  slope <- theta[2L, ] * u[1L, ] + theta[3L, ] * u[2L, ]
+  expected <- rbind(intercept + slope * new[[column]][1L], intercept + slope * new[[column]][2L])
+  # in seconds since 1970 the two terms cancel to about 1e-9 of their size
+  expect_equal(unname(as.matrix(effects)), expected, tolerance = if (column == "s") 1e-12 else 1e-6,
+               info = column)
+  set.seed(5)
+  expect_equal(predict(fit, new, type = "indiv.ranef"), effects, info = column)
+}

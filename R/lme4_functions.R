@@ -1462,7 +1462,7 @@ chk.convOpt <- function (opt)
 getME <- function (object, name, ...) 
 UseMethod("getME")
 
-levelfun <- function (x, nl.n, sample_new_levels, Sigma) 
+levelfun <- function (x, nl.n, sample_new_levels, factors) 
 {
   old_levels <- dimnames(x)[["group"]]
   if (!all(nl.n %in% old_levels)) {
@@ -1481,22 +1481,15 @@ levelfun <- function (x, nl.n, sample_new_levels, Sigma)
       n_groups  <- length(new_levels)
       n_samples <- d[3L]
       n_chains  <- d[4L]
-      L <- array(Sigma, c(n_predictors, n_predictors, n_samples * n_chains))
-      # L[,,i] is n_predictors x n_predictors for n_predictors > 1L, but
-      # drops to a bare scalar when n_predictors == 1L; matrix() restores
-      # the shape chol() requires in both cases (drop = FALSE would instead
-      # keep a length-1 3rd dimension, leaving a 3-D array that as.matrix()
-      # flattens into a column vector rather than a square matrix).
-      # base::chol() returns the upper-triangular R with t(R) %*% R == Sigma;
-      # crossprod(L, u) below applies that transpose, so blocks are stored
-      # untransposed here (an extra t() would instead yield draws with
-      # covariance R %*% t(R), which only coincides with Sigma when Sigma is
-      # diagonal, i.e. n_predictors == 1L).
+      # each draw's lower factor, n_predictors x n_predictors; matrix()
+      # keeps that shape for one predictor. crossprod() below transposes, so
+      # the blocks are stored transposed, and a new level's effects are L u.
+      L <- array(factors, c(n_predictors, n_predictors, n_samples * n_chains))
       L <- bdiag(lapply(seq_len(n_samples * n_chains),
-                         function(i) base::chol(matrix(L[,,i], n_predictors, n_predictors))))
+                         function(i) t(matrix(L[,,i], n_predictors, n_predictors))))
 
       # L: block diagonal where each block is a sample of the covariance
-      #    matrix for the random effects at that level
+      #    factor for the random effects at that level
       #    (p x p) x (n_samp x n_chain)
       u <- matrix(rnorm(n_predictors * n_groups * n_samples * n_chains),
                   n_predictors * n_samples * n_chains,
