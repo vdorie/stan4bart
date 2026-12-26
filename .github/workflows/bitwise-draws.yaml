@@ -67,10 +67,13 @@ jobs:
           needs: check
           # TEMPORARY, same cause as in gates.yaml; DELETE with the dbarts step
           install-pandoc: false
+          # no cache: it holds a dbarts build, which would replace the reference
+          # build installed above, and that would be built a second time
+          cache: false
 
-      # TEMPORARY, same cause as in check-standard.yaml: the dependency cache
-      # may have put another dbarts build over the reference one. Put the
-      # reference build of the branch tip back unless it is already there.
+      # TEMPORARY, deleted with the install step above: the solve may have put
+      # another dbarts build over the reference one. Put the reference build of
+      # the branch tip back unless it is already there.
       - name: Reinstall dbarts if the dependency cache replaced it
         shell: Rscript {0}
         run: |

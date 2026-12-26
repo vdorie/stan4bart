@@ -65,28 +65,21 @@ jobs:
 
       # TEMPORARY, until dbarts 1.0-0 reaches CRAN: this package Depends and
       # LinkingTo dbarts (>= 1.0-0), which CRAN does not yet carry, so the
-      # dependency resolver below would install 0.9-x and fail the version
-      # requirement. Install dbarts from its main branch first; the resolver then sees
-      # a satisfied dependency and leaves it alone. DELETE this step when
-      # dbarts 1.0-0 is on CRAN (the releases are lockstep, dbarts first).
-      - name: Install dbarts from its main branch
-        shell: Rscript {0}
-        run: |
-          install.packages("remotes", repos = "https://cloud.r-project.org")
-          remotes::install_github("vdorie/dbarts@main", upgrade = "never")
-
+      # solve takes dbarts from its main branch. It is named here and not
+      # installed in an earlier step, since the restored dependency cache would
+      # replace that install with an older build. DELETE the github:: ref, and
+      # remotes, when dbarts 1.0-0 is on CRAN (the releases are lockstep, dbarts
+      # first).
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           # check-r-package below calls rcmdcheck::rcmdcheck; nothing else
           # installs it, so it has to be named here
-          extra-packages: any::rcmdcheck
+          extra-packages: any::rcmdcheck, any::remotes, github::vdorie/dbarts@main
           needs: check
 
-      # TEMPORARY, deleted with the install step above. pak's package cache is
-      # keyed by version, not commit, and the development version never bumps
-      # 1.0-0: a cached dbarts built from an older branch tip counts as "the
-      # latest build" and silently replaces the fresh install above. Put the
-      # branch build back whenever the shas disagree.
+      # TEMPORARY, deleted with the github:: ref above. The development version
+      # never bumps 1.0-0, so only the commit tells an old build from a new one:
+      # this puts the branch tip back if the library holds another commit.
       - name: Reinstall dbarts if the dependency cache replaced it
         shell: Rscript {0}
         run: |
