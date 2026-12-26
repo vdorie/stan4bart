@@ -37,7 +37,9 @@ C_grad <- function(d, par) .Call(stan4bart:::C_stan4bart_logdensity_grad, d, par
 # ---- build a marshaled Stan data list -------------------------------------
 #
 # blocks: list of list(nc =, group = <int 1..n_levels>, slopes = N x (nc-1) or
-# NULL, map = the nc x nc effect map, the identity by default). Z columns follow
+# NULL, map = the nc x nc effect map, the identity by default), with design = N
+# x nc in place of an intercept and the slopes, and direction = the v that takes
+# the design as read to 1 on every row, the intercept's by default. Z columns follow
 # make_b's convention: block bi, level j (0-based), coef c -> col boff[bi] + j*nc
 # + c, so the hand functor's make_b and this Z agree.
 build_stan_data <- function(N, X, y, blocks, is_binary,
@@ -66,7 +68,8 @@ build_stan_data <- function(N, X, y, blocks, is_binary,
       for (bi in seq_len(t)) {
         b <- blocks[[bi]]; nc <- b$nc
         lev <- b$group[i] - 1L
-        design <- c(1, if (nc > 1L) as.numeric(b$slopes[i, ]) else numeric(0))
+        design <- if (!is.null(b$design)) as.numeric(b$design[i, ])
+                  else c(1, if (nc > 1L) as.numeric(b$slopes[i, ]) else numeric(0))
         base <- boff[bi] + lev * nc
         ci <- c(ci, base + 0:(nc - 1L)); vi <- c(vi, design)
       }
@@ -121,9 +124,9 @@ build_stan_data <- function(N, X, y, blocks, is_binary,
     num_non_zero = as.integer(length(w)),
     w = as.numeric(w), v = as.integer(v), u = as.integer(u),
     effect_map = as.numeric(unlist(maps)),
-    # every block's design leads with its intercept, as the prior reads it too
     has_level_direction = rep(1L, t),
-    level_direction = as.numeric(unlist(lapply(p, function(nc) c(1, double(nc - 1L)))))
+    level_direction = as.numeric(unlist(lapply(blocks, function(b)
+      if (is.null(b$direction)) c(1, double(b$nc - 1L)) else b$direction)))
   )
 }
 
@@ -781,7 +784,9 @@ local({
 # A block (design R, map A) and the block (design R A, no map) have one
 # likelihood and one prior in the same coordinates. The maps are what centering
 # and scaling two slopes beside an intercept gives: the first slope far from
-# zero and of another scale than the second.
+# zero and of another scale than the second. The last block is two shares that
+# add up to 1 with no intercept, whose map changes the direction of its level:
+# (1, 1) for the design, and the units for the design as read.
 local({
   set.seed(20261227L)
   N <- 60L
@@ -793,14 +798,21 @@ local({
   from <- c(29, -2.1)
   unit <- c(3.9, 0.06)
   one <- 1L
+  shares <- cbind(runif(N), 0)
+  shares[, 2L] <- 1 - shares[, 1L]
+  share_unit <- c(0.3, 0.2)
   mapped <- list(list(nc = 3L, group = g, slopes = slopes, map = map_of(from, unit)),
                  list(nc = 1L, group = rep_len(1:4, N), slopes = NULL),
                  list(nc = 2L, group = rep_len(1:5, N), slopes = slopes[, one, drop = FALSE],
-                      map = map_of(from[one], unit[one])))
+                      map = map_of(from[one], unit[one])),
+                 list(nc = 2L, group = rep_len(1:7, N), design = shares, map = diag(1 / share_unit),
+                      direction = share_unit))
   read <- list(list(nc = 3L, group = g, slopes = as_read(slopes, from, unit)),
                mapped[[2L]],
                list(nc = 2L, group = rep_len(1:5, N),
-                    slopes = as_read(slopes[, one, drop = FALSE], from[one], unit[one])))
+                    slopes = as_read(slopes[, one, drop = FALSE], from[one], unit[one])),
+               list(nc = 2L, group = rep_len(1:7, N), design = sweep(shares, 2L, share_unit, "/"),
+                    direction = share_unit))
   level_factor <- function(d, par, shift) .Call(stan4bart:::C_stan4bart_level_factor, d, par, shift)
   covariance <- function(theta, nc) tcrossprod(replace(matrix(0, nc, nc), lower.tri(diag(nc), TRUE), theta))
 
@@ -835,7 +847,7 @@ local({
 
       # the moves: one coordinate change under either form, and the linear
       # predictor held or lowered by the shift under the mapped one
-      shift <- c(0.7, -0.2, 0.4)
+      shift <- c(0.7, -0.2, 0.4, 0.3)
       level <- level_factor(d, par, shift)
       expect_equal(level, level_factor(reference, par, shift), tolerance = 1e-10, info = info)
       expect_equal(level$moved_mean, level$mean - sum(shift), tolerance = 1e-10, info = info)

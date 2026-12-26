@@ -249,10 +249,12 @@
             year, dollars or a rate, could give slopes shrunk to nothing,
             intervals that were too short, or chains that never agreed, often
             with no warning. The covariance prior now reads such a predictor
-            from its mean and in standard deviations; results are in the units
-            of the data, as before. This changes the fits of terms with a
-            numeric predictor of more than two values. Terms with only
-            intercepts, 0/1 predictors or factors fit as before. For the old
+            from its mean and over one standard deviation; results are in the
+            units of the data, as before. This changes the fits of terms with a
+            numeric predictor, unless its only values are 0 and 1; terms with
+            only intercepts and factors fit as before. A predictor with two
+            values is read as 0 and 1, where \code{prior} divides it by its
+            standard deviation. For the old
             reading, in which the prior applies to the predictor as written,
             use \code{prior_covariance = decov(autoscale = FALSE)}; a value
             for each term sets them apart. A prior written
@@ -262,9 +264,12 @@
             \code{fit$prior_covariance}. Without an intercept, as in
             \code{(0 + year | g)} or \code{(year || g)}, a predictor is
             scaled and not centered.
-      \item A \code{decov()} whose \code{shape} or \code{scale} has neither
-            one value nor one for each group term now stops and names the
-            terms. Some of the values were ignored, or others made up.
+      \item A \code{decov()} with another number of values than the model's
+            group terms take now stops and names the terms: one, or one for
+            each term for \code{shape} and \code{scale}, and, of the terms
+            with two or more columns, one for each for \code{regularization}
+            and one for each column for \code{concentration}. Some of the
+            values were ignored, or others made up.
       \item The warning that some predictors are on very different scales,
             which named a control argument \code{stan4bart} does not have, is
             gone. A warning now names a predictor of standard deviation under

@@ -36,10 +36,8 @@ fit_it <- function(formula, data = df, ...)
 # each term's design as its prior reads it
 as_read <- function(terms, data = df, autoscale = TRUE) {
   reTrms <- parsed(terms, data)$reTrms
-  designs <- stan4bart:::group_term_designs(Matrix::t(reTrms$Zt), lengths(reTrms$cnms),
-                                            stan4bart:::group_term_levels(reTrms))
-  maps <- lapply(stan4bart:::group_term_units(reTrms, designs, autoscale), stan4bart:::group_effect_map)
-  Map(function(design, map) unname(design %*% map), designs, maps)
+  Map(function(design, reading) unname(design %*% reading$map), stan4bart:::group_term_designs(reTrms),
+      stan4bart:::group_term_readings(reTrms, autoscale))
 }
 
 local({
@@ -104,6 +102,21 @@ local({
                list(cbind(1, d$year), cbind(1, d$x)))
   expect_equal(as_read("(1 + year | g) + (1 + x | h)", d, c(TRUE, FALSE)),
                list(cbind(1, z(d$x)), cbind(1, d$x)), tolerance = 1e-10)
+
+  # the direction the level move is given takes the design as read to 1 on
+  # every row, where it is not that of the design as written too
+  d$a <- d$w1
+  d$b <- 1 - d$w1
+  for (terms in c("(0 + a + b | g)", "(0 + k | g)")) {
+    reTrms <- parsed(terms, d)$reTrms
+    data <- stan4bart:::random_effect_data(reTrms, stan4bart:::group_term_readings(reTrms, TRUE), stan4bart:::decov(), n)
+    expect_identical(data$has_level_direction, 1L, info = terms)
+    design <- stan4bart:::group_term_designs(reTrms)[[1L]]
+    map <- matrix(data$effect_map, ncol(design))
+    expect_equal(c(design %*% map %*% data$level_direction), one, tolerance = 1e-12, info = terms)
+    # PRECONDITION: as written it is another direction
+    expect_true(max(abs(design %*% data$level_direction - 1)) > 0.1, info = terms)
+  }
 })
 
 # (2) units -----------------------------------------------------------------
@@ -266,6 +279,25 @@ local({
   }
   expect_error(fit_it(y ~ bart(w1 + w2) + (1 | g), prior_covariance = decov(scale = 1:2)),
                "decov() has 2 values of scale for 1 group term (1 | g); give 1", fixed = TRUE)
+  # of the terms with two or more columns, a regularization for each and a
+  # concentration for each column
+  slopes <- y ~ bart(w1 + w2) + (1 + f | g) + (1 | h)
+  expect_error(fit_it(slopes, prior_covariance = decov(regularization = 1:2)),
+               "decov() has 2 values of regularization for 1 group term with two or more columns (1 + f | g); give 1", fixed = TRUE)
+  for (count in c(2L, 4L))
+    expect_error(fit_it(slopes, prior_covariance = decov(concentration = seq_len(count))),
+                 paste("decov() has", count, "values of concentration for 3 columns (3 in 1 + f | g); give 1 or 3"),
+                 fixed = TRUE)
+  expect_error(fit_it(y ~ bart(w1 + w2) + (1 + f | g) + (1 + x | h), prior_covariance = decov(concentration = 1:3)),
+               "decov() has 3 values of concentration for 5 columns (3 in 1 + f | g, 2 in 1 + x | h); give 1 or 5",
+               fixed = TRUE)
+  expect_error(fit_it(y ~ bart(w1 + w2) + (1 | g), prior_covariance = decov(concentration = 1:2)),
+               "decov() has 2 values of concentration, which only a group term with two or more columns reads; give 1", fixed = TRUE)
+  expect_error(fit_it(slopes, prior_covariance = decov(shape = NULL)),
+               "decov() has 0 values of shape for 2 group terms (1 + f | g, 1 | h); give 1 or 2", fixed = TRUE)
+  # a model without group terms reads none of them
+  ungrouped <- y ~ x + bart(w1 + w2)
+  expect_identical(fit_it(ungrouped, prior_covariance = decov(scale = 1:2))[draws], fit_it(ungrouped)[draws])
   # a list with no 'autoscale', as rstanarm's decov() makes, is read as written
   prior <- stan4bart:::decov()
   prior$autoscale <- NULL
@@ -306,7 +338,7 @@ local({
   seen <- warned(slope, prior_covariance = prior)
   expect_true(length(seen) == 1L &&
                 startsWith(seen, "'prior_covariance' reads income, rate in their own units, and their standard deviations are 15000, ") &&
-                endsWith(seen, paste("; rescale them, or write prior_covariance = decov() in the call,",
+                endsWith(seen, paste(", so the group effects may be wrong; rescale them, or write prior_covariance = decov() in the call,",
                                      "since rstanarm's decov() takes no autoscale")))
   # a coefficient prior with a scale and no 'autoscale' names the predictors of
   # small sd, whose coefficients it pulls to 0, and not those of large sd
@@ -318,7 +350,8 @@ local({
     seen <- eval(bquote(warned(small, prior = .(prior))))
     expect_true(length(seen) == 1L &&
                   startsWith(seen, "'prior' reads rate in its own units, and its standard deviation is ") &&
-                  endsWith(seen, "; rescale it, or set autoscale = TRUE in the prior, or autoscale = FALSE to keep it as written"),
+                  endsWith(seen, paste(", so its coefficient may be pulled to 0; rescale it, or set autoscale = TRUE",
+                                       "in the prior, or autoscale = FALSE to keep it as written")),
                 info = info)
     # 'autoscale' written, either way, says what is wanted
     for (value in c(TRUE, FALSE)) {
@@ -373,6 +406,22 @@ local({
               prior_covariance = decov(2, c(3, 4), c(1, 1.5), c(0.5, 2), autoscale = c(TRUE, FALSE)))),
     c("prior on (1 | g): decov(shape = 1, scale = 0.5)",
       "prior on (1 + x | h): decov(regularization = 2, concentration = c(3, 4), shape = 1.5, scale = 2, autoscale = FALSE)"))
+  expect_identical(
+    shown(fit(y ~ bart(w1 + w2) + (1 + tr | g) + (1 + x | h),
+              prior_covariance = decov(c(2, 5), c(3, 4, 6, 7), autoscale = FALSE))),
+    c("prior on (1 + tr | g): decov(regularization = 2, concentration = c(3, 4), shape = 1, scale = 1, autoscale = FALSE)",
+      "prior on (1 + x | h): decov(regularization = 5, concentration = c(6, 7), shape = 1, scale = 1, autoscale = FALSE)"))
+  # five predictors of more, and one already from its mean and over its sd
+  d[paste0("v", 1:6)] <- lapply(1:6, function(i) i * (d$tr + 1))
+  expect_identical(shown(fit(y ~ bart(w1 + w2) + (0 + v1 + v2 + v3 + v4 + v5 + v6 | g)))[2L],
+                   "  predictors used: v2 / 2, v3 / 3, v4 / 4, v5 / 5, v6 / 6")
+  expect_identical(shown(fit(y ~ bart(w1 + w2) + (1 + v1 + v2 + v3 + v4 + v5 + v6 | g)))[2L],
+                   paste("  predictors used: (v1 - 1), (v2 - 2) / 2, (v3 - 3) / 3, (v4 - 4) / 4, (v5 - 5) / 5,",
+                         "and 1 more"))
+  d$z <- as.vector(scale(d$x))
+  # PRECONDITION: its mean is not 0 to the bit
+  expect_true(mean(d$z) != 0)
+  expect_identical(length(shown(fit(y ~ bart(w1 + w2) + (1 + z | g)))), 1L)
   # one with no 'autoscale', as rstanarm's decov() makes, shows as it was read
   prior <- stan4bart:::decov()
   prior$autoscale <- NULL

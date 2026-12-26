@@ -421,8 +421,10 @@ stan4bart(formula,
   \code{decov(regularization = 1, concentration = 1, shape = 1, scale = 1,
   autoscale = TRUE)}, the default and the only choice; a prior of another kind,
   such as \code{student_t()} or \code{lkj()}, is refused. \code{shape},
-  \code{scale} and \code{autoscale} take one value, or one for each group term
-  in the order of \code{names(extract(fit, "Sigma"))}.
+  \code{scale} and \code{autoscale} take one value, or one for each group term.
+  Of the terms with two or more columns, \code{regularization} takes one value or
+  one for each, and \code{concentration} one or one for each column. The terms
+  are in the order in which \code{print} of the fit shows them.
 
   With \code{autoscale = TRUE} the prior does not depend on the units of the
   predictors in a group term, or on where their zero is. In
@@ -430,13 +432,15 @@ stan4bart(formula,
   standard deviations: the slopes' prior is for a change of one standard
   deviation of \code{age}, and the intercepts' prior is for a clinic at the
   mean \code{age}. A predictor with two values is read as 0 and 1, so a 0/1
-  predictor stays as it is, and so do factors. All results are in the units of
+  predictor stays as it is, and so do factors. This differs from \code{prior},
+  which divides a predictor with two values by its standard deviation too. All results are in the units of
   your data, whatever the prior reads. \code{print} and \code{summary} of the
   fit show the prior of each term and how it read the predictors.
 
   A term with no intercept, such as \code{(0 + age | clinic)}, or the slope of
-  \code{(age || clinic)}, is divided by its standard deviation but not
-  centered, since centering would change the model. There, and in an
+  \code{(age || clinic)}, is divided by its standard deviation, or with two values
+  by the difference between them, but not centered, since centering would change
+  the model. There, and in an
   interaction such as \code{year * treated}, whose \code{treated} effect is
   the effect in year 0, the zero still matters: center such a predictor
   yourself, as in \code{year - 2020}.
@@ -1143,6 +1147,22 @@ fit # shows the priors used
 fit <- stan4bart(
     y ~ X4 + (1 | g.2) + bart(. - g.1 - g.2 - X4), data = df,
     prior = normal(0, 1, autoscale = TRUE),
+    verbose = -1, chains = 1, iter = 10, bart_args = list(n.trees = 5))
+fit
+
+# The prior on how much the groups' slopes differ, for a change of X4 as it is
+# written: slopes that differ by about half the residual standard deviation.
+fit <- stan4bart(
+    y ~ X4 + (1 + X4 | g.1) + bart(. - g.1 - g.2 - X4), data = df,
+    prior_covariance = decov(scale = 0.5, autoscale = FALSE),
+    verbose = -1, chains = 1, iter = 10, bart_args = list(n.trees = 5))
+fit
+
+# The same number for a change of one standard deviation of X4, whatever its
+# units.
+fit <- stan4bart(
+    y ~ X4 + (1 + X4 | g.1) + bart(. - g.1 - g.2 - X4), data = df,
+    prior_covariance = decov(scale = 0.5),
     verbose = -1, chains = 1, iter = 10, bart_args = list(n.trees = 5))
 fit
 

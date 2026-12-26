@@ -266,7 +266,10 @@ group_term_levels <- function(reTrms)
 
 # Each group term's design, n x p: a row's entries in its level's columns of
 # the term's part of Z (n x sum(p * l), a level's p columns together).
-group_term_designs <- function(Z, p, l) {
+group_term_designs <- function(reTrms) {
+  Z <- Matrix::t(reTrms$Zt)
+  p <- lengths(reTrms$cnms, use.names = FALSE)
+  l <- group_term_levels(reTrms)
   offsets <- c(0L, cumsum(p * l))
   lapply(seq_along(p), function(i) {
     columns <- offsets[i] + seq_len(p[i] * l[i])
@@ -323,12 +326,6 @@ group_column_units <- function(design, numeric) {
   list(from = from, unit = unit, constant = constant)
 }
 
-# Each group term's group_column_units(). A term whose 'autoscale' is FALSE, one
-# value or one for each term, has every column read as it is.
-group_term_units <- function(reTrms, designs, autoscale)
-  Map(function(design, numeric, scaled) group_column_units(design, numeric & scaled),
-      designs, reTrms$numeric, rep_len(autoscale, length(designs)))
-
 # The p x p matrix that takes a group term's design to the one its covariance
 # prior reads, 'design' %*% map, and so the effects the prior is stated for to
 # those of the design.
@@ -339,16 +336,32 @@ group_effect_map <- function(units) {
   map
 }
 
+# How the covariance prior reads each group term, a list for each, none for a
+# model without group terms: the group_column_units() of its design, their
+# 'map' and the level 'direction' of the design as read. A term whose
+# 'autoscale' is FALSE, one value or one for each term, is read as it is.
+group_term_readings <- function(reTrms, autoscale) {
+  if (length(reTrms) == 0L || length(reTrms$flist) == 0L) return(list())
+  designs <- group_term_designs(reTrms)
+  unname(Map(function(design, numeric, scaled) {
+    units <- group_column_units(design, numeric & scaled)
+    map <- group_effect_map(units)
+    c(units[c("from", "unit")], list(map = map, direction = level_direction(design %*% map)))
+  }, designs, reTrms$numeric, rep_len(autoscale, length(designs))))
+}
+
 # Warns of the predictors of standard deviations 'sds' that a prior reads in
-# their own units, though nothing in it says so. 'remedy' ends the sentence.
-warn_units <- function(argument, sds, remedy) {
+# their own units, though nothing in it says so. 'harm' is what that can do to
+# the fit, for one predictor and for several, and 'remedy' ends the sentence.
+warn_units <- function(argument, sds, harm, remedy) {
   sds <- sds[sds > 0 & !duplicated(names(sds))]
   if (length(sds) == 0L) return(invisible())
   several <- length(sds) > 1L
   warning("'", argument, "' reads ", paste(names(sds), collapse = ", "), " in ",
           if (several) "their own units, and their standard deviations are "
           else "its own units, and its standard deviation is ",
-          paste(signif(sds, 2L), collapse = ", "), "; rescale ", if (several) "them" else "it",
+          paste(signif(sds, 2L), collapse = ", "), ", so ", harm[1L + several], "; rescale ",
+          if (several) "them" else "it",
           ", or ", remedy, call. = FALSE)
 }
 
@@ -365,13 +378,13 @@ warn_units_as_written <- function(X, reTrms, parametric) {
       !isTRUE(prior$autoscale) && !isTRUE(prior$autoscale_given)) {
     sds <- apply(X, 2L, sd)
     warn_units("prior", sds[sds < 1e-3],
+               c("its coefficient may be pulled to 0", "their coefficients may be pulled to 0"),
                "set autoscale = TRUE in the prior, or autoscale = FALSE to keep it as written")
   }
   if (length(reTrms) > 0L && is.null(parametric$prior_covariance$autoscale)) {
-    designs <- group_term_designs(Matrix::t(reTrms$Zt), lengths(reTrms$cnms), group_term_levels(reTrms))
     sds <- unlist(Map(function(design, names, numeric)
-      setNames(apply(design, 2L, sd), names)[numeric], designs, unname(reTrms$cnms), reTrms$numeric))
-    warn_units("prior_covariance", sds[sds < 1e-3 | sds > 1e3],
+      setNames(apply(design, 2L, sd), names)[numeric], group_term_designs(reTrms), unname(reTrms$cnms), reTrms$numeric))
+    warn_units("prior_covariance", sds[sds < 1e-3 | sds > 1e3], rep("the group effects may be wrong", 2L),
                "write prior_covariance = decov() in the call, since rstanarm's decov() takes no autoscale")
   }
 }
@@ -380,22 +393,17 @@ warn_units_as_written <- function(X, reTrms, parametric) {
 # reads it, for the initial fits by lme4: a predictor far from zero in its own
 # units ends lme4's optimizer at a wrong optimum.
 standard_reTrms <- function(reTrms, autoscale) {
-  if (length(reTrms) == 0L) return(reTrms)
-  Z <- Matrix::t(reTrms$Zt)
-  l <- group_term_levels(reTrms)
-  maps <- lapply(group_term_units(reTrms, group_term_designs(Z, lengths(reTrms$cnms), l), autoscale), group_effect_map)
+  maps <- lapply(group_term_readings(reTrms, autoscale), `[[`, "map")
   if (all(vapply(maps, function(map) identical(map, diag(nrow(map))), NA))) return(reTrms)
-  by_level <- Matrix::bdiag(Map(function(map, levels) kronecker(diag(levels), map), maps, l))
-  Zt <- as(as(Matrix::crossprod(by_level, reTrms$Zt), "generalMatrix"), "CsparseMatrix")
-  dimnames(Zt) <- dimnames(reTrms$Zt)
-  reTrms$Zt <- Zt
+  by_level <- Matrix::bdiag(Map(function(map, levels) kronecker(diag(levels), map), maps, group_term_levels(reTrms)))
+  reTrms$Zt <- as(as(Matrix::crossprod(by_level, reTrms$Zt), "generalMatrix"), "CsparseMatrix")
   reTrms
 }
 
-# The random-effect fields of the parametric data list, from lme4's reTrms
-# (NULL or empty for none) and the covariance prior, for n rows.
-random_effect_data <- function(group, decov, n) {
-  if (length(group) == 0L || length(group$flist) == 0L)
+# The random-effect fields of the parametric data list, from lme4's reTrms, the
+# covariance prior and its group_term_readings(), for n rows.
+random_effect_data <- function(group, readings, decov, n) {
+  if (length(readings) == 0L)
     return(list(t = 0L, p = integer(0), l = integer(0), q = 0L, len_theta_L = 0L,
                 num_non_zero = 0L, w = double(0), v = integer(0), u = rep.int(0L, n + 1L),
                 shape = double(0), scale = double(0), concentration = double(0),
@@ -408,9 +416,7 @@ random_effect_data <- function(group, decov, n) {
   l <- group_term_levels(group)
   t <- length(l)
   parts <- extract_sparse_parts(Z)
-  designs <- group_term_designs(Z, p, l)
-  maps <- lapply(group_term_units(group, designs, decov$autoscale), group_effect_map)
-  directions <- Map(function(design, map) level_direction(design %*% map), designs, maps)
+  directions <- lapply(readings, `[[`, "direction")
   list(t = t, p = as.array(p), l = as.array(l), q = ncol(Z),
        len_theta_L = sum(choose(p, 2), p),
        num_non_zero = length(parts$w), w = parts$w, v = parts$v - 1L, u = parts$u - 1L,
@@ -420,7 +426,7 @@ random_effect_data <- function(group, decov, n) {
        concentration = as.array(maybe_broadcast(decov$concentration, sum(p[p > 1]))),
        len_regularization = sum(p > 1),
        regularization = as.array(maybe_broadcast(decov$regularization, sum(p > 1))),
-       effect_map = unlist(maps),
+       effect_map = unlist(lapply(readings, `[[`, "map")),
        has_level_direction = as.integer(!vapply(directions, is.null, logical(1L))),
        level_direction = unlist(lapply(seq_len(t), function(i)
          if (is.null(directions[[i]])) double(p[i]) else directions[[i]])))
@@ -597,7 +603,8 @@ stan4bart_fit <-
   
   stan_args[c("prior_scale", "slab_scale")] <-
     autoscale_coef_prior(prior_stuff, ss, xtemp, stan_args$QR)[c("prior_scale", "slab_scale")]
-  priors <- used_priors(stan_args, ss, xtemp, group)
+  group_readings <- group_term_readings(group, decov$autoscale)
+  priors <- used_priors(stan_args, ss, xtemp, group, group_readings)
   # dbarts' warning that it reads every row is not passed on under a range the
   # user gave, which replaces the scale it speaks of (eval_bart_spec), so a
   # prior here that reads every row is said here
@@ -671,7 +678,7 @@ stan4bart_fit <-
     # mean,df,scale for aux added below depending on family
   ))
 
-  data.stan <- c(data.stan, random_effect_data(group, decov, length(y)))
+  data.stan <- c(data.stan, random_effect_data(group, group_readings, decov, length(y)))
   
   data.stan$coef_coordinate_scale <- as.array(coef_coordinate_scale)
   data.stan$X <- xtemp

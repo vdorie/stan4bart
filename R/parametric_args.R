@@ -158,17 +158,27 @@ refuse_covariance_autoscale <- function(prior_covariance) {
     stop("'autoscale' of decov() must be TRUE or FALSE", call. = FALSE)
 }
 
-# Refuses a decov() with a number of values that is neither one nor one for
-# each group term of the model, whose names are 'terms' in the order the
-# values go to them.
-refuse_covariance_prior_lengths <- function(prior_covariance, terms) {
-  for (field in c("shape", "scale", "autoscale")) {
+# Refuses a decov() with a number of values that is neither one nor what the
+# model's group terms take: of 'shape', 'scale' and 'autoscale' one for each
+# term, and, of the terms with two or more columns, of 'regularization' one for
+# each and of 'concentration' one for each column. The engine reads that many. A
+# list with no 'autoscale' passes, and a model without group terms reads none.
+refuse_covariance_prior_lengths <- function(prior_covariance, reTrms) {
+  if (length(reTrms) == 0L) return(invisible())
+  terms <- names(reTrms$Ztlist)
+  p <- lengths(reTrms$cnms)
+  wide <- p > 1L
+  check <- function(fields, count, of, terms) for (field in fields) {
     n_values <- length(prior_covariance[[field]])
-    if (n_values > 1L && n_values != length(terms))
-      stop("decov() has ", n_values, " values of ", field, " for ", length(terms), " group term",
-           if (length(terms) > 1L) "s", " (", paste(terms, collapse = ", "), "); give 1",
-           if (length(terms) > 1L) paste0(" or ", length(terms)), call. = FALSE)
+    if (n_values == 1L || n_values == count && count > 0L || field == "autoscale" && n_values == 0L) next
+    stop("decov() has ", n_values, " values of ", field,
+         if (count == 0L) ", which only a group term with two or more columns reads"
+         else paste0(" for ", count, " ", of[1L + (count > 1L)], " (", paste(terms, collapse = ", "), ")"),
+         "; give 1", if (count > 1L) paste0(" or ", count), call. = FALSE)
   }
+  check(c("shape", "scale", "autoscale"), length(terms), c("group term", "group terms"), terms)
+  check("regularization", sum(wide), paste(c("group term", "group terms"), "with two or more columns"), terms[wide])
+  check("concentration", sum(p[wide]), c("column", "columns"), paste(p[wide], "in", terms[wide]))
 }
 
 # A student_t or cauchy coefficient is drawn as a Cornish-Fisher polynomial

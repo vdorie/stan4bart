@@ -11,7 +11,7 @@
 # entry all the same: without one, fit$prior would complete to 'prior_aux'. A
 # model without sigma has no 'prior_aux', and one without group terms no
 # 'prior_covariance'.
-used_priors <- function(stan_args, ss, x, group)
+used_priors <- function(stan_args, ss, x, group, group_readings)
 {
   used <- function(prior, adjusted) {
     if (length(prior) == 0L) return(list(dist = "flat"))
@@ -38,20 +38,19 @@ used_priors <- function(stan_args, ss, x, group)
   if (stan_args$QR && !is.null(result$prior)) result$prior$QR <- TRUE
   if (!is.null(ss))
     result$prior_aux <- used(stan_args$prior_aux, list(scale = as.vector(stan_args$prior_scale_for_aux)))
-  if (length(group) > 0L && length(group$flist) > 0L)
-    result$prior_covariance <- used_covariance_prior(stan_args$prior_covariance, group)
+  if (length(group_readings) > 0L)
+    result$prior_covariance <- used_covariance_prior(stan_args$prior_covariance, group, group_readings)
   result
 }
 
 # A covariance prior's list with what each term's prior read its columns from
 # and over: 'predictor_center' and 'predictor_scale', lists by term of values by
 # column, 0 and 1 for one read as it is.
-used_covariance_prior <- function(prior, group)
+used_covariance_prior <- function(prior, group, group_readings)
 {
-  designs <- group_term_designs(Matrix::t(group$Zt), lengths(group$cnms), group_term_levels(group))
-  units <- group_term_units(group, designs, prior$autoscale)
   by_term <- function(field)
-    setNames(Map(function(unit, names) setNames(unit[[field]], names), units, group$cnms), names(group$Ztlist))
+    setNames(Map(function(reading, names) setNames(reading[[field]], names), group_readings, group$cnms),
+             names(group$Ztlist))
   prior$predictor_center <- by_term("from")
   prior$predictor_scale <- by_term("unit")
   prior
@@ -116,7 +115,9 @@ format_prior <- function(prior, of)
 # The lines that show the covariance prior: for each group term the call that
 # gives its prior, by the arguments the term reads, and the predictors as that
 # prior read them. A term of one column has no use for a regularization or a
-# concentration, nor one that is an intercept alone for an autoscale.
+# concentration, nor one that is an intercept alone for an autoscale. A
+# predictor whose mean or sd is 0 or 1 up to rounding shows as read from or over
+# just that.
 format_covariance_prior <- function(prior)
 {
   p <- lengths(prior$predictor_scale)
@@ -130,6 +131,8 @@ format_covariance_prior <- function(prior)
     arguments <- paste(names(values), "=", vapply(values, format_values, ""))
     center <- prior$predictor_center[[i]]
     scale <- prior$predictor_scale[[i]]
+    center[abs(center) <= 1e-12 * scale] <- 0
+    scale[abs(scale - 1) <= 1e-12] <- 1
     if (!identical(names(scale), "(Intercept)")) arguments <- c(arguments, paste("autoscale =", rep_len(prior$autoscale, t)[i]))
     number <- function(x) vapply(x, format, "", digits = 3L)
     read <- ifelse(center == 0, names(center),

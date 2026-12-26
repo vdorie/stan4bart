@@ -1,7 +1,7 @@
 # Group slopes that do not depend on a predictor's unit or its zero
 
-rng: posterior-changing for a group term with a numeric predictor of more than two
-values; bitwise as before for every other term, and for all under
+rng: posterior-changing for a group term with a numeric predictor, unless its only
+values are 0 and 1; bitwise as before for every other term, and for all under
 `decov(autoscale = FALSE)`.
 
 **The fault.** `decov` has one scale for a term, times the residual sd. In
@@ -17,7 +17,7 @@ as
 | column | read as |
 |---|---|
 | intercept; a factor's, logical's or character's coding, under any contrasts | itself |
-| a number, alone or in an interaction | from its mean, over its sd |
+| a number, alone or in an interaction | from its mean, over one sd |
 | the same with two values | 0 and 1 |
 | the same with one value | over that value |
 
@@ -29,6 +29,15 @@ not over the sd as the fixed slopes are, so that a 0/1 treatment keeps its prior
 dividing by the sd would double the prior sd of its effect. Whether a column is a number
 is read from the term's variables, since contr.sum and contr.poly codings cannot be told
 from numbers by their values.
+
+**Why one sd.** Others who scale the predictor of a group slope divide it by one sd:
+Bambi, rstanarm's `lkj`, which takes two values by their difference as here, and the
+R2D2M2 prior of Aguilar and Buerkner. So does our `prior`, for the average slopes. The
+cost is a wide prior where the slopes are small for a change of one sd. A predictor
+uniform on 0 to 1 has an sd of 0.29, so the prior of its slopes is 3.5 times as wide as
+in raw units, and in two simulated problems of 80 rows, 200 data sets each, the error of
+the groups' slopes was 18 percent larger. A user who knows the size of the slopes writes
+a smaller `scale`, or the prior in raw units.
 
 **The engine.** The data list carries a square matrix `A` for each block, with the
 design the prior reads being `R A`. Then `b_level = A T z`, and `b` and `theta_L` leave
@@ -62,7 +71,7 @@ list, with the values taken off and divided by.
 model itself does. In `year * tr` the effect of `tr` is the effect in year 0. One wild
 value sets the sd of its column.
 
-**Gates.** test-49-group-scale.R: the rule column by column; `x`, `1000 x` and
+**Gates.** test-49-group-scale.R: the rule column by column, and the level's direction; `x`, `1000 x` and
 `2020 + 5 x` to 1e-7 in every reading where `bart_range` is given, and to 1e-3 under the
 default, where lme4's optimizer ends about 1e-7 apart from one unit to another and the
 chains grow it; `1024 x` to the bit for a binary response; unmoved terms; the first fit
