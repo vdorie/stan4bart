@@ -43,6 +43,7 @@ extern "C" SEXP stan4bart_logdensity_grad(SEXP dataExpr, SEXP parExpr);
 extern "C" SEXP stan4bart_stored_row(SEXP dataExpr, SEXP parExpr, SEXP saveRawExpr);
 extern "C" SEXP stan4bart_initial_position(SEXP dataExpr, SEXP seedExpr, SEXP radiusExpr);
 extern "C" SEXP stan4bart_unit_metric_step(SEXP dataExpr, SEXP parExpr);
+extern "C" SEXP stan4bart_normal_above(SEXP lowerExpr, SEXP nExpr, SEXP seedExpr);
 extern "C" SEXP stan4bart_level_factor(SEXP dataExpr, SEXP parExpr, SEXP dExpr);
 extern "C" SEXP stan4bart_ridge_move_check(SEXP dataExpr, SEXP parExpr, SEXP seedExpr);
 extern "C" SEXP stan4bart_level_move_check(SEXP dataExpr, SEXP parExpr, SEXP seedExpr,
@@ -1415,8 +1416,8 @@ void initializeSamplerFromExpression(Sampler& sampler, SEXP commonControlExpr)
   sampler.offsetReplacesBart = rc_getBool(rc_getListElement(commonControlExpr, "offset_replaces_bart"),
     "offset_replaces_bart", RC_NA | RC_NO, RC_END);
   if (sampler.offsetReplacesBart && (sampler.userOffset == NULL || sampler.logitReference))
-    Rf_error("internal error: an offset that replaces the BART part needs a value for every row and "
-             "no logit reference");
+    Rf_error("internal error: offset_replaces_bart is TRUE without an offset, or with a logit "
+             "reference");
   
   if (sampler.refresh == R_NaInt)
     sampler.refresh = 200;
@@ -1902,6 +1903,7 @@ static R_CallMethodDef R_callMethods[] = {
   DEF_FUNC("stan4bart_level_factor", stan4bart_level_factor, 3),
   DEF_FUNC("stan4bart_level_move_check", stan4bart_level_move_check, 4),
   DEF_FUNC("stan4bart_ridge_move_check", stan4bart_ridge_move_check, 3),
+  DEF_FUNC("stan4bart_normal_above", stan4bart_normal_above, 3),
   DEF_FUNC("stan4bart_level_move_supported", levelMoveSupported, 1),
   {NULL, NULL, 0}
 };

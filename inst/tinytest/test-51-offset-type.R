@@ -249,3 +249,16 @@ bare <- function(type) stan4bart(y ~ x + (1 | g) + bart(u + v), d, offset_type =
                                  bart_args = list(n.trees = 5L))
 for (type in c("fixef", "ranef", "bart", "parametric"))
   expect_true(same_draws(bare(type), bare("default")), info = type)
+
+# The latent values of a probit fit whose BART part is replaced are normals above
+# a bound: from the normal itself below 0.45, from an exponential past there.
+# With enough draws that another distribution at any of these bounds is seen.
+normal_above <- function(lower, n) .Call(stan4bart:::C_stan4bart_normal_above, lower, n, 7L)
+for (lower in c(-3, 0.4, 0.5, 1, 3, 10, 200)) {
+  x <- normal_above(lower, 1e5L)
+  expect_true(min(x) > lower, info = lower)
+  above <- exp(pnorm(x, lower.tail = FALSE, log.p = TRUE) - pnorm(lower, lower.tail = FALSE, log.p = TRUE))
+  expect_true(suppressWarnings(ks.test(above, "punif"))$p.value > 1e-4, info = lower)
+}
+# and where the square of the bound overflows
+expect_identical(normal_above(1e160, 3L), rep(1e160, 3L))

@@ -29,6 +29,9 @@
 ///   stan4bart_ridge_move_check(data, par, seed) -> list
 ///       the position and the linear predictor X beta + Z b before and after
 ///       one ridge move (WalnutsSampler::checkRidgeMove); test-only.
+///   stan4bart_normal_above(lower, n, seed) -> numeric
+///       n draws of a standard normal given that it is above a finite lower
+///       (NormalAbove), from a generator seeded as a chain's; test-only.
 /// None is exported or carries a man page. The former Stan log_prob
 /// cross-check oracle went with the deleted Stan model.
 
@@ -43,6 +46,7 @@
 
 #include <walnutpie/util.hpp>
 
+#include "normal_above.hpp"
 #include "parametric_model.hpp"
 #include "parametric_model_io.hpp"    // buildParametricModel, seedChainRng (shared with walnuts_sampler.cpp)
 #include "walnuts_sampler.hpp"
@@ -300,6 +304,19 @@ SEXP stan4bart_ridge_move_check(SEXP dataExpr, SEXP parExpr, SEXP seedExpr) {
     }
   }
   if (refusal[0] != '\0') Rf_error("%s", refusal);
+  return out;
+}
+
+SEXP stan4bart_normal_above(SEXP lowerExpr, SEXP nExpr, SEXP seedExpr) {
+  const double lower = Rf_asReal(lowerExpr);
+  const int n = Rf_asInteger(nExpr);
+  if (!R_FINITE(lower)) Rf_error("lower must be finite");
+  if (n == NA_INTEGER || n < 0) Rf_error("n must be a number of draws");
+  std::mt19937_64 rng;
+  stan4bart::seedChainRng(rng, static_cast<unsigned int>(Rf_asInteger(seedExpr)));
+  stan4bart::NormalAbove normalAbove;
+  SEXP out = Rf_allocVector(REALSXP, n);
+  for (int i = 0; i < n; ++i) REAL(out)[i] = normalAbove(lower, rng);
   return out;
 }
 
