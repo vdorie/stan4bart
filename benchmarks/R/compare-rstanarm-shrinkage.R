@@ -9,8 +9,8 @@
 #                        prior = hs())
 # have one posterior, continuous or binary under the logit link. The columns
 # are centered in the data: stan4bart centers its own and hands the forest the
-# level that takes off, which a fixed forest would lose. Two references are not
-# a plain rstanarm fit:
+# level that takes off, which a fixed forest would lose. Three references are
+# not a plain rstanarm fit:
 #   hs_plus   rstanarm's posterior is improper (benchmarks/stan/hs_plus.stan
 #             says why), so the reference is that program.
 #   weights   rstanarm's weighted Gaussian likelihood takes sigma to the power
@@ -19,12 +19,21 @@
 #             rows of positive weight with y, the columns, f and the group's
 #             intercept each multiplied by sqrt(w), which is the weighted
 #             model itself.
+#   scaled    rstanarm scales none of the five by the data. stan4bart fits the
+#             prior with autoscale = TRUE; the reference is the fit to the
+#             columns each divided by its sd, or under QR to the orthogonal
+#             ones of sd 1, with the prior's scale multiplied by hand by the
+#             sd of a continuous response, and its coefficients taken back to
+#             the columns in the data.
 #
 # Cells: normal as the control; the five families, continuous (n 200); the
-# five under logit (n 400); hs with QR = TRUE; lasso with weights, some 0. The
-# priors (PRIORS, below) are narrow enough to move the posterior. At the
-# constructors' defaults the data drown laplace's, lasso's and
-# product_normal's: a lasso without its factor sqrt(2) passed there.
+# five under logit (n 400); hs with QR = TRUE; lasso with weights, some 0; and,
+# scaled, each family continuous, hs with QR = TRUE, and hs and laplace under
+# logit, with columns of sd 0.1 to 10 and a continuous response in units 50
+# times those of the other cells. The priors (PRIORS and SCALED_PRIORS, below)
+# are narrow enough to move the posterior. At wide ones the data drown
+# laplace's, lasso's and product_normal's: a lasso without its factor sqrt(2)
+# passed at a scale of 2.5.
 # Quantities: the five coefficients, the residual sd (continuous) and the
 # group sd.
 #
@@ -43,8 +52,8 @@
 #     sqrt(mcse_stan4bart^2 + mcse_reference^2) of the reference's (posterior's
 #     mcse_mean, mcse_sd and mcse_quantile). A difference that is missing, as
 #     where a wrong density leaves a coefficient constant, counts as outside.
-# Over all cells and two seeds that is about 700 differences, one of which
-# falls outside by chance in about 1 run of 20. So where exactly one is outside
+# Over all cells and two seeds that is about 1200 differences, one of which
+# falls outside by chance in about 1 run of 14. So where exactly one is outside
 # and every fit is valid, the run fits that cell once more, at a new seed, and
 # passes if that fit is valid with every difference inside. Anything else
 # outside or not valid is a failure. The control runs first and must pass, or
@@ -61,7 +70,8 @@
 # commas, default all), writes <outdir>/<cell>-<seed>.rds, makes the repeat the
 # rule asks for and prints the verdict. outdir may not hold runs already, so
 # that a verdict is on one build. summarize prints a finished run again. mixing
-# fits each family, at its constructor's defaults, to 1000 rows at adapt_delta
+# fits each family, at its constructor's defaults and so scaled by the data, to
+# 1000 rows at adapt_delta
 # 0.8 and 0.95 and writes the steps per draw, effective sizes and times. record
 # fits the named cells' references (iter kept draws a chain, default 5000,
 # after a fifth as many of warmup) and adds them to the file; the tarball is
@@ -93,14 +103,32 @@ PRIORS <- list(
   product_normal = list(df = 2, location = 0, scale = 0.4)
 )
 
-make_cell <- function(family, logit = FALSE, QR = FALSE, weighted = FALSE)
-  list(family = family, logit = logit, QR = QR, weighted = weighted)
+# The same for the scaled cells, whose scales are multiples of the response's sd
+# over the column's: about as narrow as the ones above, where the response's sd
+# is near 2.5.
+SCALED_PRIORS <- modifyList(PRIORS, list(
+  normal = list(scale = 0.2),
+  hs = list(slab_scale = 0.2),
+  hs_plus = list(slab_scale = 0.2),
+  laplace = list(scale = 0.08),
+  lasso = list(scale = 0.02),
+  product_normal = list(df = 3, scale = 0.4)))
+COLUMN_UNITS <- c(0.1, 1, 10, 1, 1)
+RESPONSE_UNIT <- 50
+
+make_cell <- function(family, logit = FALSE, QR = FALSE, weighted = FALSE, scaled = FALSE)
+  list(family = family, logit = logit, QR = QR, weighted = weighted, scaled = scaled)
 
 CELLS <- c(
   sapply(FAMILIES, make_cell, simplify = FALSE),
   sapply(paste0(FAMILIES[-1L], "-logit"), function(name) make_cell(sub("-logit$", "", name), logit = TRUE),
          simplify = FALSE),
-  list("hs-QR" = make_cell("hs", QR = TRUE), "lasso-weighted" = make_cell("lasso", weighted = TRUE))
+  list("hs-QR" = make_cell("hs", QR = TRUE), "lasso-weighted" = make_cell("lasso", weighted = TRUE)),
+  sapply(paste0(FAMILIES, "-scaled"), function(name) make_cell(sub("-scaled$", "", name), scaled = TRUE),
+         simplify = FALSE),
+  list("hs-QR-scaled" = make_cell("hs", QR = TRUE, scaled = TRUE),
+       "hs-logit-scaled" = make_cell("hs", logit = TRUE, scaled = TRUE),
+       "laplace-logit-scaled" = make_cell("laplace", logit = TRUE, scaled = TRUE))
 )
 
 script <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
@@ -127,16 +155,50 @@ simulate_data <- function(n, beta, n_groups, sigma, seed, logit = FALSE, weighte
   data.frame(y = y, X, z = z, g = g, f = f, w = w)
 }
 
-cell_data <- function(cell)
-  simulate_data(if (cell$logit) 400L else 200L, c(1, 0.5, 0, 0, 0), 10L, sigma = 2, seed = 101L,
-                logit = cell$logit, weighted = cell$weighted)
+cell_data <- function(cell) {
+  data <- simulate_data(if (cell$logit) 400L else 200L, c(1, 0.5, 0, 0, 0), 10L, sigma = 2, seed = 101L,
+                        logit = cell$logit, weighted = cell$weighted)
+  if (cell$scaled) {
+    data[COLUMNS] <- Map(`*`, data[COLUMNS], COLUMN_UNITS)
+    if (!cell$logit) data[c("y", "f")] <- data[c("y", "f")] * RESPONSE_UNIT
+  }
+  data
+}
 
 # The priors as the package named builds them, the coefficients' from the
-# arguments given.
-make_priors <- function(family, package, arguments = PRIORS[[family]]) {
+# arguments given and sigma's with its mean.
+make_priors <- function(family, package, arguments, sigma_mean = 1) {
   constructor <- function(name) getFromNamespace(name, package)
-  list(coefficient = do.call(constructor(family), arguments), aux = constructor("exponential")(1),
+  list(coefficient = do.call(constructor(family), arguments), aux = constructor("exponential")(1 / sigma_mean),
        covariance = constructor("decov")(1, 1, 1, 1))
+}
+
+sigma_mean <- function(cell) if (cell$scaled && !cell$logit) RESPONSE_UNIT else 1
+
+# The cell's priors as a call to stan4bart writes them.
+written_priors <- function(cell)
+  make_priors(cell$family, "stan4bart",
+              if (cell$scaled) c(SCALED_PRIORS[[cell$family]], autoscale = TRUE) else PRIORS[[cell$family]],
+              sigma_mean(cell))
+
+# The priors its reference is fit under, with every number written: in a scaled
+# cell those on the coefficients of basis()'s columns.
+reference_priors <- function(cell, package, data) {
+  arguments <- (if (cell$scaled) SCALED_PRIORS else PRIORS)[[cell$family]]
+  if (cell$scaled && !cell$logit) {
+    field <- if (is.null(arguments$slab_scale)) "scale" else "slab_scale"
+    # a product of df normals has its scale's power of df as its sd
+    power <- if (cell$family == "product_normal") 1 / arguments$df else 1
+    arguments[[field]] <- arguments[[field]] * sd(data$y)^power
+  }
+  make_priors(cell$family, package, arguments, sigma_mean(cell))
+}
+
+# The matrix that takes the coefficients of a scaled cell's reference back to
+# the columns X in the data: the reference is fit to X times it.
+basis <- function(cell, X) {
+  if (!cell$QR) return(diag(1 / apply(X, 2L, sd)))
+  backsolve(qr.R(qr(X)), diag(ncol(X))) * sqrt(nrow(X) - 1)
 }
 
 fit_stan4bart <- function(data, cell, priors, iter, seed, adapt_delta = ADAPT_DELTA, cores = n_cores())
@@ -158,14 +220,23 @@ draws_stan4bart <- function(fit) {
   draws
 }
 
-fit_reference <- function(data, cell, iter)
-  if (cell$family == "hs_plus") fit_hs_plus(data, cell, iter) else fit_rstanarm(data, cell, iter)
+fit_reference <- function(data, cell, iter) {
+  if (cell$scaled) {
+    to_data <- basis(cell, as.matrix(data[COLUMNS]))
+    data[COLUMNS] <- as.matrix(data[COLUMNS]) %*% to_data
+  }
+  fit <- if (cell$family == "hs_plus") fit_hs_plus(data, cell, iter) else fit_rstanarm(data, cell, iter)
+  if (cell$scaled)
+    fit$draws[COLUMNS] <- lapply(seq_along(COLUMNS), function(j)
+      Reduce(`+`, Map(`*`, fit$draws[COLUMNS], to_data[j, ])))
+  fit
+}
 
 REFERENCE_CONTROL <- list(adapt_delta = 0.99, max_treedepth = 12)
 reference_warmup <- function(iter) iter %/% 5L
 
 fit_rstanarm <- function(data, cell, iter) {
-  priors <- make_priors(cell$family, "rstanarm")
+  priors <- reference_priors(cell, "rstanarm", data)
   # the weighted model, as an unweighted one of scaled rows
   data <- data[data$w > 0, ]
   data$root_w <- sqrt(data$w)
@@ -175,7 +246,7 @@ fit_rstanarm <- function(data, cell, iter) {
              else y ~ 0 + x1 + x2 + x3 + x4 + x5 + (1 | g)
   fit <- rstanarm::stan_glmer(formula, data, family = if (cell$logit) binomial() else gaussian(),
                               offset = f, prior = priors$coefficient, prior_aux = priors$aux,
-                              prior_covariance = priors$covariance, QR = cell$QR, chains = CHAINS,
+                              prior_covariance = priors$covariance, QR = cell$QR && !cell$scaled, chains = CHAINS,
                               cores = n_cores(), warmup = reference_warmup(iter),
                               iter = reference_warmup(iter) + iter, seed = REFERENCE_SEED, refresh = 0,
                               control = REFERENCE_CONTROL)
@@ -191,7 +262,7 @@ hs_plus_program <- NULL
 fit_hs_plus <- function(data, cell, iter) {
   if (is.null(hs_plus_program))
     hs_plus_program <<- rstan::stan_model(file.path(BENCHMARKS, "stan", "hs_plus.stan"))
-  priors <- make_priors(cell$family, "rstanarm")
+  priors <- reference_priors(cell, "rstanarm", data)
   prior <- priors$coefficient
   K <- length(COLUMNS)
   n <- nrow(data)
@@ -267,7 +338,7 @@ record <- function(file, tarball, cells, iter) {
       cat("  not recorded: run it longer\n")
       next
     }
-    reference[[name]] <- list(summary = summary, data = data, priors = make_priors(cell$family, "rstanarm"),
+    reference[[name]] <- list(summary = summary, data = data, priors = reference_priors(cell, "rstanarm", data),
                               program = if (cell$family == "hs_plus") "benchmarks/stan/hs_plus.stan" else "rstanarm",
                               control = c(REFERENCE_CONTROL, chains = CHAINS, warmup = reference_warmup(iter),
                                           iter = iter, seed = REFERENCE_SEED),
@@ -278,10 +349,16 @@ record <- function(file, tarball, cells, iter) {
 
 # ---- run and summarize -----------------------------------------------------
 
+# rstanarm's lists of the five have no 'autoscale', nor its others a field that
+# says whether one was written
+without_autoscale <- function(prior) prior[setdiff(names(prior), c("autoscale", "autoscale_written"))]
+
 check_reference <- function(name, reference) {
   if (is.null(reference)) stop("no reference is recorded for ", name)
   cell <- CELLS[[name]]
-  if (!isTRUE(all.equal(make_priors(cell$family, "stan4bart"), reference$priors)))
+  priors <- reference_priors(cell, "stan4bart", reference$data)
+  if (isTRUE(priors$coefficient$autoscale) ||
+      !isTRUE(all.equal(lapply(priors, without_autoscale), lapply(reference$priors, without_autoscale))))
     stop("stan4bart's priors for ", name, " are not those its reference was fit under")
   if (!isTRUE(all.equal(cell_data(cell), reference$data)))
     stop("the simulated data of ", name, " are not those its reference was fit to")
@@ -338,7 +415,7 @@ run <- function(outdir, iter, seeds, cells) {
 
   fit_cell <- function(name, seed, is_repeat = FALSE) {
     cell <- CELLS[[name]]
-    seconds <- system.time(fit <- fit_stan4bart(reference[[name]]$data, cell, make_priors(cell$family, "stan4bart"),
+    seconds <- system.time(fit <- fit_stan4bart(reference[[name]]$data, cell, written_priors(cell),
                                                 iter, seed))[["elapsed"]]
     result <- list(cell = name, seed = seed, is_repeat = is_repeat, iter = iter, seconds = seconds,
                    summary = summarize_draws(draws_stan4bart(fit)), steps = mean(fit$adaptation$mean_leapfrog))

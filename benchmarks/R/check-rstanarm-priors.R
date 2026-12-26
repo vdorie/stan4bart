@@ -1,5 +1,6 @@
 # Compares the prior constructors' formals (names and defaults) with those of
-# CRAN's current rstanarm, and exits 1 naming each difference. The nightly
+# CRAN's current rstanarm, own_formals aside, and exits 1 naming each
+# difference. The nightly
 # gates workflow runs it; by hand:
 #   Rscript benchmarks/R/check-rstanarm-priors.R [rstanarm_source.tar.gz]
 # stan4bart's copies are not exported, so they are read from its namespace.
@@ -12,6 +13,15 @@
 constructors <- c("normal", "student_t", "cauchy", "hs", "hs_plus", "laplace",
                   "lasso", "product_normal", "exponential", "decov", "lkj",
                   "dirichlet", "R2")
+
+# The arguments that are stan4bart's own or have another default here, each
+# with what it is: a coefficient prior's scale that is not written follows the
+# data. Any other difference fails, and so does one of these that is not there.
+follows <- c(autoscale = "is.null(scale)")
+follows_slab <- c(slab_scale = "NULL", autoscale = "is.null(slab_scale)")
+own_formals <- list(
+  normal = follows, student_t = follows, cauchy = follows, laplace = follows, lasso = follows,
+  hs = follows_slab, hs_plus = follows_slab, product_normal = c(scale = "NULL", follows))
 
 fail <- function(...) {
   cat(..., "\n", sep = "")
@@ -65,13 +75,15 @@ cat("rstanarm", version, "\n")
 differ <- character()
 for (nm in constructors) {
   ours <- get0(nm, envir = asNamespace("stan4bart"), inherits = FALSE)
+  expected <- if (!is.null(theirs[[nm]])) deparse_formals(theirs[[nm]])
+  expected[names(own_formals[[nm]])] <- own_formals[[nm]]
   if (!is.function(ours) || is.null(theirs[[nm]])) {
     differ <- c(differ, sprintf("%s: missing from %s", nm,
                                 if (!is.function(ours)) "stan4bart" else "rstanarm"))
-  } else if (!identical(deparse_formals(ours), deparse_formals(theirs[[nm]]))) {
-    differ <- c(differ, sprintf("%s: stan4bart (%s) vs rstanarm (%s)", nm,
+  } else if (!identical(deparse_formals(ours), expected)) {
+    differ <- c(differ, sprintf("%s: stan4bart (%s) vs expected from rstanarm (%s)", nm,
                                 show(deparse_formals(ours)),
-                                show(deparse_formals(theirs[[nm]]))))
+                                show(expected)))
   }
 }
 
@@ -80,4 +92,5 @@ if (length(differ) > 0L) {
   cat(paste0("  ", differ), sep = "\n")
   quit(status = 1L)
 }
-cat("all", length(constructors), "constructors match rstanarm's formals\n")
+cat("all", length(constructors), "constructors match rstanarm's formals but for the named arguments of",
+    paste(names(own_formals), collapse = ", "), "\n")

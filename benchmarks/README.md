@@ -103,10 +103,11 @@ the 2x count.
 
 Fits hs, hs_plus, laplace, lasso and product_normal, and normal as the
 control, with the forest's part fixed by `offset_type = "bart"`, so that
-stan4bart and rstanarm have one posterior: 13 cells, continuous and binary
-under logit, one with `QR = TRUE` and one with weights, some 0. The script's
-head states the two references that are not a plain rstanarm fit, the rule and
-its size.
+stan4bart and rstanarm have one posterior. In 13 cells the scales are read as
+written: continuous and binary under logit, one with `QR = TRUE` and one with
+weights, some 0. In 9 more, named `-scaled`, they are scaled by the data, and
+rstanarm is given the scaled numbers by hand. The script's head states the
+references that are not a plain rstanarm fit, the rule and its size.
 
     Rscript benchmarks/R/compare-rstanarm-shrinkage.R run <outdir>
     Rscript benchmarks/R/compare-rstanarm-shrinkage.R mixing <out.csv>
@@ -117,12 +118,16 @@ rstanarm, its CRAN source and, for hs_plus, a compiler for
 `stan/hs_plus.stan`; a new release of rstanarm that changes no density or
 default is no reason to.
 
-Run of 2026-12-26 (the sampler of 4d69871, dbarts f2817f787, arm64 macOS, seeds
-1 and 2): PASS. 26 fits, all valid; 0 of 688 differences outside 4 standard
-errors, the largest 3.6 (lasso), and no repeat was needed. Over the fits R-hat
-was at most 1.0005 and every effective size at least 5118 of 40000.
+Run of 2026-12-26 (the first build with the scale from the data, arm64 macOS,
+seeds 1 and 2): PASS. 44 fits, all valid; 0 of 1176 differences outside 4
+standard errors, the largest 3.6 (lasso) and 2.9 among the scaled cells, and no
+repeat was needed. Over the fits R-hat was at most 1.0006 and every effective
+size at least 5117 of 40000. With hs's global scale multiplied by the response's
+sd as well, and each factor of product_normal by the whole unit, 34 of the 56
+differences of hs-scaled and product_normal-scaled at one seed were outside.
 
-`mixing`, the same day: the constructors' default priors, 1000 rows, 5
+`mixing`, the same day: the constructors' default priors as rstanarm reads them,
+with `autoscale = FALSE` (the mode now runs them scaled by the data), 1000 rows, 5
 coefficients, 20 groups, the forest fixed, 4 chains of 1000 kept draws, seeds 1
 to 4. The effective size is that of the worst coefficient, its range and median
 over the seeds; R-hat is the worst of any seed; steps and seconds are medians.
