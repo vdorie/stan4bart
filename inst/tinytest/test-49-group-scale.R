@@ -8,8 +8,8 @@
 #       and one term can be read as written beside another that is not;
 #   (4) lme4's first fit reads the same columns: a calendar year does not end
 #       its optimizer at a wrong optimum;
-#   (5) the argument's checks, and the warning for a unit a prior reads as
-#       written.
+#   (5) the argument's checks, and the warning for a unit a coefficient
+#       prior reads as written.
 # That autoscale = FALSE gives the draws from before the rule is pinned in
 # test-reproducibility.R, and the engine's half is tested in test-17.
 
@@ -284,9 +284,8 @@ local({
     seen
   }
   d <- df
-  d$income <- 15000 * as.vector(scale(df$w1))
+  d$income <- 15000 * as.vector(scale(df$w2))
   d$rate <- df$w1 / 1e5
-  d$k <- 3
   slope <- y ~ bart(w1 + w2) + (1 + income | g) + (1 + rate + tr | h)
   fixed <- y ~ bart(w1 + w2) + income + x + (1 | g)
   # nothing to say where the priors are scaled, flat or read a QR basis
@@ -294,16 +293,13 @@ local({
   expect_identical(warned(fixed), character())
   expect_identical(warned(fixed, prior = NULL), character())
   expect_identical(warned(fixed, prior = normal(0, 1), QR = TRUE), character())
-  expect_identical(warned(y ~ bart(w1 + w2) + x + (0 + k + x + tr | g), prior = normal(0, 1),
-                          prior_covariance = decov(autoscale = FALSE)), character())
-  # and each prior that reads a unit names its own predictors
+  # decov(autoscale = FALSE) asks for the units, so nothing is said of them
+  expect_identical(warned(slope, prior_covariance = decov(scale = 1e-4, autoscale = FALSE)), character())
+  # a coefficient prior that reads units names the predictors
   expect_identical(warned(fixed, prior = normal(0, 1)),
                    paste("'prior' reads income in its own units, and its standard deviation is 15000;",
                          "rescale it, or set autoscale = TRUE in the prior"))
-  both <- warned(slope, prior_covariance = decov(autoscale = FALSE))
+  both <- warned(y ~ bart(w1 + w2) + income + x + rate + (1 | g), prior = normal(0, 1))
   expect_true(length(both) == 1L &&
-                startsWith(both, "'prior_covariance' reads income, rate in their own units, and their standard deviations are 15000, "))
-  one <- names(parsed("(1 + x | g) + (1 + w1 + tr | h)")$reTrms$cnms)
-  one <- warned(slope, prior_covariance = decov(autoscale = one != "g"))
-  expect_true(length(one) == 1L && startsWith(one, "'prior_covariance' reads income in its own units"))
+                startsWith(both, "'prior' reads income, rate in their own units, and their standard deviations are 15000, "))
 })

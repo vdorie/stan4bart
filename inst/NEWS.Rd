@@ -263,10 +263,9 @@
             terms. Some of the values were ignored, or others made up.
       \item The warning that some predictors are on very different scales,
             which named a control argument \code{stan4bart} does not have, is
-            gone. Where a prior reads a predictor in its own units, as
-            \code{normal(0, 1)} and \code{decov(autoscale = FALSE)} do, and
-            its standard deviation is over 1000 or under 0.001, a warning
-            names the predictor and the prior.
+            gone. Where \code{prior} reads a predictor in its own units, as
+            \code{normal(0, 1)} does, and its standard deviation is over 1000
+            or under 0.001, a warning names the predictor.
       \item \code{prior_covariance} given a prior of another kind than
             \code{decov()}, such as \code{student_t(0.5)}, now stops, naming
             the prior given; it was accepted without being read as a

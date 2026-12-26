@@ -646,10 +646,9 @@
   others made up.
 
 * The warning that some predictors are on very different scales, which named a
-  control argument `stan4bart` does not have, is gone. Where a prior reads a
-  predictor in its own units, as `normal(0, 1)` and `decov(autoscale = FALSE)`
-  do, and its standard deviation is over 1000 or under 0.001, a warning names
-  the predictor and the prior.
+  control argument `stan4bart` does not have, is gone. Where `prior`
+  reads a predictor in its own units, as `normal(0, 1)` does, and its standard
+  deviation is over 1000 or under 0.001, a warning names the predictor.
 
 * `prior_covariance` given a prior of another kind than `decov()`, such as
   `student_t(0.5)` or `lkj()`, from this package or from rstanarm, now stops,

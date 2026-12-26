@@ -375,7 +375,7 @@ stan4bart <-
   # The initial fit is built from what is parsed above, never by evaluating
   # the call again, and reads the group terms' columns as their prior does.
   refuse_covariance_prior_lengths(parametric$prior_covariance, names(result$reTrms$Ztlist))
-  warn_units_as_written(result$X, result$reTrms, parametric)
+  warn_units_as_written(result$X, parametric$prior, parametric$QR)
   start <- result
   start$reTrms <- standard_reTrms(result$reTrms, parametric$prior_covariance$autoscale)
   if (!is_bernoulli) {
