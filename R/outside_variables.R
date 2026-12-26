@@ -12,9 +12,7 @@
 # does; and 'values', what else the fit found outside its data, by name.
 row_requirements <- function(exprs, data, env)
 {
-  # one environment for all of them
-  place <- if (is.null(data)) env else list2env(as.list(data)[nzchar(names(data))], parent = env)
-  found <- lapply(exprs, expression_requirements, data, place)
+  found <- lapply(exprs, expression_requirements, data, data_columns(data, env))
   held <- vapply(found, `[[`, NA, "held")
   columns <- lapply(found, `[[`, "columns")
   needed <- unique(unlist(columns))
@@ -28,13 +26,33 @@ row_requirements <- function(exprs, data, env)
        values = values[!duplicated(names(values)) & names(values) %not_in% needed])
 }
 
-# The same for one expression, 'place' being where it finds its variables. It is
-# judged by its values, not by how it is written: the data's rows are put in
-# another order, and with them those of the variables outside that have a value
-# for each row. The variables that have to go along for the values to come in
-# that order are ones other rows need.
-expression_requirements <- function(expr, data, place)
+# The columns of 'data' before 'env', for all the expressions: 'place', the
+# environment, gives their rows in 'state$order' and adds the name of each one
+# that is read to 'state$read', however it is asked for, get(name) too.
+data_columns <- function(data, env)
 {
+  state <- list2env(list(order = NULL, read = character()))
+  place <- if (is.null(data)) env else new.env(parent = env)
+  for (name in unique(names(data)[nzchar(names(data))])) local({
+    name <- name
+    column <- data[[name]]
+    makeActiveBinding(name, function() {
+      state$read <- union(state$read, name)
+      if (is.null(state$order)) column else rows_of(column, state$order)
+    }, place)
+  })
+  list(place = place, state = state)
+}
+
+# The same as row_requirements() for one expression, which finds its variables
+# in 'columns', from data_columns(). It is judged by its values, not by how it
+# is written: the data's rows are put in another order, and with them those of
+# the variables outside that have a value for each row. The variables that have
+# to go along for the values to come in that order are ones other rows need.
+expression_requirements <- function(expr, data, columns)
+{
+  place <- columns$place
+  state <- columns$state
   requirements <- function(columns = character(), moved = character(), held = FALSE, values = list())
     list(columns = c(columns, moved), held = held, values = if (!held) values[setdiff(names(values), moved)])
   if (is.symbol(expr) && as.character(expr) %in% names(data))
@@ -48,9 +66,9 @@ expression_requirements <- function(expr, data, place)
     else if (exists(".Random.seed", envir = globalenv(), inherits = FALSE))
       rm(".Random.seed", envir = globalenv())
 
-  read <- character()  # columns of the data
-  outside <- list()    # variables outside it
+  outside <- list()    # variables outside the data
   in_functions <- 0    # the count of values the user's functions find themselves
+  functions <- character()  # the names that stand for functions alone
   n <- NULL
   # the values with the rows of the data and of 'moved' in 'order', and with
   # nothing outside the data at the rows 'blank'
@@ -60,17 +78,25 @@ expression_requirements <- function(expr, data, place)
       watched <- new.env(parent = from)
       for (name in names[nzchar(names)]) local({
         name <- name
-        found <- tryCatch(list(get(name, envir = from)), error = function(e) NULL)
-        if (length(found) > 0L && !is_package_function(found[[1L]]))
-          makeActiveBinding(name, function() {
+        means_function <- !in_function && name %in% functions
+        if (!in_function && !means_function && name %in% names(data)) return(NULL)
+        found <- tryCatch(list(get(name, envir = from, mode = if (means_function) "function" else "any")),
+                          error = function(e) NULL)
+        assigned <- FALSE
+        if (length(found) > 0L && is_package_function(found[[1L]])) {
+          if (means_function) assign(name, found[[1L]], envir = watched)
+        } else if (length(found) > 0L)
+          makeActiveBinding(name, function(value) {
+            # what a function assigns with <<- is its own, for this once
+            if (!missing(value)) {
+              found <<- list(value)
+              assigned <<- TRUE
+            }
             x <- found[[1L]]
+            if (assigned) return(x)
             if (is.function(x)) {
               environment(x) <- watch(names_in(list(formals(x), body(x))), environment(x), TRUE)
               return(x)
-            }
-            if (!in_function && name %in% names(data)) {
-              read <<- union(read, name)
-              return(if (is.null(order)) x else rows_of(x, order))
             }
             if (in_function) in_functions <<- in_functions + count_values(x)
             else outside[name] <<- list(x)
@@ -82,19 +108,44 @@ expression_requirements <- function(expr, data, place)
       })
       watched
     }
+    state$order <- order
     on.exit(restore_seed())
+    # the search for a function passes over a column, which is not read by that
+    read <- state$read
+    watched <- watch(names_in(expr), place, FALSE)
+    state$read <- read
     # what the expression assigns is its own
-    tryCatch(suppressMessages(suppressWarnings(eval(expr, new.env(parent = watch(names_in(expr), place, FALSE))))),
+    tryCatch(suppressMessages(suppressWarnings(eval(expr, new.env(parent = watched)))),
              error = function(e) NULL)
   }
 
+  hiding <- Filter(function(name) hides_function(name, place), names_in(expr))
+  state$read <- character()
   all <- evaluate()
   # what cannot be evaluated here cannot be at other rows
   if (is.null(all)) return(requirements(held = TRUE))
+  # R passes over a variable c where the expression calls c(), so one with a
+  # function's name is read only if the function in its place gives other values
+  for (name in hiding) {
+    functions <- c(functions, name)
+    if (!same_values(evaluate(), all)) functions <- setdiff(functions, name)
+  }
+  if (length(functions) > 0L) {
+    state$read <- character()
+    outside <- list()
+    in_functions <- 0
+    all <- evaluate()
+  }
+  read <- state$read
   n <- if (is.null(data)) NROW(all) else nrow(data)
   per_row <- as.character(names(outside)[vapply(outside, function(x) is.atomic(x) && NROW(x) == n, NA)])
   if (length(read) + length(per_row) == 0L)
     return(requirements(held = NROW(all) != 1L, values = outside))
+  # one row fewer has to give one value fewer. x + rep(0:1, each = 30) does not:
+  # it has values for these very rows, which it makes itself
+  drops_row <- function(moved = character()) NROW(evaluate(-1L, moved)) == n - 1L
+  if (n > 1L && !drops_row() && (length(per_row) == 0L || !drops_row(per_row)))
+    return(requirements(held = TRUE))
   counts <- vapply(outside, count_values, 0)
   # nothing outside has room for a value for each row
   if (n <= 1L || count_values(expr) + sum(counts) + in_functions < n)
@@ -111,10 +162,10 @@ expression_requirements <- function(expr, data, place)
       same_values(evaluate(order, moved, blank), rows_of(here, order)), NA))
   }
   # Values that repeat can agree with another row's, so the same is asked with
-  # half of those outside missing, and the other half. There may also be fewer
-  # rows.
+  # half of those outside missing, and the other half. The values of
+  # x * rep(k, length(v)) follow without v, but are too many for fewer rows.
   suffices <- function(moved)
-    follows(moved) && NROW(evaluate(-1L, moved)) == n - 1L &&
+    drops_row(moved) && follows(moved) &&
       follows(moved, half) && follows(moved, setdiff(seq_len(n), half))
   # the fewest that do; of many, a few or all but a few are tried
   sizes <- seq.int(0L, length(per_row))
@@ -149,6 +200,11 @@ parts_of <- function(expr)
   if (is_function_code(expr)) parts <- parts[2:3]
   parts[!vapply(parts, identical, NA, quote(expr = ))]
 }
+
+# Whether 'name' is a variable in 'env' that a function of the name lies behind.
+hides_function <- function(name, env)
+  tryCatch(!is.function(get(name, envir = env)) && exists(name, envir = env, mode = "function"),
+           error = function(e) FALSE)
 
 is_package_function <- function(x)
   is.primitive(x) || is.function(x) && isNamespace(topenv(environment(x)))
@@ -206,6 +262,8 @@ refuse_missing_columns <- function(requirements, names, data, rows)
   # one that no column can stand for is told of first
   held <- any(lacking %in% requirements$held)
   outside <- intersect(lacking, if (held) requirements$held else requirements$outside)
+  # of offset(rates$v), it is rates$v that can be a column
+  outside <- unique(sub("^offset\\((.*)\\)$", "\\1", outside))
   several <- length(outside) > 1L
   quoted <- paste0("'", outside, "'", collapse = ", ")
   if (length(outside) == 0L)

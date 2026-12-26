@@ -194,19 +194,19 @@
   `na.exclude`.
 
 * `predict()` takes `weights` for `type = "ppd"`, meant as the fit's weights
-  are: a precision, a row of weight `w` drawing its noise at
-  `sigma / sqrt(w)`, and 0 or 1 for a binary response. Given none, a fit whose
-  `weights` named variables, columns of its data or not, reads them from
-  `newdata` where it has columns of those names, by the fit's expression and never from a variable of that
-  name elsewhere, as `test` data are read; weights given beside the column
+  are: a precision, a row of weight `w` drawing its noise at `sigma / sqrt(w)`,
+  and 0 or 1 for a binary response. Given none, a fit whose `weights` named
+  variables, columns of its data or not, reads them from `newdata` where it has
+  columns of those names, by the fit's expression and never from a variable of
+  that name elsewhere, as `test` data are read; weights given beside the column
   win. 0.0-13 drew every new row at weight 1 and ignored `weights` with a
-  warning, so new rows of a weighted fit drew noise at the scale of a weight
-  of 1 whatever the weights' units; those draws change. With no `newdata`,
+  warning, so new rows of a weighted fit drew noise at the scale of a weight of
+  1 whatever the weights' units; those draws change. With no `newdata`,
   `weights` replace the fit's at the training rows. A missing weight is
   refused, naming its rows. Test weights that are negative, infinite or, for a
   binary response, other than 0 or 1 now stop the fit. The form of `weights`
-  (numbers or logicals, read as 1 and 0 as `predict.lm()` reads them; one
-  value or one per row) is checked at every `type`.
+  (numbers or logicals, read as 1 and 0 as `predict.lm()` reads them; one value
+  or one per row) is checked at every `type`.
 
 * A weighted continuous fit's predictive draws (`type = "ppd"`) at a fixed
   seed differ from 0.0-13's: every continuous fit now draws its noise in one
@@ -650,7 +650,8 @@
 
 * `predict()` with `newdata` now stops, naming `offset`, when the fit's
   `offset` argument was a vector of the training rows' values and `newdata` has
-  no column of that variable's name, unless `offset` is given; 0.0-13 left the fit's offset out of such predictions.
+  no column of that variable's name, unless `offset` is given; 0.0-13 left the
+  fit's offset out of such predictions.
 
 * `predict()` with a missing value in `offset` now stops, naming the rows,
   where its draws were missing silently; `predict()` without `newdata` given

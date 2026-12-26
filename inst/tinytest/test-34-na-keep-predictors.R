@@ -410,7 +410,7 @@ expect_equal(as.vector(f_vec_trt$test$offset), ov)
 # reading what kind of offset it is leaves the random number stream alone
 set.seed(11)
 before <- .Random.seed
-invisible(stan4bart:::row_requirements(list(quote(z + ov + rnorm(n))), dof, environment()))
+invisible(stan4bart:::row_requirements(list(offset = quote(z + ov + rnorm(n))), dof, environment()))
 expect_identical(.Random.seed, before)
 f_trt <- fit_it(dof, y ~ bart(x1 + x2) + tr + (1 | g) + offset(o5), treatment = quote(tr))
 f_trt0 <- fit_it(dof, y ~ bart(x1 + x2) + tr + (1 | g) + offset(o5), treatment = quote(tr), offset_test = 0)

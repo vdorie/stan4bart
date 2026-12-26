@@ -18,6 +18,12 @@ w <- abs(v) + 0.5
 rates <- list(v = v)
 timesk <- function(x) x * k
 plusv <- function(x) x + v
+twice <- function(x) 2 * x
+calls <- 0
+counted <- function(x) {
+  calls <<- calls + 1
+  x * 2
+}
 
 # the arguments reach the fit as they are written
 fit_with <- function(formula, ..., data = df) {
@@ -46,7 +52,7 @@ fit_part <- function(part, term, test = NULL, data = df) {
 }
 
 # the formulas read the variables in the global environment, as a user's do
-outside <- c("v", "w", "grp", "k", "tab", "rates", "timesk", "plusv")
+outside <- c("v", "w", "grp", "k", "tab", "rates", "timesk", "plusv", "twice", "calls", "counted")
 for (name in outside) assign(name, get(name), envir = globalenv())
 
 for (part in names(parts)) {
@@ -71,9 +77,27 @@ for (part in names(parts)) {
   }
 
   # values under no name a column could have, whatever else is called v
-  for (term in c("rates$v", "with(rates, v)", "plusv(x)"))
-    expect_error(predict(fit_part(part, term), there), holds(if (part == "offset") paste0("offset(", term, ")") else term), fixed = TRUE,
-                 info = paste(part, term))
+  for (term in c("with(rates, v)", "plusv(x)"))
+    expect_error(predict(fit_part(part, term), there), holds(term), fixed = TRUE, info = paste(part, term))
+
+  # values that the term makes for these very rows, however many the new ones
+  own_rows <- "I(x + rep(0:1, each = 20))"
+  fit <- fit_part(part, own_rows)
+  for (rows in list(seq_len(n), 1:7))
+    expect_error(predict(fit, new[rows, ]), holds(own_rows), fixed = TRUE, info = part)
+
+  # a column read through get() is read, in whatever order the rows come
+  fit <- fit_part(part, "I(x + get(paste0('', 'g')))")
+  expect_equal(predict(fit, new[1:7, ]), predict(fit_part(part, "I(x + g)"), new[1:7, ]), info = part)
+
+  # columns of the data with the names of functions that the term calls or
+  # passes on, and a function that counts its calls
+  named <- cbind(df, c = rnorm(n), twice = rnorm(n), mean = rnorm(n))
+  for (term in c("I(x * c(2, 3)[1 + (x > 0)])", "twice(x)", "sapply(x, mean)", "counted(x)")) {
+    column <- fit_part(part, "t", data = transform(df, t = eval(str2lang(term), df)))
+    expect_equal(predict(fit_part(part, term, data = named), new[1:7, ]),
+                 predict(column, transform(new[1:7, ], t = eval(str2lang(term), new[1:7, ]))), info = paste(part, term))
+  }
 
   # one value, a table and the user's own function are the fit's, the first
   # whatever has become of it since, unless the new rows have a column of the name
@@ -109,6 +133,9 @@ expect_equal(predict(fit, there), predict(column, there))
 expect_equal(predict(fit, there, offset = 1), predict(column, there) + 1)
 expect_equal(extract(fit_with(y ~ x + bart(z), offset = v, test = there), sample = "test"), predict(column, there))
 expect_error(predict(fit_with(y ~ x + bart(z), offset = plusv(x)), new), "one value for each training row", fixed = TRUE)
+fit <- fit_with(y ~ x + bart(z), offset = x + rep(0:1, each = 20))
+for (rows in list(seq_len(n), 1:7))
+  expect_error(predict(fit, new[rows, ]), "one value for each training row", fixed = TRUE)
 fit <- fit_with(y ~ x + bart(z), offset = with(list(k = 5), x * k))
 expect_equal(predict(fit, new), predict(fit, new, type = "indiv.bart") + predict(fit, new, type = "indiv.fixef") + 5 * new$x)
 
