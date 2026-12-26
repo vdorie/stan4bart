@@ -14,6 +14,8 @@
 #   level-bar - the shared level move's mixing bar (bench-level.R): per-fit R-hats
 #             of the intercepts' mean, on and off, against the bar in
 #             docs/plans/re-scale-mixing.md.
+#   reference - posterior summaries of another package's fits, which
+#             stan4bart's are compared with (compare-rstanarm-shrinkage.R).
 #   warmup-c0 - the walnuts-warmup C0 measurement baseline (bench-warmup.R):
 #             per-iter sampling wall, ESS/sec, and mean leapfrog per transition
 #             across the warmup grid; the ESS/sec floor and knee C1/C2 condition on.
@@ -52,3 +54,4 @@ level-bar-1ee34ef-on.csv               level-bar 1ee34ef 1ee34ef package code (t
 level-bar-1ee34ef-off.csv              level-bar 1ee34ef same as the row above  x86_64 (linux)  The same cells with the move OFF: 25 fits per cell, 100 for primary-0.5, binary, slopes-0.02 and factors-0.5. Same run.
 level-bar-1ee34ef-mutA.csv             level-bar 1ee34ef same as above  x86_64 (linux)  Mutant A (the move after run(), before setBartOffset), primary-0.5, move on, 100 fits, with the harness's check that the move ran bypassed; summarize it with the off file. It fails the posterior gate (sigma z = 277).
 level-bar-1ee34ef-mutC2.csv            level-bar 1ee34ef same as above  x86_64 (linux)  Mutant C2 (the factor from the last written row), primary-0.5, move on, 100 fits; equivalent to the real code (per-fit means agree to 1e-15). Mutants B and C stop with a non-finite log density on every fit and write no rows.
+shrinkage-reference.rds                reference (no stan4bart build)  rstanarm 2.32.2 (CRAN source, md5 82427d710596d42b0c9e4488981b7d38), rstan 2.32.7, R 4.6.2  arm64 (macOS)  The references of compare-rstanarm-shrinkage.R, recorded 2026-12-26: 13 cells (normal; hs, hs_plus, laplace, lasso and product_normal, continuous at n 200 and logit at n 400; hs with QR = TRUE; lasso with weights, some 0), at the priors in the script's PRIORS, per quantity the mean, sd, 5% and 95% points with their Monte Carlo standard errors, bulk and tail effective sizes and R-hat, and per cell the data, the priors, the sampler's settings and the versions. rstanarm's stan_glmer in 11 cells, stan/hs_plus.stan in the two hs_plus ones, whose posterior is improper in rstanarm. 4 chains of 5000 kept draws after 1000 of warmup, adapt_delta 0.99, max_treedepth 12, seed 20261226. Over the cells R-hat is at most 1.0013, the effective sizes at least 5235 (bulk) and 4353 (tail), and no transition diverged. WHAT IT CATCHES, two seeds each at 10000 kept draws a chain: a build whose lasso lacks its factor sqrt(2) has 10 of 56 differences outside the band, and one whose hs lacks its slab 34 of 56; the build itself has none in 168 (normal, hs and lasso).

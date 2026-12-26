@@ -99,6 +99,24 @@ comparison's k = 4; the continuous tiers exceed 2x more often than
 calibrated MCSEs would, so read a comparison's 4x band as the gate and not
 the 2x count.
 
+## R/compare-rstanarm-shrinkage.R - the shrinkage priors against rstanarm
+
+Fits hs, hs_plus, laplace, lasso and product_normal, and normal as the
+control, with the forest's part fixed by `offset_type = "bart"`, so that
+stan4bart and rstanarm have one posterior: 13 cells, continuous and binary
+under logit, one with `QR = TRUE` and one with weights, some 0. The script's
+head states the two references that are not a plain rstanarm fit, the rule and
+its size.
+
+    Rscript benchmarks/R/compare-rstanarm-shrinkage.R run <outdir>
+    Rscript benchmarks/R/compare-rstanarm-shrinkage.R mixing <out.csv>
+
+A run needs no rstanarm: the references, with their data, priors and versions,
+are `baselines/shrinkage-reference.rds`. The `record` mode refits them, and needs
+rstanarm, its CRAN source and, for hs_plus, a compiler for
+`stan/hs_plus.stan`; a new release of rstanarm that changes no density or
+default is no reason to.
+
 ## R/bench-perf.R - the C0(a) perf baselines (written, not yet run)
 
 Measures wall-clock `R CMD INSTALL --preclean` time, peak sampling RSS, and
