@@ -826,7 +826,7 @@ stan4bart_fit <-
     adapt_gamma = NULL,
     adapt_delta = stan_args[["adapt_delta"]],
     adapt_kappa = NULL,
-    # opt-in raw unconstrained rows for funnel forensics; default off, so the
+    # opt-in raw rows for funnel forensics; default off, so the
     # stored parametric draw is only the transformed block consumers read
     save_raw_parameters = as.integer(isTRUE(getOption("stan4bart.save_raw_parameters")))
   )

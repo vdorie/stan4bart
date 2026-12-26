@@ -37,7 +37,9 @@
   steps. No message is issued for a fit with no adaptation record, e.g. one run
   with \code{warmup = 0}, nor under the priors \code{hs}, \code{hs_plus},
   \code{laplace}, \code{lasso} and \code{product_normal}, where 40 steps and
-  more go with good mixing.
+  more go with good mixing. The R-hat values in \code{summary} do not cover the
+  fixed effects: see \code{adapt_delta} in \code{\link{stan4bart}} for the
+  R-hat of a coefficient.
 
   \code{summary} additionally returns an object of class
   \code{summary.stan4bartFit}, printed by \code{print.summary.stan4bartFit},

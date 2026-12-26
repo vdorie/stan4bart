@@ -15,10 +15,8 @@
             (\code{adapt_gamma}, \code{adapt_kappa}, \code{adapt_t0},
             \code{adapt_init_buffer}, \code{adapt_term_buffer},
             \code{adapt_window}, \code{stepsize}, \code{stepsize_jitter},
-            \code{max_treedepth}) are ignored with a warning. The shrinkage
-            priors \code{hs}, \code{hs_plus}, \code{lasso}, \code{laplace} and
-            \code{product_normal} are no longer supported and \code{prior_intercept}
-            is dropped with a warning.
+            \code{max_treedepth}) are ignored with a warning, and
+            \code{prior_intercept} is dropped with a warning.
       \item \code{bart_args} follows \pkg{dbarts} 1.0-0: \code{node.prior} is
             now \code{leaf.prior} (an error naming the new spelling),
             and the residual model arguments (\code{sigma},
@@ -137,8 +135,8 @@
             of BART fits, which shrinks large fit objects considerably;
             \code{extract}, \code{fitted} and \code{predict} work either way.
       \item \code{print}, \code{summary} and \code{residuals} methods for
-            fitted models; the first two warn when the sampler looks
-            under-warmed.
+            fitted models; the first two say so when the parametric sampler
+            took many steps per draw.
       \item \code{skip} accepts a \code{"stan"} element to take several
             parametric transitions per BART sweep, which improves mixing of the
             random effect standard deviations.
@@ -167,6 +165,17 @@
   }
   \subsection{BUG FIXES}{
     \itemize{
+      \item The coefficient priors \code{hs}, \code{hs_plus}, \code{laplace},
+            \code{lasso} and \code{product_normal} now work, for continuous
+            and binary responses. In 0.0-13, for a continuous response,
+            \code{hs} and \code{hs_plus} ran and gave wrong answers,
+            \code{laplace} and \code{lasso} ended the R session, and
+            \code{product_normal} was right; for a binary response all but
+            \code{product_normal} ended the session. A call that used
+            \code{hs} or \code{hs_plus} should be run again. Their default
+            scales suit a continuous response and predictors on a scale near
+            1. An argument that does not fit its prior is refused, as in
+            \dQuote{hs() needs slab_df to be one positive number}.
       \item A fit kept with \code{bart_args = list(keepTrees = TRUE)} and
             saved with \code{saveRDS()} predicts and gives its trees when read
             back. 0.0-13 held the trees only in the session that made the fit,

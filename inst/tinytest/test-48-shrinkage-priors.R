@@ -126,6 +126,13 @@ expect_identical(
                         global_scale = 0.01, slab_df = 4, slab_scale = 2.5))$stan,
   fit_call(prior = hs())$stan)
 
+# autoscale puts the scale in units of the response per unit of each predictor
+by_hand <- sd(df$y) * 1.5 / c(sd(df$x1), sd(df$x2))
+expect_equal(fit_call(prior = laplace(0, 1.5, autoscale = TRUE))$stan, fit_call(prior = laplace(0, by_hand))$stan,
+             tolerance = 1e-10)
+expect_equal(fit_call(prior = lasso(1, 0, 1.5, autoscale = TRUE))$stan, fit_call(prior = lasso(1, 0, by_hand))$stan,
+             tolerance = 1e-10)
+
 # arguments that do not fit, one row of each kind. A list by hand meets the
 # same words.
 refused <- function(call, message) expect_error(eval(call), message, fixed = TRUE, info = deparse(call)[1L])
@@ -140,6 +147,8 @@ refused(quote(fit_call(prior = list(dist = "hs", df = 1))), "hs() needs global_d
 refused(quote(fit_call(prior = laplace(0, -1))), "laplace() needs a positive scale")
 refused(quote(fit_call(prior = laplace(0, Inf))), "laplace() needs a finite scale")
 refused(quote(fit_call(prior = laplace("0"))), "laplace() needs a numeric location")
+refused(quote(fit_call(prior = laplace(Inf))), "laplace() needs a finite location")
+refused(quote(fit_call(prior = product_normal(Inf))), "product_normal() needs a finite df")
 refused(quote(fit_call(prior = lasso(df = -1))), "lasso() needs df to be one positive number")
 refused(quote(fit_call(prior = lasso(df = 1:2))), "lasso() needs df to be one positive number")
 refused(quote(fit_call(prior = lasso(scale = c(1, 0)))), "lasso() needs a positive scale")

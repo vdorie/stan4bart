@@ -316,9 +316,10 @@ stan4bart(formula,
     \item \code{cauchy(location = 0, scale = NULL, autoscale = FALSE)}
     \item \code{hs(df = 1, global_df = 1, global_scale = 0.01, slab_df = 4,
     slab_scale = 2.5)}, the horseshoe: it pulls most coefficients close to zero
-    and leaves the few large ones nearly as they are. A smaller
-    \code{global_scale} pulls all of them harder, and the slab, a t
-    distribution, limits how large one can be
+    and leaves a few large ones nearly as they are, as long as those are not
+    large beside \code{slab_scale}. A smaller \code{global_scale} pulls all of
+    them harder, and the slab, a t distribution with \code{slab_df} degrees of
+    freedom and scale \code{slab_scale}, limits how large one can be
     \item \code{hs_plus(df1 = 1, df2 = 1, global_df = 1, global_scale = 0.01,
     slab_df = 4, slab_scale = 2.5)}, the horseshoe with a second scale for each
     coefficient, which separates small from large more sharply
@@ -331,7 +332,8 @@ stan4bart(formula,
     freedom
     \item \code{product_normal(df = 2, location = 0, scale = 1)}, the
     distribution of a product of \code{df} normal variables, a whole number of
-    at least 2
+    at least 2. Each has standard deviation \code{scale}, so the coefficient's
+    is \code{scale^df}
   }
   \code{NULL} is a flat (improper) prior, as in \code{rstanarm}. A scale of
   \code{NULL} is 2.5. An argument that applies to each coefficient,
@@ -344,6 +346,14 @@ stan4bart(formula,
   default prior is autoscaled. \code{hs}, \code{hs_plus} and
   \code{product_normal} read each predictor's units as they are, so put the
   predictors on one scale first, with \code{\link{scale}}.
+
+  For a continuous response the units of the response matter too:
+  \code{slab_scale}, and any \code{scale} without \code{autoscale}, are read in
+  them. With a response in the thousands the defaults of \code{hs},
+  \code{hs_plus}, \code{laplace} and \code{product_normal} pull
+  every coefficient to nearly zero, large ones included, and no message says
+  so. Put the response on a scale near 1 as well, or set \code{slab_scale} or
+  \code{scale} to the size a large coefficient could have.
 
   The constructor is written in the
   argument and needs nothing attached, as \code{k = chi(2, Inf)} does in
@@ -585,7 +595,7 @@ stan4bart(formula,
     whose design holds a constant, moving the BART component by an amount and
     those intercepts, together, by the same amount in the opposite direction;
     the option \code{stan4bart.save_raw_parameters} (default \code{FALSE}),
-    when \code{TRUE}, keeps the raw unconstrained rows of the stored
+    when \code{TRUE}, keeps the raw rows of the stored
     parametric draw and its placeholder diagnostic rows.
 
     Until 0.0-13 these entries were given as one list, \code{stan_args}. It is

@@ -484,7 +484,8 @@
   for a continuous response, `hs` and `hs_plus` ran and gave wrong answers,
   `laplace` and `lasso` ended the R session, and `product_normal` was right;
   for a binary response all but `product_normal` ended the session. A call that
-  used `hs` or `hs_plus` should be run again. An argument that does not fit its
+  used `hs` or `hs_plus` should be run again. Their default scales suit a
+  continuous response and predictors on a scale near 1. An argument that does not fit its
   prior is refused, as in "hs() needs slab_df to be one positive number".
 
 * The response of a row of weight 0 no longer moves a continuous fit. The
