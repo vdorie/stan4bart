@@ -91,13 +91,13 @@ expression_requirements <- function(expr, data, watched)
 
   # A row that is left out can take with it the only case of a level that the
   # expression names, so where there are no values another one is: one whose
-  # values other rows have too, then the last and the middle one.
+  # values other rows have too, then the last.
   cuts <- function(moved) {
     left <- evaluate(-1L, moved)
     if (is.null(left)) {
       state$order <- NULL
       vectors <- c(mget(read, envir = watched$place), outside[per_row])
-      for (row in unique(c(common_row(vectors, n), n, (n + 1L) %/% 2L)))
+      for (row in unique(c(common_row(vectors, n), n)))
         if (!is.null(left <- evaluate(-row, moved))) break
     }
     NROW(left) == n - 1L
@@ -146,7 +146,7 @@ expression_requirements <- function(expr, data, watched)
 watched_variables <- function(exprs, data, env)
 {
   state <- list2env(list(order = NULL, moved = character(), blank = NULL, evaluation = 0,
-                         read = character(), outside = list(), inside = numeric()))
+                         read = character(), outside = list(), inside = numeric(), functions = list()))
   outer <- watch_environment(env, names_in(exprs), state, FALSE)
   place <- if (is.null(data)) outer else new.env(parent = outer)
   for (name in unique(names(data)[nzchar(names(data))])) local({
@@ -175,20 +175,21 @@ watch_environment <- function(env, names, state, in_function)
     name <- name
     own <- NULL       # what a function assigns with <<- is its own, for one evaluation
     assigned_in <- -1
-    as_watched <- NULL
+    found <- NULL
     makeActiveBinding(name, function(value) {
       if (!missing(value)) {
         own <<- value
         assigned_in <<- state$evaluation
       }
       if (assigned_in == state$evaluation) return(own)
-      x <- get(name, envir = env)
-      if (is.function(x)) {
-        if (is.null(as_watched)) as_watched <<- watch_function(x, state)
-        return(as_watched)
+      if (is.null(found)) {
+        x <- get(name, envir = env)
+        found <<- list(x = x, watched = watch_functions(x, state), count = if (in_function) count_values(x))
       }
-      if (in_function) state$inside[name] <- max(state$inside[name], count_values(x), na.rm = TRUE)
-      else state$outside[name] <- list(x)
+      x <- found$watched
+      if (is.function(x)) return(x)
+      if (in_function) state$inside[name] <- max(state$inside[name], found$count, na.rm = TRUE)
+      else state$outside[name] <- list(found$x)
       if (!is.null(state$blank))
         x <- if (is.environment(x)) list2env(blank_rows(as.list(x), state$blank$rows, state$blank$n), parent = parent.env(x))
              else blank_rows(x, state$blank$rows, state$blank$n)
@@ -198,11 +199,24 @@ watch_environment <- function(env, names, state, in_function)
   watched
 }
 
-watch_function <- function(x, state)
+# 'x' with the functions of the user's in it, itself or at whatever depth in a
+# list, finding their variables in a watched environment, one for each function.
+# One that a package's function made, as Vectorize(f), may lead to them too.
+watch_functions <- function(x, state)
 {
-  if (!is_package_function(x))
-    environment(x) <- watch_environment(environment(x), names_in(list(formals(x), body(x))), state, TRUE)
-  x
+  if (is.list(x) && !is.data.frame(x) && !isS4(x)) {
+    parts <- lapply(unclass(x), watch_functions, state)
+    attributes(parts) <- attributes(x)
+    return(parts)
+  }
+  if (!is.function(x) || is.primitive(x) || isNamespace(environment(x))) return(x)
+  known <- Find(function(known) identical(known$x, x), state$functions)
+  if (is.null(known)) {
+    known <- list(x = x, watched = x)
+    environment(known$watched) <- watch_environment(environment(x), names_in(list(formals(x), body(x))), state, TRUE)
+    state$functions <- c(state$functions, list(known))
+  }
+  known$watched
 }
 
 # The names in 'env' and the environments behind it that no package holds.
@@ -251,9 +265,6 @@ parts_of <- function(expr)
   if (is_function_code(expr)) parts <- parts[2:3]
   parts[!vapply(parts, identical, NA, quote(expr = ))]
 }
-
-is_package_function <- function(x)
-  is.primitive(x) || is.function(x) && isNamespace(topenv(environment(x)))
 
 # The count of values in 'x' that may be those of rows, whatever its depth in a
 # list; Inf for what cannot be looked into.

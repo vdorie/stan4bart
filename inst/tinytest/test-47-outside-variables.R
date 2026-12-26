@@ -22,6 +22,9 @@ named_v <- "v"
 ids <- seq_len(n)
 scores <- rnorm(n)
 twice <- function(x) 2 * x
+own <- list(timesk = timesk, deeper = list(positive = function(x) ifelse(x > 0, v, 0)))
+row_v <- Vectorize(function(x, i) if (x > 0) v[i] else 0)
+each_timesk <- Vectorize(function(x) x * k)
 calls <- 0
 counted <- function(x) {
   calls <<- calls + 1
@@ -55,7 +58,8 @@ fit_part <- function(part, term, test = NULL, data = df) {
 }
 
 # the formulas read the variables in the global environment, as a user's do
-outside <- c("v", "w", "grp", "k", "tab", "rates", "timesk", "plusv", "twice", "calls", "counted", "named_v", "ids", "scores")
+outside <- c("v", "w", "grp", "k", "tab", "rates", "timesk", "plusv", "twice", "calls", "counted", "named_v", "ids", "scores",
+             "own", "row_v", "each_timesk")
 for (name in outside) assign(name, get(name), envir = globalenv())
 
 for (part in names(parts)) {
@@ -79,8 +83,10 @@ for (part in names(parts)) {
                  predict(fit, there[1:7, ], type = parts[[part]][[3L]]), info = part)
   }
 
-  # values under no name a column could have, whatever else is called v
-  for (term in c("with(rates, v)", "plusv(x)"))
+  # values under no name a column could have, whatever else is called v, and
+  # however the function that reads them is reached
+  for (term in c("with(rates, v)", "plusv(x)", "own$deeper$positive(x)", "do.call(own$deeper$positive, list(x))",
+                 "row_v(x, seq_along(x))"))
     expect_error(predict(fit_part(part, term), there), holds(term), fixed = TRUE, info = paste(part, term))
 
   # values that the term makes for these very rows, however many the new ones
@@ -128,7 +134,7 @@ for (part in names(parts)) {
 
   # one value, a table and the user's own function are the fit's, the first
   # whatever has become of it since, unless the new rows have a column of the name
-  for (term in c("I(x * k)", "tab[g]", "timesk(x)", "I(sapply(x, function(u) u * k))")) {
+  for (term in c("I(x * k)", "tab[g]", "timesk(x)", "own$timesk(x)", "each_timesk(x)", "I(sapply(x, function(u) u * k))")) {
     fit <- fit_part(part, term)
     data <- function(rows, k) transform(rows, t = switch(term, "tab[g]" = tab[g], x * k))
     column <- fit_part(part, "t", data = data(df, 2))
@@ -160,6 +166,8 @@ expect_equal(predict(fit, there), predict(column, there))
 expect_equal(predict(fit, there, offset = 1), predict(column, there) + 1)
 expect_equal(extract(fit_with(y ~ x + bart(z), offset = v, test = there), sample = "test"), predict(column, there))
 expect_error(predict(fit_with(y ~ x + bart(z), offset = plusv(x)), new), "one value for each training row", fixed = TRUE)
+expect_error(predict(fit_with(y ~ x + bart(z), offset = own$deeper$positive(x)), there), "one value for each training row", fixed = TRUE)
+expect_error(predict(fit_with(y ~ x + bart(z), offset = row_v(x, seq_along(x))), there), "one value for each training row", fixed = TRUE)
 fit <- fit_with(y ~ x + bart(z), offset = ifelse(x > 0, get(named_v), 0))
 expect_error(predict(fit, new), "one value for each training row", fixed = TRUE)
 expect_equal(predict(fit, there), predict(fit_with(y ~ x + bart(z), offset = ifelse(x > 0, v, 0)), there))
