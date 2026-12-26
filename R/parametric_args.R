@@ -97,15 +97,87 @@ resolve_parametric_args <- function(exprs, values) {
         warning("intercepts for BART models are redundantly parameterized and not included")
     }
   }
+  result["prior"] <- list(read_prior_kind(result$prior, "prior"))
+  result["prior_aux"] <- list(read_prior_kind(result$prior_aux, "prior_aux"))
   refuse_low_df_prior(result$prior)
   refuse_shrinkage_arguments(result$prior)
   refuse_infinite_arguments(result$prior, "prior")
   refuse_infinite_arguments(result$prior_aux, "prior_aux")
+  refuse_prior_values(result$prior, "prior")
+  refuse_prior_values(result$prior_aux, "prior_aux")
   result["prior"] <- list(complete_prior(result$prior))
   result["prior_aux"] <- list(complete_prior(result$prior_aux, scale = 1))
   refuse_covariance_prior_kind(result$prior_covariance)
   refuse_covariance_autoscale(result$prior_covariance)
   result
+}
+
+# The kinds of prior each argument takes, by the list's 'dist', and the
+# constructor of each
+prior_kinds <- list(
+  prior = c(normal = "normal()", t = "student_t()", cauchy = "cauchy()", hs = "hs()",
+            hs_plus = "hs_plus()", laplace = "laplace()", lasso = "lasso()",
+            product_normal = "product_normal()"),
+  prior_aux = c(normal = "normal()", t = "student_t()", cauchy = "cauchy()",
+                exponential = "exponential()"))
+
+# Refuses what is not NULL or a list, and a list whose 'dist' is no kind the
+# argument takes. Returns the prior, a list with dist "cauchy", which only a
+# user writes, as cauchy() makes it: a t with 1 df. NULL and an empty list pass.
+read_prior_kind <- function(prior, argument) {
+  if (is.null(prior) || is.list(prior) && length(prior) == 0L) return(prior)
+  kinds <- prior_kinds[[argument]]
+  refuse <- function(given)
+    stop("'", argument, "' must be ", paste(kinds[-length(kinds)], collapse = ", "), ", ",
+         kinds[length(kinds)], " or NULL; ", given, " was given", call. = FALSE)
+  if (!is.list(prior)) refuse("a value that is not a prior")
+  dist <- prior[["dist"]]
+  if (!(is.character(dist) && length(dist) == 1L && dist %in% names(kinds))) {
+    given <- if (is.character(dist) && length(dist) == 1L && !is.na(dist)) {
+      constructor <- prior_constructor_name(prior)
+      if (is.na(constructor)) paste0("a list with dist = \"", dist, "\"") else paste0(constructor, "()")
+    } else "a list with no 'dist', the name of the prior,"
+    refuse(given)
+  }
+  if (dist == "cauchy") {
+    if (!all(is.na(prior$df) | prior$df %in% 1))
+      stop("cauchy() has no df; for another df use student_t()", call. = FALSE)
+    prior$dist <- "t"
+    prior$df <- 1
+  }
+  prior
+}
+
+# Whether a prior's scale or df can be read: numbers above 0
+is_positive_value <- function(x) is.numeric(x) && length(x) > 0L && isTRUE(all(x > 0))
+
+# Whether a prior's location can be read: numbers, or the logical NA by which R
+# writes a missing one
+is_location_value <- function(x) is.numeric(x) || is.logical(x) && all(is.na(x))
+
+# Refuses a value of a prior that is not a number, which a constructor passes
+# on for some arguments and a list made by hand for all: 'location' may be
+# missing, to be read as 0, and a scale must be positive. The prior on sigma
+# takes one value of each argument, and its t distribution a positive df.
+refuse_prior_values <- function(prior, argument) {
+  if (length(prior) == 0L || !is.list(prior)) return(invisible(NULL))
+  need <- function(met, field, what)
+    if (!met) stop(prior_constructor_name(prior), "() needs ", what, " ",
+                   prior_argument_name(prior, field), call. = FALSE)
+  need(is.null(prior$location) || is_location_value(prior$location), "location", "a numeric")
+  # a df of NA is read as 1, and the priors with no df hold NA
+  need(is.null(prior$df) || is_location_value(prior$df), "df", "a numeric")
+  for (field in c("scale", "global_df", "global_scale", "slab_df", "slab_scale"))
+    need(is.null(prior[[field]]) || is_positive_value(prior[[field]]), field, "a positive")
+  if (argument == "prior_aux") {
+    for (field in c("location", "scale", "df")) if (length(prior[[field]]) > 1L)
+      stop(prior_constructor_name(prior), "() has ", length(prior[[field]]), " values of ", field,
+           "; 'prior_aux' takes 1", call. = FALSE)
+    if (prior$dist == "t")
+      need(length(prior$df) == 1L && (is.na(prior$df) || prior$df > 0), "df", "a positive")
+  }
+  if (!is.null(prior$autoscale) && !isTRUE(prior$autoscale) && !isFALSE(prior$autoscale))
+    stop("'autoscale' of ", prior_constructor_name(prior), "() must be TRUE or FALSE", call. = FALSE)
 }
 
 # A prior's list with the numbers the fit reads where it has none: the scale,
@@ -129,9 +201,9 @@ complete_prior <- function(prior, scale = if (identical(prior$dist, "product_nor
 prior_constructor_name <- function(prior) {
   constructor <- c(t = "student_t", normal = "normal", hs = "hs", hs_plus = "hs_plus",
                    laplace = "laplace", lasso = "lasso", product_normal = "product_normal",
-                   exponential = "exponential", lkj = "lkj", dirichlet = "dirichlet",
-                   R2 = "R2")[prior$dist]
-  if (identical(prior$dist, "t") && isTRUE(all(prior$df == 1))) "cauchy" else unname(constructor)
+                   exponential = "exponential", decov = "decov", lkj = "lkj",
+                   dirichlet = "dirichlet", R2 = "R2")[prior$dist]
+  if (identical(prior$dist, "t") && length(prior$df) > 0L && isTRUE(all(prior$df == 1))) "cauchy" else unname(constructor)
 }
 
 # The covariance of the random effects takes rstanarm's decov() prior and no
@@ -214,12 +286,11 @@ prior_argument_name <- function(prior, field) {
 refuse_shrinkage_arguments <- function(prior) {
   if (!is.list(prior) || !isTRUE(prior$dist %in% shrinkage_dists)) return(invisible(NULL))
   need <- function(met, ...) if (!met) stop(prior$dist, "() needs ", ..., call. = FALSE)
-  positive <- function(x) is.numeric(x) && length(x) > 0L && isTRUE(all(x > 0))
   # one value for all the coefficients, or one for each
   need_positive <- function(field)
-    need(positive(prior[[field]]), "a positive ", prior_argument_name(prior, field))
+    need(is_positive_value(prior[[field]]), "a positive ", prior_argument_name(prior, field))
   need_one <- function(field)
-    need(length(prior[[field]]) == 1L && positive(prior[[field]]), field, " to be one positive number")
+    need(length(prior[[field]]) == 1L && is_positive_value(prior[[field]]), field, " to be one positive number")
 
   if (prior$dist %in% c("hs", "hs_plus")) {
     need_positive("df")
@@ -228,13 +299,12 @@ refuse_shrinkage_arguments <- function(prior) {
     # none is the default scale
     if (!is.null(prior$slab_scale)) need_one("slab_scale")
   } else {
-    need(is.null(prior$location) || all(is.na(prior$location)) || is.numeric(prior$location),
-         "a numeric location")
+    need(is.null(prior$location) || is_location_value(prior$location), "a numeric location")
     # none is the default scale
     if (!is.null(prior$scale)) need_positive("scale")
     if (prior$dist == "lasso") need_one("df")
     if (prior$dist == "product_normal")
-      need(positive(prior$df) && all(prior$df == round(prior$df)), "whole-number df of at least 1")
+      need(is_positive_value(prior$df) && all(prior$df == round(prior$df)), "whole-number df of at least 1")
   }
 }
 

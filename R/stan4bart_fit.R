@@ -519,19 +519,12 @@ stan4bart_fit <-
     assign(i, x_stuff[[i]])
   nvars.fixef <- ncol(xtemp)
   
-  ok_dists <- nlist("normal", student_t = "t", "cauchy", "hs", "hs_plus",
-                    "laplace", "lasso", "product_normal")
-  ok_intercept_dists <- ok_dists[1:3]
-  ok_aux_dists <- c(ok_dists[1:3], exponential = "exponential")
-
   # The coefficients' prior scale is not adjusted by the link under either
   # binary link: under logit that is rstanarm's own default, which adjusts only
   # probit's, and under probit it is the scale stan4bart has always taken.
   prior_stuff <- handle_glm_prior(
     stan_args$prior,
-    name = "prior",
-    nvars = nvars.fixef,
-    ok_dists = ok_dists
+    nvars = nvars.fixef
   )
   refuse_prior_lengths(stan_args$prior, nvars.fixef)
   # prior_{dist, mean, scale, df, dist_name, autoscale}, 
@@ -550,9 +543,7 @@ stan4bart_fit <-
   }
   prior_intercept_stuff <- handle_glm_prior(
     stan_args$prior_intercept,
-    name = "prior_intercept",
-    nvars = 1,
-    ok_dists = ok_intercept_dists
+    nvars = 1
   )
    # prior_{dist, mean, scale, df, dist_name, autoscale}_for_intercept
   names(prior_intercept_stuff) <- paste0(names(prior_intercept_stuff), "_for_intercept")
@@ -562,9 +553,7 @@ stan4bart_fit <-
   prior_aux_stuff <-
     handle_glm_prior(
       stan_args$prior_aux,
-      name = "prior_aux",
-      nvars = 1,
-      ok_dists = ok_aux_dists
+      nvars = 1
     )
   
   # prior_{dist, mean, scale, df, dist_name, autoscale}_for_aux

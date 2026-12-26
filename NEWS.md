@@ -874,6 +874,11 @@
   predictors. `QR = TRUE` with `keep_fits = FALSE`, which stopped with
   "non-character object(s)", now fits.
 
+* `normal("a")`, and a list made by hand with a value that is not a number,
+  now stop with a sentence that says what is wrong. A list made by hand with
+  `dist = "cauchy"`, which stopped with "object 'prior_dist' not found", now
+  fits, as `cauchy()` does.
+
 * Fixed three defects in drawing random effects for brand-new grouping
   levels under `sample_new_levels = TRUE`, all of which required a grouping
   factor with more than one predictor (a random slope); intercept-only

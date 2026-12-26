@@ -66,7 +66,7 @@ local({
   }
   expect_inherits(own_value(), "stan4bartFit")
   # an argument resolves its own set: exponential is no coefficient prior
-  expect_error(fit_call(prior = exponential()), "prior distribution should be one of")
+  expect_error(fit_call(prior = exponential()), "product_normal() or NULL; exponential() was given", fixed = TRUE)
 })
 
 # a wrapper forwarding its dots: the prior arguments are read where the
@@ -250,8 +250,8 @@ local({
 
 # a prior that is not a list is refused naming the argument written
 local({
-  expect_error(fit_call(prior = "junk"), "'prior' should be a named list", fixed = TRUE)
-  expect_error(fit_call(prior_aux = "junk"), "'prior_aux' should be a named list", fixed = TRUE)
+  expect_error(fit_call(prior = "junk"), "or NULL; a value that is not a prior was given", fixed = TRUE)
+  expect_error(fit_call(prior_aux = "junk"), "or NULL; a value that is not a prior was given", fixed = TRUE)
 })
 
 # the dead names keep their warning; prior_intercept keeps its own
@@ -283,4 +283,44 @@ local({
   expect_inherits(fit_call(skip = c(stan = 2)), "stan4bartFit")
   expect_inherits(fit_call(skip = c(1, 2)), "stan4bartFit")
   expect_inherits(fit_call(skip = 2), "stan4bartFit")
+})
+
+# A value a prior cannot take stops in one sentence that names the constructor
+# and the argument; a list made by hand with dist "cauchy" is cauchy()'s
+local({
+  set.seed(1)
+  d <- data.frame(x1 = rnorm(30), x2 = rnorm(30), xb = runif(30), y = rnorm(30))
+  fit <- function(...)
+    stan4bart(y ~ x1 + x2 + bart(xb), d, chains = 1L, cores = 1L, iter = 6L, warmup = 3L, seed = 1L,
+              verbose = -1L, bart_args = list(n.trees = 3L), ...)
+  said <- function(expr, message) expect_error(expr, message, fixed = TRUE, info = message)
+  said(fit(prior = normal("a")), "normal() needs a numeric location")
+  said(fit(prior = cauchy("a")), "cauchy() needs a numeric location")
+  said(fit(prior = student_t(3, location = "a")), "student_t() needs a numeric location")
+  said(fit(prior = list(dist = "normal", scale = "a")), "normal() needs a positive scale")
+  said(fit(prior = list(dist = "normal", scale = -1)), "normal() needs a positive scale")
+  said(fit(prior = normal(scale = numeric(0))), "normal() needs a positive scale")
+  said(fit(prior = list(dist = "t", df = "a")), "student_t() needs a numeric df")
+  said(fit(prior = list(dist = "normal", autoscale = "a")), "'autoscale' of normal() must be TRUE or FALSE")
+  said(fit(prior_aux = normal("a")), "normal() needs a numeric location")
+  said(fit(prior = list(dist = "foo")),
+       "'prior' must be normal(), student_t(), cauchy(), hs(), hs_plus(), laplace(), lasso(), product_normal() or NULL; a list with dist = \"foo\" was given")
+  for (bad in list(list(scale = 1), list(dist = 1), list(dist = NA_character_), list(dist = c("normal", "t"))))
+    said(fit(prior = bad), "or NULL; a list with no 'dist', the name of the prior, was given")
+  said(fit(prior = 3), "or NULL; a value that is not a prior was given")
+  said(fit(prior = "normal"), "or NULL; a value that is not a prior was given")
+  said(fit(prior = decov()), "or NULL; decov() was given")
+  for (bad in list(list(dist = "t"), list(dist = "t", df = 0), list(dist = "t", df = -1, scale = 1)))
+    said(fit(prior_aux = bad), "student_t() needs a positive df")
+  said(fit(prior_aux = normal(0, c(1, 2))), "normal() has 2 values of scale; 'prior_aux' takes 1")
+  said(fit(prior_aux = normal(c(0, 1))), "normal() has 2 values of location; 'prior_aux' takes 1")
+  said(fit(prior_aux = list(dist = "foo")),
+       "'prior_aux' must be normal(), student_t(), cauchy(), exponential() or NULL; a list with dist = \"foo\" was given")
+  said(fit(prior_aux = hs()), "; hs() was given")
+  said(fit(prior = list(dist = "cauchy", df = 3)), "cauchy() has no df; for another df use student_t()")
+  for (argument in c("prior", "prior_aux")) {
+    by_hand <- do.call(fit, structure(list(list(dist = "cauchy", scale = 1)), names = argument))
+    built <- do.call(fit, structure(list(quote(cauchy(scale = 1))), names = argument))
+    expect_identical(by_hand$stan, built$stan, info = argument)
+  }
 })

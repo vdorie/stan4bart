@@ -347,10 +347,7 @@ center_x <- function(x, sparse) {
 
 # A prior's list, its scale and location filled in (complete_prior), as the
 # fields the sampler reads.
-handle_glm_prior <- function(prior, nvars, name = deparse(substitute(prior)),
-                             ok_dists = nlist("normal", student_t = "t", 
-                                              "cauchy", "hs", "hs_plus", 
-                                              "laplace", "lasso", "product_normal")) {
+handle_glm_prior <- function(prior, nvars) {
   if (!length(prior))
     return(list(prior_dist = 0L, prior_mean = as.array(rep(0, nvars)),
                 prior_scale = as.array(rep(1, nvars)),
@@ -359,9 +356,6 @@ handle_glm_prior <- function(prior, nvars, name = deparse(substitute(prior)),
                 slab_df = 0, slab_scale = 0,
                 prior_autoscale = FALSE))
 
-  if (!is.list(prior)) 
-    stop(sQuote(name), " should be a named list")
-  
   prior_dist_name <- prior$dist
   prior_scale <- prior$scale
   prior_mean <- prior$location
@@ -372,11 +366,7 @@ handle_glm_prior <- function(prior, nvars, name = deparse(substitute(prior)),
   global_prior_df <- 0
   slab_df <- 0
   slab_scale <- 0
-  if (!prior_dist_name %in% unlist(ok_dists)) {
-    stop("The prior distribution should be one of ",
-         paste(names(ok_dists), collapse = ", "))
-  } else if (prior_dist_name %in% 
-             c("normal", "t", "cauchy", "laplace", "lasso", "product_normal")) {
+  if (prior_dist_name %in% c("normal", "t", "laplace", "lasso", "product_normal")) {
     if (prior_dist_name == "normal") prior_dist <- 1L
     else if (prior_dist_name == "t") prior_dist <- 2L
     else if (prior_dist_name == "laplace") prior_dist <- 5L
