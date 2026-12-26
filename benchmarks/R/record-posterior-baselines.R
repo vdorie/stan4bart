@@ -407,10 +407,12 @@ record_one_tier <- function(tier_name, cfg, mcmc_seed = cfg$seed) {
 ## The sampler seeds a reference averages over: disjoint from every tier's
 ## test seeds (test_seeds(), at which compare-posterior.R runs) and from the
 ## seeds earlier studies of these tiers used (1001-1050, 4242, 4343, 4444,
-## 4545, 5001-5024, 5151, 6001-6024, 8001-8020, 10001-10080, 12001-12080).
-## 96 seeds: the band's term for the reference center's own error is then
-## about an eighteenth of the term for the test runs' (see predictive_scale()).
-REF_SEEDS <- c(7001:7024, 11001:11072)
+## 4545, 5001-5024, 5151, 6001-6024, 8001-8020, 10001-10080, 12001-12080,
+## 21001-21004).
+## 192 seeds: the band's term for the reference center's own error is then
+## about a 36th of the term for the test runs' (see predictive_scale()), and
+## a spread, a MAD over seeds, has a standard error of about 8%.
+REF_SEEDS <- c(7001:7024, 11001:11072, 13001:13096)
 
 ## The seeds a tier's gate runs at: its CI seed (its data seed, cfg$seed)
 ## and three more, the same for every tier.

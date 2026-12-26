@@ -38,11 +38,11 @@ on ranef summaries).
     STAN4BART_BENCH_CORES=2 Rscript benchmarks/R/record-posterior-baselines.R \
       record benchmarks/baselines/posterior-baselines-<commit>.rds
 
-Each tier is fit at every sampler seed of `REF_SEEDS` (96 seeds, disjoint
-from the gate's test seeds), and its reference is taken over them: per
-summary, the median over seeds of each seed's posterior mean (the center),
-1.4826 times its MAD over seeds (the spread, one run's sd under
-normality), and the median over seeds of each seed's posterior sd; the
+Each tier is fit at every sampler seed of `REF_SEEDS` (192 seeds, disjoint
+from the gate's test seeds; the kept continuous_nc1 has the first 96), and
+its reference is taken over them: per summary, the median over seeds of
+each seed's posterior mean (the center), 1.4826 times its MAD over seeds
+(the spread, one run's sd under normality), and the median over seeds of each seed's posterior sd; the
 mean, sd over seeds and per-seed summaries are stored too. Medians because
 now and then one chain carries the shared intercept level far away, and
 one such seed must not move the reference. A one-run reference sits
@@ -54,18 +54,19 @@ seed per chain, so the draws do not depend on it.
 
 The file is named for the commit it is recorded on, which the recorder writes
 into its manifest. The first recording, 75d7970, is the Stan-era oracle;
-83e0c1a is the first from the package's own sampler, one run per tier; the
-current one, c1198b5, is the first over many seeds. A change that moves the
-posterior on purpose is re-recorded, and its row in baselines/MANIFEST says
-why and what the comparison against the previous baseline read.
+83e0c1a is the first from the package's own sampler, one run per tier;
+c1198b5 is the first over many seeds; the MANIFEST marks the current one. A
+change that moves the posterior on purpose is re-recorded, and its row in
+baselines/MANIFEST says why and what the comparison against the previous
+baseline read.
 
 `compare-posterior.R` is the gate: it fits each tier at R = 4 test seeds
 (its CI seed and 9001 to 9003) and requires, for every summary,
 |median of the 4 posterior means - center| <= 4 * spread * sqrt(a + b / S),
 with a = 0.2982 the variance of the median of 4 standard normals, b = pi / 2
-and S = 96 (the reference median's large-sample variance), and the median of
-the 4 posterior sds within [0.80, 1.25] of the reference's. Under no change
-each test run is one more draw from the distribution the reference
+and S the reference's number of seeds (its median's large-sample variance),
+and the median of the 4 posterior sds within [0.80, 1.25] of the
+reference's. Under no change each test run is one more draw from the distribution the reference
 measured, so the band is that distribution's: one run's MCSE is noisy in its
 tails and is reported (with each run's mean, printed for every failure),
 not used, and a build that mixes worse gets no wider

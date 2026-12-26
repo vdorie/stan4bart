@@ -6,7 +6,7 @@
 #     recomputes its BART surfaces to within 1e-10 of the stored ones, or it
 #     does not. It cannot flake, so it gates every pull request.
 #   posterior (compare-posterior.R) is STATISTICAL - per tier and summary, it
-#     compares the median of 4 test runs against the center of a 96-seed
+#     compares the median of 4 test runs against the center of a many-seed
 #     reference, within 4 times the reference's run-to-run spread scaled for
 #     the two medians. A true regression fails it, but so, occasionally, will
 #     chance. It runs nightly and on demand, where a human reads the result,
