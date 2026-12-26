@@ -15,9 +15,13 @@ including its quirks. The free (unconstrained) position vector, in continuous.st
 `parameters` declaration order:
 
 ```
-[ u_beta(K), z_b(q), z_T(len_z_T), rho_free(len_rho),
-  zeta_free(len_concentration), tau_free(t), aux_unscaled_free(!is_binary) ]
+[ u_beta(Kz), latents of the coefficients' prior, z_b(q), z_T(len_z_T),
+  rho_free(len_rho), zeta_free(len_concentration), tau_free(t),
+  aux_unscaled_free(!is_binary) ]
 ```
+
+`Kz` is `K` and there are no latents but under the shrinkage families ("The shrinkage
+priors", below).
 
 The coefficients' coordinates are an affine map of continuous.stan's `z_beta`, so the
 constant Jacobian leaves the target as it was. `stan4bart_fit` sets
@@ -29,7 +33,9 @@ is the identity and every draw is as it was. Where the coordinate scale is the s
 units of `beta`: `z_beta = r * u_beta + z0` with `z0` the family's preimage of
 `-prior_mean / prior_scale` (`CFt` inverted by Newton for student_t and cauchy) and
 `r = coef_coordinate_scale / (prior_scale * dCFt(z0))`, `dCFt = 1` for the normal.
-Under a flat prior `beta = coef_coordinate_scale * u_beta`.
+laplace and lasso take the same map read at latents of 1, where the family's slope is
+`sqrt(2)`. Under a flat prior `beta = coef_coordinate_scale * u_beta`. Under hs,
+hs_plus and product_normal the coordinate is `z_beta` itself.
 
 The sampler starts each coordinate uniformly within `init_r` of zero, then centers
 the standardized group effects over their levels (below), and seeds its
@@ -86,7 +92,8 @@ continuous responses `aux_unscaled = exp(aux_unscaled_free)` then
 aux prior family; `beta` is either the affine Normal transform
 (`z_beta * prior_scale + prior_mean`) or, for student_t/cauchy, the Cornish-Fisher
 polynomial `CFt(z_beta, df)` (parametric_model.hpp:36-55, ported from
-continuous.stan:146-158) composed with the same affine map. `make_theta_L`/`make_b`
+continuous.stan:146-158) composed with the same affine map, or one of the shrinkage
+families' below. `make_theta_L`/`make_b`
 (parametric_model.hpp:269-349) are a direct port of continuous.stan's decov "onion"
 construction: each grouping-factor block gets a lower-triangular Cholesky factor `T`
 built from `tau` (overall scale), a Dirichlet simplex over `zeta` (splitting the
@@ -99,7 +106,7 @@ The log-density (parametric_model.hpp:382-556; parameter-independent constants
 dropped so the value matches Stan's `log_prob` up to a constant, not exactly):
 Gaussian likelihood `-n*log(actual_aux) - 0.5*lambda*sum_i w_i*(y_i-eta_i)^2` with
 `n` the number of rows of positive weight, `lambda = 1/actual_aux^2` and
-`eta = offset_ + X*beta + Z*b` (Z sparse, CSR); Normal(0,1) priors on `z_beta` (under a normal or student_t prior)/`z_b`/`z_T`; Beta(a1,a2) onion-regularization priors on `rho`;
+`eta = offset_ + X*beta + Z*b` (Z sparse, CSR); Normal(0,1) priors on `z_beta` (under every prior but a flat one)/`z_b`/`z_T`; Beta(a1,a2) onion-regularization priors on `rho`;
 Gamma priors on `zeta`/`tau`; the matching logit/log constraint Jacobians added by
 hand exactly where Stan's `transformed parameters` block would add them
 automatically. **The weighted-normalizer quirk**: the likelihood's normalizing term
@@ -362,30 +369,55 @@ one), so every check had already been unreachable dead code before this arc
 touched it. The function is kept (rather than deleted) as a single documented
 call site, in case WALNUTS or a future handler grows a real diagnostic to plug in.
 
-## The prior-scope restriction (Q(b))
+## The shrinkage priors
 
-continuous.stan's shrinkage coefficient priors (`hs`, `hs_plus`, `laplace`,
-`lasso`, `product_normal`) carry `global`/`local`/`caux`/`mix`/`one_over_lambda`
-latents that roughly double the parametric dimension and are the nastiest
-gradient terms in the whole model - and they are opt-in only (the default is
-`normal`; no test exercised them) and arguably nonsensical for stan4bart's
-typically-few-column parametric part, since BART carries the signal. `
-ParametricModel` implements only `{none, normal, student_t/cauchy}` for beta and
-`{none, normal, student_t, exponential}` for aux (parametric_model.hpp:12-15);
-`ParametricModel::finalize()` throws `std::invalid_argument` if a `prior_dist`
-code outside that set reaches it. Before C5, nothing stopped a `prior_dist` code
-for the shrinkage families from reaching that throw: the R surface's
-`handle_glm_prior` (R/rstanarm_functions.R) still accepts `hs`/`hs_plus`/`lasso`/
-`laplace`/`product_normal` (`ok_dists`, stan4bart_fit.R:132-133, unchanged - this
-list is shared rstanarm-derived code, not narrowed), so a user passing
-`prior = hs()` reached `ParametricModel::finalize()`'s throw
-uncaught across the `.Call` boundary - `libc++abi: terminating due to uncaught
-exception ...`, a hard process abort, not a catchable R error (verified directly
-before landing this fix). C5 adds `refuse_shrinkage_prior()` (R/stan4bart_fit.R),
-called before `handle_glm_prior`, raising an informative `stop()` naming the
-unsupported families and the supported alternative, entirely at the R level,
-before any C++ runs. `prior_intercept` and `prior_aux` were already scoped to
-non-shrinkage families (`ok_intercept_dists`/`ok_aux_dists`) and needed no change.
+`hs`, `hs_plus`, `laplace`, `lasso` and `product_normal` are continuous.stan's (rstanarm
+2.32.2), sampled in its parameterization: the target's value differs from rstanarm's
+`log_prob` by a constant, in all five families, continuous and binary. The sampler went
+without them at first (Q(b) of the plan) and refused their codes.
+
+**State.** Each family is a set of standard normals `z` and positive latents, the
+latents held as logs. With `s` the residual sd or, for a binary response, 1, and `m` and
+`scale` the prior's location and scale:
+
+| family | coefficient | latents and their priors |
+|---|---|---|
+| hs | `z_k t L_k sqrt(c2 / (c2 + t^2 L_k^2))`, `t = global_1 sqrt(global_2) global_scale s`, `L_k = local_1k sqrt(local_2k)`, `c2 = slab_scale^2 caux` | `global_1`, `local_1k` half-normal(0, 1); `global_2`, `local_2k`, `caux` inverse-gamma(df / 2, df / 2) at `global_df`, `df_k`, `slab_df` |
+| hs_plus | as hs, `L_k` also times `local_3k sqrt(local_4k)` | as hs; `local_3k` half-normal(0, 1), `local_4k` inverse-gamma at `df2_k`, which arrives in `prior_scale` |
+| laplace | `m_k + scale_k sqrt(2 mix_k) z_k` | `mix_k` exponential(1) |
+| lasso | `m_k + one_over_lambda scale_k sqrt(2 mix_k) z_k` | `mix_k` as laplace; one `one_over_lambda`, chi-square(`df_1`) |
+| product_normal | `m_k + scale_k^n_k prod_j z_kj`, `n_k = df_k` | none; `Kz = sum(n_k)` |
+
+The segments follow `u_beta` in the order `global` (2), `local` (`num_local` vectors of
+`K`), `caux`, `mix` (`K`), `one_over_lambda`, each empty in the families without it, so
+the other families' vector and draws are what they were. continuous.stan's `hs_plus`
+declares four global scales, gives a prior to two and reads two; the other two have a
+flat prior on the positive half-line, which makes rstanarm's posterior improper. The
+target holds the two that are read.
+
+**The log-weight form.** With `v_k = t^2 L_k^2`, `d_k = log v_k - log c2` and
+`w_k = 1 / (1 + exp(d_k))`, the coefficient's sd given the latents is
+`exp((log v_k + log w_k) / 2)`, and `log w_k = -log(1 + exp(d_k))` is formed without
+overflow at any `d_k`. `w_k` is also the derivative of that log sd in `log t` and in
+`log L_k`, and `1 - w_k` its derivative in `log c2 / 2`, so the reverse pass
+(`ParametricModel::reverseCoefficients`) needs nothing else: with `G_k` the likelihood's
+derivative in the log sd, `log t` gets `sum G_k w_k`, `log c2` gets
+`sum G_k (1 - w_k) / 2`, and the residual sd, which is a factor of `t`, gets
+`sum G_k w_k / aux` beside its other terms. A coefficient under `product_normal` has the
+product of its other factors as its derivative in each, by running products from either
+side, since a factor may be 0.
+
+**Coordinates.** laplace and lasso take the affine map of the wide normal prior; `z`
+itself was seen to stick at `laplace(0, 1e6)` (3 of 6 fits). For hs, hs_plus and
+product_normal no field of the prior is the coefficient's scale, so they sample `z`.
+
+**Raw rows.** Under `stan4bart.save_raw_parameters` the latents are stored on their own
+scale, by the names 0.0-13 used: `global.<j>`, `local.<j>.<k>`, `caux.1`, `mix.1.<k>`,
+`one_over_lambda.1`. Nothing else shows them.
+
+**Gates.** test-17-gradient.R, part (d): finite differences, the value against the
+densities written out in R, and the stored row read back.
+`benchmarks/R/compare-rstanarm-shrinkage.R` compares the posteriors with rstanarm's.
 
 ## The control-arg compatibility resolution (Q(c))
 
@@ -462,13 +494,6 @@ byte measurements, and the resolved open questions (raw rows opt-in, warmup off,
   drawn on the BART side) is specific to probit; nothing in this arc opens the
   door to other links, and nothing in this arc closes it further than it
   already was.
-- **Shrinkage coefficient priors, if ever demanded.** Q(b) restricts to
-  `{normal, student_t, cauchy}` because no test and no known user exercises the
-  shrinkage families, and BART already carries the signal they would compete
-  for. If a user reports needing `hs()`/`lasso()`/etc. on the parametric part,
-  the path back in is `ParametricModel`'s prior-scope check
-  (parametric_model.hpp:110-117) plus a matching forward/adjoint extension for
-  each family's extra latents - not a redesign.
 - **The dbarts `extract("trees")` flake.** The C4 landing hit an intermittent
   `test-07-extractedTrees.R` extraction-consistency `ERROR` under `R CMD check`:
   `allTrees` vs `individualSamples` disagreeing on a node-count column, with the

@@ -1243,11 +1243,11 @@ local({
 
   # A C++ exception let out at an entry point is an R error, and R goes on:
   # the parametric model refuses, at creation, a coefficient prior it does
-  # not hold, which stan4bart() itself never hands it.
+  # not know, which stan4bart() itself never hands it.
   refused <- captured$data.stan
   # PRECONDITION: the creation above took a prior it holds
   expect_true(refused$prior_dist %in% 0:2)
-  refused$prior_dist <- 3L
+  refused$prior_dist <- 8L
   control.stan <- captured$control.stan
   control.stan$seed <- 99L
   sampler <- new("dbartsSampler", captured$control.bart, captured$model.bart, captured$data.bart)

@@ -15,12 +15,12 @@
 /// model. It reproduces continuous.stan's log-density (including its quirks:
 /// the weighted normalizer's row count, not sum(w), the decov "onion" prior on
 /// the RE covariance, and the aux->dispersion->RE-scale coupling) for the
-/// reachable prior scope: Gaussian likelihood + {none, normal,
-/// student_t/cauchy} beta + {none, normal, student_t, exponential} aux + decov
-/// random effects. It departs from it in one place: the normalizer does not
-/// count a row of weight 0 (num_rows_in). The shrinkage families (hs, hs_plus,
-/// laplace, lasso, product_normal) are NOT implemented; construction throws on
-/// their prior_dist codes.
+/// reachable prior scope: Gaussian likelihood + every CoefPrior on beta +
+/// {none, normal, student_t, exponential} aux + decov random effects. It
+/// departs from it in two places: the normalizer does not count a row of
+/// weight 0 (num_rows_in), and hs_plus holds the two global scales its
+/// coefficients read, where continuous.stan declares two more that nothing
+/// reads and no prior bounds.
 ///
 /// The gradient is a hand-written reverse-mode adjoint mirroring the forward
 /// loops (NOT a general autodiff), gated by finite differences and by a
@@ -28,19 +28,47 @@
 ///
 /// Free (unconstrained) position vector, in continuous.stan's `parameters`
 /// declaration order (the same order Stan's log_prob reads):
-///   [ u_beta(K), z_b(q), z_T(len_z_T), rho_free(len_rho),
-///     zeta_free(len_concentration), tau_free(t), aux_unscaled_free(!binary) ]
+///   [ u_beta(Kz), latents of the coefficients' prior, z_b(q), z_T(len_z_T),
+///     rho_free(len_rho), zeta_free(len_concentration), tau_free(t),
+///     aux_unscaled_free(!binary) ]
+///
+/// The latents are positive and held as logs. They are, for K > 0,
+///   hs, hs_plus:    global(2), local(num_local * K), caux(1)
+///   laplace, lasso: mix(K), and for lasso one_over_lambda(1)
+/// and none for the other families; local holds its first vector's K values,
+/// then its second's. Kz is K but under product_normal, whose coefficient k is
+/// a product of num_normals[k] of them.
+///
+/// The shrinkage families are continuous.stan's. With z standard normal, s the
+/// residual sd or, for a binary response, 1, and m and scale the prior's
+/// location and scale:
+///   hs             beta_k = z_k t L_k sqrt(c2 / (c2 + t^2 L_k^2)),
+///                  t = global_1 sqrt(global_2) global_prior_scale s,
+///                  L_k = local_1k sqrt(local_2k), c2 = slab_scale^2 caux;
+///                  global_1 and local_1k half-normal(0, 1), and global_2,
+///                  local_2k and caux inverse-gamma(df / 2, df / 2) at
+///                  global_prior_df, prior_df[k] and slab_df
+///   hs_plus        as hs with L_k also times local_3k sqrt(local_4k), of the
+///                  same priors, local_4k's df being prior_scale[k]
+///   laplace        beta_k = m_k + scale_k sqrt(2 mix_k) z_k, mix_k ~ Exp(1)
+///   lasso          as laplace, the deviation from m_k also times
+///                  one_over_lambda ~ chi-square(prior_df[0])
+///   product_normal beta_k = m_k + prod_j (scale_k z_kj)
 ///
 /// The coefficients' coordinates are an affine map of continuous.stan's
 /// z_beta, so the constant Jacobian leaves the target unchanged. Where the
 /// coordinate scale equals the prior scale the map is the identity. Where it
 /// is narrower, u_beta = 0 is beta = 0 and a unit of u_beta there is
-/// coef_coordinate_scale units of beta, for every prior family; under a flat
-/// prior beta = coef_coordinate_scale * u_beta. See coef_coordinate_scale.
+/// coef_coordinate_scale units of beta, for laplace and lasso at latents of 1;
+/// under a flat prior beta = coef_coordinate_scale * u_beta. Under hs, hs_plus
+/// and product_normal, whose prior_scale is not the coefficient's scale, u_beta
+/// is z_beta. See coef_coordinate_scale.
 
+#include <algorithm>  // std::any_of
 #include <cassert>    // assert
-#include <cmath>      // std::exp, std::log, std::sqrt, std::pow, std::fabs
+#include <cmath>      // std::exp, std::log, std::log1p, std::sqrt, std::pow, std::fabs
 #include <cstring>    // std::memcpy
+#include <numbers>    // std::numbers::sqrt2
 #include <random>     // std::mt19937_64, std::uniform_real_distribution
 #include <stdexcept>  // std::invalid_argument
 #include <string>     // std::string, std::to_string
@@ -92,6 +120,17 @@ inline bool solveCFt(double t, double df, double& z) {
   return false;
 }
 
+/// \brief log(1 + exp(x)), which does not overflow.
+inline double logOnePlusExp(double x) {
+  return (x > 0.0 ? x : 0.0) + std::log1p(std::exp(-std::fabs(x)));
+}
+
+/// \brief The family of the coefficients' prior. The values are those the R
+///        side writes in the data's 'prior_dist'; cauchy is student_t.
+enum class CoefPrior : int {
+  none = 0, normal = 1, student_t = 2, hs = 3, hs_plus = 4, laplace = 5, lasso = 6, product_normal = 7
+};
+
 /// \brief The parametric target. Conditioning data (X, y, weights, offset_,
 ///        CSR Z, prior constants, block geometry) are held by value so the
 ///        sampler can refresh y_ / offset_ in place between Gibbs transitions. Matches the
@@ -113,11 +152,9 @@ struct ParametricModel {
 
   /// \brief When false (the storage default), eval() emits and
   ///        constrainedParamNames() names ONLY the transformed block consumers
-  ///        read (aux, beta, b, theta_L); the raw unconstrained rows
-  ///        (z_beta/z_b/z_T/rho/zeta/tau/aux_unscaled) are dropped. When true
-  ///        (save_raw_parameters opt-in, funnel forensics) the full Stan
-  ///        write_array block is emitted exactly as historically. See
-  ///        docs/design/walnuts.md, storage policy.
+  ///        read (aux, beta, b, theta_L). When true (save_raw_parameters
+  ///        opt-in, funnel forensics) the raw rows (rawConstrainedDim) lead it.
+  ///        See docs/design/walnuts.md, storage policy.
   bool save_raw = false;
 
   // --- data (y_ and offset_ mutable for the per-sweep Gibbs refresh) ---
@@ -132,10 +169,15 @@ struct ParametricModel {
   int num_rows_in = 0;
 
   // --- fixed-effect coefficient prior ---
-  int prior_dist = 1;             // 0 none, 1 normal, 2 student_t/cauchy
-  Eigen::VectorXd prior_scale;    // K
-  Eigen::VectorXd prior_mean;     // K
-  Eigen::VectorXd prior_df;       // K (student_t/cauchy df)
+  CoefPrior prior_dist = CoefPrior::normal;
+  Eigen::VectorXd prior_scale;    // K (hs_plus: the second local df)
+  Eigen::VectorXd prior_mean;     // K (not read by hs, hs_plus)
+  Eigen::VectorXd prior_df;       // K (student_t, hs, hs_plus; lasso the first)
+  double global_prior_df = 1.0, global_prior_scale = 1.0;  // hs, hs_plus
+  double slab_df = 1.0, slab_scale = 1.0;                  // hs, hs_plus
+  /// \brief The standard normals each coefficient is made of (K): the
+  ///        caller's under product_normal, else set to 1 by finalize().
+  std::vector<int> num_normals;
 
   /// \brief The change in each coefficient per unit of its sampler
   ///        coordinate, at the coordinate's origin (K).
@@ -179,8 +221,14 @@ struct ParametricModel {
   Eigen::VectorXd level_direction;
 
   // --- free-vector segment offsets (filled by finalize()) ---
-  int off_u_beta = 0, off_z_b = 0, off_z_T = 0, off_rho = 0;
+  int off_u_beta = 0, off_global = 0, off_local = 0, off_caux = 0, off_mix = 0;
+  int off_one_over_lambda = 0, off_z_b = 0, off_z_T = 0, off_rho = 0;
   int off_zeta = 0, off_tau = 0, off_aux = 0, dim_ = 0;
+  /// \brief The coefficients' standard normals, the sum of num_normals, and
+  ///        the vectors of K in the local segment.
+  int Kz = 0, num_local = 0;
+  /// \brief The coefficient each standard normal enters (Kz), in order.
+  std::vector<int> coef_of_z;
   /// \brief Each block's first standardized effect in z_b, and its first
   ///        effect in b (t).
   std::vector<int> b_off;
@@ -189,7 +237,7 @@ struct ParametricModel {
   Eigen::VectorXd rho_a1, rho_a2;
 
   // The affine map z_beta = dz_beta_du_ * u_beta - z_beta_shift_ per
-  // coefficient (K), precomputed; under a flat prior z_beta is beta itself.
+  // standard normal (Kz), precomputed; under a flat prior z_beta is beta itself.
   // The shift is exactly zero where the coordinate scale is the prior scale.
   Eigen::VectorXd dz_beta_du_, z_beta_shift_;
 
@@ -240,7 +288,11 @@ struct ParametricModel {
   ///        (buffer reuse only; the arithmetic and its order are unchanged).
   ///        Sizes are call-invariant; buffers are sized on first use.
   mutable Eigen::VectorXd rho_, zeta_, tau_;              // len_rho, len_conc, t
-  mutable Eigen::VectorXd z_beta_, beta_, dbeta_dz_;      // K
+  mutable Eigen::VectorXd z_beta_, beta_, dbeta_dz_;      // Kz, K, Kz
+  /// \brief hs and hs_plus (K): c2 / (c2 + t^2 L_k^2), the derivative of
+  ///        log dbeta_dz_[k] in log t; near 1 where the slab does not bind,
+  ///        near 0 where it alone sets the coefficient's scale.
+  mutable Eigen::VectorXd slab_weight_;
   mutable Eigen::VectorXd b_, eta_, g_eta_, g_beta_;      // q, N, N, K
   mutable Eigen::VectorXd g_b_, g_z_b_;                   // q
   mutable Eigen::VectorXd g_rho_, g_zeta_, g_tau_chain_, g_zT_chain_;
@@ -272,22 +324,47 @@ struct ParametricModel {
     num_rows_in = has_weights ? static_cast<int>((weights.array() > 0.0).count()) : N;
   }
 
-  /// \brief Validate the reachable scope and precompute segment offsets and
-  ///        the rho Beta shapes. Call once after populating the data members.
-  void finalize() {
-    if (prior_dist != 0 && prior_dist != 1 && prior_dist != 2)
-      throw std::invalid_argument(
-          "parametric_model: unsupported beta prior_dist (only none/normal/"
-          "student_t/cauchy are implemented under WALNUTS)");
-    if (!is_binary() &&
-        prior_dist_for_aux != 0 && prior_dist_for_aux != 1 &&
-        prior_dist_for_aux != 2 && prior_dist_for_aux != 3)
-      throw std::invalid_argument("parametric_model: unsupported aux prior_dist");
+  /// \brief hs or hs_plus.
+  bool isHorseshoe() const { return prior_dist == CoefPrior::hs || prior_dist == CoefPrior::hs_plus; }
+  /// \brief laplace or lasso: a normal whose variance is exponential.
+  bool isExponentialMixture() const {
+    return prior_dist == CoefPrior::laplace || prior_dist == CoefPrior::lasso;
+  }
 
-    dz_beta_du_.resize(K);
-    z_beta_shift_.setZero(K);
+  /// \brief Counts the coefficients' standard normals and lays out their
+  ///        segment and that of the prior's latents, up to off_z_b.
+  void layoutCoefficients() {
+    if (prior_dist != CoefPrior::product_normal)
+      num_normals.assign(static_cast<size_t>(K), 1);
+    else if (num_normals.size() != static_cast<size_t>(K) ||
+             std::any_of(num_normals.begin(), num_normals.end(), [](int n) { return n < 1; }))
+      throw std::invalid_argument(
+          "parametric_model: num_normals must hold one positive count per coefficient");
+
+    coef_of_z.clear();
+    for (int k = 0; k < K; ++k) coef_of_z.insert(coef_of_z.end(), static_cast<size_t>(num_normals[k]), k);
+    Kz = static_cast<int>(coef_of_z.size());
+    num_local = prior_dist == CoefPrior::hs ? 2 : prior_dist == CoefPrior::hs_plus ? 4 : 0;
+
+    const bool horseshoe = isHorseshoe() && K > 0;
+    off_u_beta          = 0;
+    off_global          = off_u_beta + Kz;
+    off_local           = off_global + (horseshoe ? 2 : 0);
+    off_caux            = off_local + num_local * K;
+    off_mix             = off_caux + (horseshoe ? 1 : 0);
+    off_one_over_lambda = off_mix + (isExponentialMixture() ? K : 0);
+    off_z_b             = off_one_over_lambda + (prior_dist == CoefPrior::lasso && K > 0 ? 1 : 0);
+  }
+
+  /// \brief Precomputes the affine map from the coefficients' coordinates to
+  ///        their standard normals. See coef_coordinate_scale.
+  void mapCoefficientCoordinates() {
+    dz_beta_du_.setOnes(Kz);
+    z_beta_shift_.setZero(Kz);
+    if (isHorseshoe() || prior_dist == CoefPrior::product_normal) return;
+    // every other family has one standard normal per coefficient
     for (int k = 0; k < K; ++k) {
-      if (prior_dist == 0) {
+      if (prior_dist == CoefPrior::none) {
         dz_beta_du_[k] = coef_coordinate_scale[k];
         continue;
       }
@@ -301,16 +378,31 @@ struct ParametricModel {
       // prior_scale * slope.
       const double target = -prior_mean[k] / prior_scale[k];
       double z0 = target, slope = 1.0;
-      if (prior_dist == 2 && solveCFt(target, prior_df[k], z0))
+      if (isExponentialMixture()) {
+        slope = std::numbers::sqrt2;
+        z0 = target / slope;
+      } else if (prior_dist == CoefPrior::student_t && solveCFt(target, prior_df[k], z0)) {
         slope = dCFt(z0, prior_df[k]);
-      else
+      } else {
         z0 = target;
+      }
       dz_beta_du_[k] = r / slope;
       z_beta_shift_[k] = -z0;
     }
+  }
 
-    off_u_beta = 0;
-    off_z_b    = off_u_beta + K;
+  /// \brief Validate the reachable scope and precompute segment offsets and
+  ///        the rho Beta shapes. Call once after populating the data members.
+  void finalize() {
+    if (prior_dist < CoefPrior::none || prior_dist > CoefPrior::product_normal)
+      throw std::invalid_argument("parametric_model: unsupported beta prior_dist");
+    if (!is_binary() &&
+        prior_dist_for_aux != 0 && prior_dist_for_aux != 1 &&
+        prior_dist_for_aux != 2 && prior_dist_for_aux != 3)
+      throw std::invalid_argument("parametric_model: unsupported aux prior_dist");
+
+    layoutCoefficients();
+    mapCoefficientCoordinates();
     off_z_T    = off_z_b + q;
     off_rho    = off_z_T + len_z_T;
     off_zeta   = off_rho + len_rho;
@@ -380,22 +472,20 @@ struct ParametricModel {
     return position;
   }
 
-  /// \brief The raw/unconstrained prefix (z_beta, z_b, z_T, rho, zeta, tau,
-  ///        [aux_unscaled]) that precedes the transformed block; stored only
-  ///        under save_raw.
-  int rawConstrainedDim() const {
-    return K + q + len_z_T + len_rho + len_concentration + t + (is_binary() ? 0 : 1);
-  }
+  /// \brief The raw prefix that precedes the transformed block, one row per
+  ///        coordinate and in the coordinates' order: z_beta, the latents of
+  ///        the coefficients' prior, z_b, z_T, rho, zeta, tau, [aux_unscaled];
+  ///        stored only under save_raw.
+  int rawConstrainedDim() const { return dim_; }
   /// \brief The transformed block every consumer reads: [aux], beta, b, theta_L.
   int transformedConstrainedDim() const {
     return (is_binary() ? 0 : 1) + K + q + len_theta_L;
   }
 
   /// \brief Length of the constrained parameter array emitted per stored draw.
-  ///        Under save_raw this is the full Stan write_array block
-  ///        (z_beta, z_b, z_T, rho, zeta, tau, [aux_unscaled, aux], beta, b,
-  ///        theta_L); by default only the transformed block ([aux], beta, b,
-  ///        theta_L) is stored.
+  ///        Under save_raw this is the raw prefix (rawConstrainedDim), then
+  ///        the transformed block ([aux], beta, b, theta_L); by default only
+  ///        the transformed block is stored.
   int constrainedDim() const {
     return (save_raw ? rawConstrainedDim() : 0) + transformedConstrainedDim();
   }
@@ -410,19 +500,23 @@ struct ParametricModel {
     return save_raw ? rawConstrainedDim() : 0;
   }
 
-  /// \brief The Stan-identical constrained parameter names, in write_array
-  ///        order, for the reachable scope. Mirrors continuous.hpp's
-  ///        constrained_param_names() so the R side consumes rows by name
-  ///        exactly as under the Stan sampler.
+  /// \brief The Stan-identical constrained parameter names, in the order
+  ///        eval() writes them: write_array's, but for the local scales, which
+  ///        run vector by vector as their coordinates do. The R side consumes
+  ///        rows by name exactly as under the Stan sampler.
   std::vector<std::string> constrainedParamNames() const {
     std::vector<std::string> names;
     names.reserve(static_cast<size_t>(constrainedDim()));
-    auto emit = [&](const char* base, int n) {
-      for (int i = 1; i <= n; ++i)
-        names.emplace_back(std::string(base) + "." + std::to_string(i));
+    auto emit = [&](const std::string& base, int n) {
+      for (int i = 1; i <= n; ++i) names.emplace_back(base + "." + std::to_string(i));
     };
     if (save_raw) {
-      emit("z_beta", K);
+      emit("z_beta", Kz);
+      emit("global", off_local - off_global);
+      for (int j = 1; j <= num_local; ++j) emit("local." + std::to_string(j), K);
+      emit("caux", off_mix - off_caux);
+      emit("mix.1", off_one_over_lambda - off_mix);
+      emit("one_over_lambda", off_z_b - off_one_over_lambda);
       emit("z_b", q);
       emit("z_T", len_z_T);
       emit("rho", len_rho);
@@ -638,6 +732,149 @@ struct ParametricModel {
     for (std::size_t g = 0; g < numBlocks; ++g) d[g] -= excess / factors[g].omega;
   }
 
+  /// \brief Forms z_beta_, beta_ and dbeta_dz_ at the unconstrained point
+  ///        \p par and, under hs and hs_plus, slab_weight_. Given the latents
+  ///        every shrinkage coefficient but product_normal's is normal with sd
+  ///        dbeta_dz_[k].
+  /// \param aux the residual sd at \p par, 1 for a binary response.
+  void transformCoefficients(const Eigen::VectorXd& par, double aux) const {
+    z_beta_.resize(Kz); beta_.resize(K); dbeta_dz_.resize(Kz);
+    if (K == 0) return;  // no latents either, so no segment to read
+    const double* u_beta = par.data() + off_u_beta;
+    for (int j = 0; j < Kz; ++j) z_beta_[j] = u_beta[j] * dz_beta_du_[j] - z_beta_shift_[j];
+
+    switch (prior_dist) {
+      case CoefPrior::none:
+        for (int k = 0; k < K; ++k) {
+          beta_[k] = z_beta_[k];
+          dbeta_dz_[k] = 1.0;
+        }
+        break;
+      case CoefPrior::normal:
+        for (int k = 0; k < K; ++k) {
+          beta_[k] = z_beta_[k] * prior_scale[k] + prior_mean[k];
+          dbeta_dz_[k] = prior_scale[k];
+        }
+        break;
+      case CoefPrior::student_t:
+        for (int k = 0; k < K; ++k) {
+          beta_[k] = CFt(z_beta_[k], prior_df[k]) * prior_scale[k] + prior_mean[k];
+          dbeta_dz_[k] = dCFt(z_beta_[k], prior_df[k]) * prior_scale[k];
+        }
+        break;
+      case CoefPrior::hs:
+      case CoefPrior::hs_plus: {
+        // On the log scale t^2 L_k^2 and c2 cannot overflow, as their product
+        // and sum can.
+        const double* local = par.data() + off_local;
+        const double log_t = par[off_global] + 0.5 * par[off_global + 1]
+                             + std::log(global_prior_scale) + std::log(aux);
+        const double log_c2 = 2.0 * std::log(slab_scale) + par[off_caux];
+        slab_weight_.resize(K);
+        for (int k = 0; k < K; ++k) {
+          double log_L = 0.0;
+          for (int j = 0; j < num_local; j += 2) log_L += local[j * K + k] + 0.5 * local[(j + 1) * K + k];
+          const double log_variance = 2.0 * (log_t + log_L);  // before the slab
+          const double log_weight = -logOnePlusExp(log_variance - log_c2);
+          slab_weight_[k] = std::exp(log_weight);
+          dbeta_dz_[k] = std::exp(0.5 * (log_variance + log_weight));
+          beta_[k] = z_beta_[k] * dbeta_dz_[k];
+        }
+        break;
+      }
+      case CoefPrior::laplace:
+      case CoefPrior::lasso: {
+        const double log_common = prior_dist == CoefPrior::lasso ? par[off_one_over_lambda] : 0.0;
+        for (int k = 0; k < K; ++k) {
+          dbeta_dz_[k] = prior_scale[k] * std::numbers::sqrt2 * std::exp(log_common + 0.5 * par[off_mix + k]);
+          beta_[k] = prior_mean[k] + z_beta_[k] * dbeta_dz_[k];
+        }
+        break;
+      }
+      case CoefPrior::product_normal:
+        // Each factor's derivative is the product of the others, taken from
+        // the running products on either side of it: a factor may be zero.
+        for (int k = 0, first = 0; k < K; first += num_normals[k], ++k) {
+          const int last = first + num_normals[k] - 1;
+          double before = std::pow(prior_scale[k], num_normals[k]);
+          for (int j = first; j <= last; ++j) { dbeta_dz_[j] = before; before *= z_beta_[j]; }
+          beta_[k] = prior_mean[k] + before;
+          double after = 1.0;
+          for (int j = last; j >= first; --j) { dbeta_dz_[j] *= after; after *= z_beta_[j]; }
+        }
+        break;
+    }
+  }
+
+  /// \brief The reverse pass of transformCoefficients() at \p par, from
+  ///        g_beta_, the log likelihood's derivative in beta: adds the prior of
+  ///        the coefficients' standard normals and latents, with the log
+  ///        Jacobians of the latents' logs, to \p logp, and writes the gradient
+  ///        in both segments. The densities drop their constants in the
+  ///        prior's own parameters.
+  /// \return the derivative in log aux through the coefficients' scale, which
+  ///         only hs and hs_plus tie to it.
+  double reverseCoefficients(const Eigen::VectorXd& par, double& logp, Eigen::VectorXd& grad) const {
+    for (int j = 0; j < Kz; ++j) {
+      double g = g_beta_[coef_of_z[j]] * dbeta_dz_[j];
+      if (prior_dist != CoefPrior::none) {
+        g += -z_beta_[j];
+        logp += -0.5 * z_beta_[j] * z_beta_[j];
+      }
+      grad[off_u_beta + j] = g * dz_beta_du_[j];
+    }
+    if (K == 0) return 0.0;
+
+    // The latent x at coordinate i, u = log x; g is the likelihood's
+    // derivative in u, and log x's Jacobian is u.
+    const auto halfNormal = [&](int i, double g) {
+      const double x2 = std::exp(2.0 * par[i]);
+      logp += par[i] - 0.5 * x2;
+      grad[i] = g + 1.0 - x2;
+    };
+    const auto inverseGamma = [&](int i, double g, double df) {
+      const double inverse = std::exp(-par[i]);
+      logp += -0.5 * df * (par[i] + inverse);
+      grad[i] = g - 0.5 * df * (1.0 - inverse);
+    };
+    // the likelihood's derivative in the log of the coefficient's sd
+    const auto g_log_sd = [&](int k) { return g_beta_[k] * z_beta_[k] * dbeta_dz_[k]; };
+
+    if (isHorseshoe()) {
+      double g_log_t = 0.0, g_log_c2 = 0.0;
+      for (int k = 0; k < K; ++k) {
+        const double g = g_log_sd(k), g_log_L = g * slab_weight_[k];
+        g_log_t += g_log_L;
+        g_log_c2 += 0.5 * g * (1.0 - slab_weight_[k]);
+        for (int j = 0; j < num_local; j += 2) {
+          halfNormal(off_local + j * K + k, g_log_L);
+          inverseGamma(off_local + (j + 1) * K + k, 0.5 * g_log_L, j == 0 ? prior_df[k] : prior_scale[k]);
+        }
+      }
+      halfNormal(off_global, g_log_t);
+      inverseGamma(off_global + 1, 0.5 * g_log_t, global_prior_df);
+      inverseGamma(off_caux, g_log_c2, slab_df);
+      return g_log_t;
+    }
+    if (isExponentialMixture()) {
+      double g_log_common = 0.0;
+      for (int k = 0; k < K; ++k) {
+        const int i = off_mix + k;
+        const double g = g_log_sd(k), mix = std::exp(par[i]);
+        g_log_common += g;
+        logp += par[i] - mix;
+        grad[i] = 0.5 * g + 1.0 - mix;
+      }
+      if (prior_dist == CoefPrior::lasso) {
+        const int i = off_one_over_lambda;
+        const double x = std::exp(par[i]);
+        logp += 0.5 * (prior_df[0] * par[i] - x);
+        grad[i] = g_log_common + 0.5 * (prior_df[0] - x);
+      }
+    }
+    return 0.0;
+  }
+
   /// \brief Evaluate the log-posterior and its gradient at the unconstrained
   ///        point `par`. Matches the walnutpie::LogpGrad concept.
   void operator()(const Eigen::VectorXd& par, double& logp, Eigen::VectorXd& grad) const {
@@ -645,8 +882,8 @@ struct ParametricModel {
   }
 
   /// \brief The log-posterior, its gradient, and (when `constrained` is
-  ///        non-null) the constrained parameter array in Stan write_array
-  ///        order. C2's WALNUTS wrapper calls this once per stored draw to
+  ///        non-null) the constrained parameter array, in the order of
+  ///        constrainedParamNames(). C2's WALNUTS wrapper calls this once per stored draw to
   ///        re-emit beta/b/theta_L/aux with Stan-identical names; the sampling
   ///        hot path calls operator() (constrained == nullptr) so no re-emission
   ///        cost is paid per leapfrog. Parameter-independent constants are
@@ -661,7 +898,6 @@ struct ParametricModel {
     grad.setZero();
     logp = 0.0;
 
-    const double* u_beta_p  = par.data() + off_u_beta;
     const double* z_b_p     = par.data() + off_z_b;
     const double* z_T_p     = par.data() + off_z_T;
 
@@ -674,18 +910,9 @@ struct ParametricModel {
     const Eigen::VectorXd& tau = tau_;
     std::vector<Block>& blocks = blocks_;
 
-    // --- z_beta = affine(u_beta), beta = transform(z_beta) ---
-    z_beta_.resize(K); beta_.resize(K); dbeta_dz_.resize(K);
-    Eigen::VectorXd& z_beta = z_beta_;
-    Eigen::VectorXd& beta = beta_;
-    Eigen::VectorXd& dbeta_dz = dbeta_dz_;
-    for (int k = 0; k < K; ++k) {
-      const double z = u_beta_p[k] * dz_beta_du_[k] - z_beta_shift_[k];
-      z_beta[k] = z;
-      if (prior_dist == 1) { beta[k] = z * prior_scale[k] + prior_mean[k]; dbeta_dz[k] = prior_scale[k]; }
-      else if (prior_dist == 2) { beta[k] = CFt(z, prior_df[k]) * prior_scale[k] + prior_mean[k]; dbeta_dz[k] = dCFt(z, prior_df[k]) * prior_scale[k]; }
-      else { beta[k] = z; dbeta_dz[k] = 1.0; }
-    }
+    // --- z_beta = affine(u_beta), beta = transform(z_beta, latents) ---
+    transformCoefficients(par, aux);
+    const Eigen::VectorXd& beta = beta_;
 
     // --- forward make_b: b_level = T_i * z_b_level ---
     b_.resize(q);
@@ -702,14 +929,15 @@ struct ParametricModel {
       }
     }
 
-    // --- constrained re-emission (Stan write_array order): only when the
+    // --- constrained re-emission (constrainedParamNames order): only when the
     //     caller wants the stored draw, not on the leapfrog hot path. theta_L
     //     is the column-major vech of each block's Cholesky factor T
     //     (continuous.stan:51-55), so make_b reconstructs the same T. ---
     if (constrained != nullptr) {
       int o = 0;
       if (save_raw) {
-        for (int k = 0; k < K; ++k)                  constrained[o++] = z_beta[k];
+        for (int j = 0; j < Kz; ++j)                 constrained[o++] = z_beta_[j];
+        for (int i = off_global; i < off_z_b; ++i)   constrained[o++] = std::exp(par[i]);
         for (int s = 0; s < q; ++s)                  constrained[o++] = z_b_p[s];
         for (int e = 0; e < len_z_T; ++e)            constrained[o++] = z_T_p[e];
         for (int j = 0; j < len_rho; ++j)            constrained[o++] = rho[j];
@@ -796,7 +1024,6 @@ struct ParametricModel {
     // g_beta = X^T g_eta into reused storage (same GEMV, no per-call temporary)
     if (K > 0) g_beta_.noalias() = X.transpose() * g_eta;
     else       g_beta_.resize(0);
-    Eigen::VectorXd& g_beta = g_beta_;
     g_b_.setZero(q);
     Eigen::VectorXd& g_b = g_b_;
     {
@@ -910,15 +1137,8 @@ struct ParametricModel {
 
     // --- priors + Jacobians + constrain-backprop, writing the free-space grad ---
 
-    // z_beta ~ N(0,1) under a normal or student_t prior, then the chain to u_beta
-    for (int k = 0; k < K; ++k) {
-      double g = g_beta[k] * dbeta_dz[k];
-      if (prior_dist == 1 || prior_dist == 2) {
-        g += -z_beta[k];
-        logp += -0.5 * z_beta[k] * z_beta[k];
-      }
-      grad[off_u_beta + k] = g * dz_beta_du_[k];
-    }
+    // the coefficients' standard normals and latents
+    const double g_log_aux_coef = reverseCoefficients(par, logp, grad);
 
     // z_b ~ N(0,1)
     for (int s = 0; s < q; ++s) {
@@ -957,10 +1177,11 @@ struct ParametricModel {
       logp += (tau_shape[i] - 1.0) * std::log(ti) - ti + std::log(ti);
     }
 
-    // aux_unscaled (continuous): likelihood-direct + dispersion coupling +
-    // prior on aux_unscaled + log Jacobian
+    // aux_unscaled (continuous): likelihood-direct + dispersion coupling + the
+    // horseshoe's scale + prior on aux_unscaled + log Jacobian
     if (!is_binary()) {
       double g_aux = (-num_rows_in / aux + S / (aux * aux * aux)) + g_disp;
+      if (isHorseshoe()) g_aux += g_log_aux_coef / aux;
       double g_au = g_aux * daux_dau;
       if (prior_dist_for_aux > 0 && prior_scale_for_aux > 0.0) {
         if (prior_dist_for_aux == 1) { g_au += -au; logp += -0.5 * au * au; }

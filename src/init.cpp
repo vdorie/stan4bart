@@ -40,6 +40,7 @@ using std::snprintf;
 // Gate surface (src/logdensity_export.cpp): internal .Call entries used by
 // inst/tinytest/test-17-gradient.R and test-37-level-move.R.
 extern "C" SEXP stan4bart_logdensity_grad(SEXP dataExpr, SEXP parExpr);
+extern "C" SEXP stan4bart_stored_row(SEXP dataExpr, SEXP parExpr, SEXP saveRawExpr);
 extern "C" SEXP stan4bart_initial_position(SEXP dataExpr, SEXP seedExpr, SEXP radiusExpr);
 extern "C" SEXP stan4bart_unit_metric_step(SEXP dataExpr, SEXP parExpr);
 extern "C" SEXP stan4bart_level_factor(SEXP dataExpr, SEXP parExpr, SEXP dExpr);
@@ -1891,6 +1892,7 @@ static R_CallMethodDef R_callMethods[] = {
   DEF_FUNC("stan4bart_checkCallback", checkCallback, 1),
   DEF_FUNC("stan4bart_testCallback", stan4bart_testCallback, 1),
   DEF_FUNC("stan4bart_logdensity_grad", stan4bart_logdensity_grad, 2),
+  DEF_FUNC("stan4bart_stored_row", stan4bart_stored_row, 3),
   DEF_FUNC("stan4bart_initial_position", stan4bart_initial_position, 3),
   DEF_FUNC("stan4bart_unit_metric_step", stan4bart_unit_metric_step, 2),
   DEF_FUNC("stan4bart_level_factor", stan4bart_level_factor, 3),

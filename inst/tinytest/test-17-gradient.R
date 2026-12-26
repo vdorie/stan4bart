@@ -10,6 +10,10 @@
 #   (c) FIRST WARMUP STEP: the step the first warmup transition takes, read
 #       through the internal entry, is the largest power of two at most 1 whose
 #       leapfrog from rest keeps acceptance at least 0.8.
+#   (d) SHRINKAGE PRIORS: under hs, hs_plus, laplace, lasso and product_normal
+#       the gradient passes (a), the value is that of the densities written out
+#       in R, and a stored row gives back the coefficients, the residual sd and
+#       the fixed effects' part of the linear predictor.
 #
 # A second proof used to live here - a cross-check of value(mine) against
 # Stan's own log_prob<false, true> at the same points (constant-difference
@@ -33,7 +37,9 @@ build_stan_data <- function(N, X, y, blocks, is_binary,
                             prior_dist = 1L, prior_scale = NULL, prior_df = NULL,
                             prior_mean = NULL, coef_coordinate_scale = NULL,
                             prior_dist_for_aux = 3L, prior_scale_for_aux = 1.0,
-                            prior_mean_for_aux = 0.0, prior_df_for_aux = 0.0) {
+                            prior_mean_for_aux = 0.0, prior_df_for_aux = 0.0,
+                            global_prior_df = 1.0, global_prior_scale = 1.0,
+                            slab_df = 1.0, slab_scale = 1.0, num_normals = integer(0)) {
   K <- ncol(X)
   t <- length(blocks)
   if (is.null(prior_scale)) prior_scale <- rep(2.5, K)
@@ -92,8 +98,8 @@ build_stan_data <- function(N, X, y, blocks, is_binary,
     prior_df = as.numeric(prior_df), prior_df_for_intercept = 1.0,
     coef_coordinate_scale = as.numeric(coef_coordinate_scale),
     prior_df_for_aux = as.numeric(prior_df_for_aux),
-    global_prior_df = 1.0, global_prior_scale = 1.0, slab_df = 1.0, slab_scale = 1.0,
-    num_normals = integer(0),
+    global_prior_df = global_prior_df, global_prior_scale = global_prior_scale,
+    slab_df = slab_df, slab_scale = slab_scale, num_normals = as.integer(num_normals),
     t = as.integer(t), p = as.integer(p), l = as.integer(l), q = as.integer(q),
     len_theta_L = as.integer(len_theta_L),
     shape = as.numeric(shape), scale = as.numeric(scale),
@@ -112,10 +118,26 @@ build_stan_data <- function(N, X, y, blocks, is_binary,
 # length of the onion directions z_T implied by the block sizes
 len_z_T <- function(d) sum(vapply(d$p, function(pi) if (pi >= 3L) (pi - 2L) * (pi - 1L) else 0L, integer(1)))
 
+# the coefficients' standard normals, and the names of the positive latents of
+# their prior that follow them, in the order of the unconstrained vector
+num_z <- function(d) if (d$prior_dist == 7L) sum(d$num_normals) else d$K
+latent_names <- function(d) {
+  k <- seq_len(d$K)
+  if (d$K == 0L) return(character(0))
+  switch(as.character(d$prior_dist),
+         "3" =, "4" = c("global.1", "global.2",
+                        paste0("local.", rep(seq_len(if (d$prior_dist == 3L) 2L else 4L), each = d$K), ".", k),
+                        "caux.1"),
+         "5" = paste0("mix.1.", k),
+         "6" = c(paste0("mix.1.", k), "one_over_lambda.1"),
+         character(0))
+}
+num_coef_coordinates <- function(d) num_z(d) + length(latent_names(d))
+
 # unconstrained-vector dimension implied by the geometry
 model_dim <- function(d) {
   len_rho <- sum(d$p) - d$t
-  d$K + d$q + len_z_T(d) + len_rho + d$len_concentration + d$t + (if (d$link != 0L) 0L else 1L)
+  num_coef_coordinates(d) + d$q + len_z_T(d) + len_rho + d$len_concentration + d$t + (if (d$link != 0L) 0L else 1L)
 }
 
 # a random unconstrained point with well-conditioned per-segment scales
@@ -123,7 +145,8 @@ gen_point <- function(d, seed) {
   set.seed(seed)
   p <- d$p; t <- d$t
   len_rho <- sum(p) - t
-  c(rnorm(d$K, 0, 0.7),                # u_beta
+  c(rnorm(num_z(d), 0, 0.7),           # u_beta
+    rnorm(length(latent_names(d)), 0, 0.6),  # logs of the prior's latents
     rnorm(d$q, 0, 0.7),                # z_b
     rnorm(len_z_T(d), 0, 1.0),        # z_T
     rnorm(len_rho, 0, 0.9),           # rho_free
@@ -207,7 +230,43 @@ make_fixtures <- function() {
 
 fixtures <- make_fixtures()
 n_points <- 4L
-h <- 1e-5
+
+# the largest error of the gradient at par against central differences of the
+# value at step h, relative where the gradient is above 1
+fd_error <- function(d, par, h = 1e-5) {
+  g <- C_grad(d, par)$gradient
+  fd <- vapply(seq_along(par), function(j) {
+    pp <- par; pp[j] <- pp[j] + h
+    pm <- par; pm[j] <- pm[j] - h
+    (C_grad(d, pp)$value - C_grad(d, pm)$value) / (2 * h)
+  }, 0)
+  max(abs(fd - g) / pmax(abs(g), 1))
+}
+
+# one fixture per shrinkage family, link and weighting: a correlated pair of
+# group effects, four coefficients, nonzero locations where the family has
+# them, and values that differ between coefficients and between parameters. The
+# coordinate scales are equal to, below and above the prior's scales; hs,
+# hs_plus and product_normal do not read them.
+SHRINKAGE <- c(hs = 3L, hs_plus = 4L, laplace = 5L, lasso = 6L, product_normal = 7L)
+
+shrinkage_data <- function(family, link = c("identity", "probit", "logit"), weighted = FALSE) {
+  link <- match.arg(link)
+  set.seed(20261226L)
+  N <- 50L
+  X <- matrix(rnorm(N * 4L), N, 4L)
+  y <- switch(link, identity = rnorm(N, 0, 2), probit = rnorm(N), logit = rbinom(N, 1L, 0.4))
+  block <- list(nc = 2L, group = sample.int(6L, N, replace = TRUE), slopes = matrix(rnorm(N), N, 1L))
+  weights <- runif(N, 0.4, 2.5) * (runif(N) > 0.2)
+  build_stan_data(N, X, y, list(block), link != "identity", weights = if (weighted) weights,
+                  is_logit = link == "logit", prior_dist = SHRINKAGE[[family]],
+                  prior_df = if (family == "product_normal") c(2, 3, 1, 4) else c(3, 1, 2, 5),
+                  prior_scale = c(2.5, 1, 2, 0.5),
+                  prior_mean = if (family %in% c("hs", "hs_plus")) double(4L) else c(0, 0.3, -0.2, 0),
+                  coef_coordinate_scale = c(2.5, 0.2, 5, 0.1), prior_scale_for_aux = 1.5,
+                  global_prior_df = 1.5, global_prior_scale = 0.05, slab_df = 4, slab_scale = 2.5,
+                  num_normals = if (family == "product_normal") c(2L, 3L, 1L, 4L) else integer(0))
+}
 
 # ---- (a) FD GATE -----------------------------------------------------------
 # central differences of the hand value vs the hand gradient; require
@@ -219,21 +278,9 @@ local({
   worst_overall <- 0
   for (nm in names(fixtures)) {
     d <- fixtures[[nm]]$data
-    dim <- model_dim(d)
-    worst <- 0
-    for (pt in seq_len(n_points)) {
-      par <- gen_point(d, 20260715L + pt * 101L + which(names(fixtures) == nm))
-      g <- C_grad(d, par)$gradient
-      fd <- numeric(dim)
-      for (j in seq_len(dim)) {
-        pp <- par; pp[j] <- pp[j] + h
-        pm <- par; pm[j] <- pm[j] - h
-        fd[j] <- (C_grad(d, pp)$value - C_grad(d, pm)$value) / (2 * h)
-      }
-      rel <- abs(fd - g) / pmax(abs(g), 1)
-      worst <- max(worst, max(rel))
-    }
-    cat(sprintf("  FD [%-19s] dim=%2d worst rel err = %.2e\n", nm, dim, worst))
+    worst <- max(vapply(seq_len(n_points), function(pt)
+      fd_error(d, gen_point(d, 20260715L + pt * 101L + which(names(fixtures) == nm))), 0))
+    cat(sprintf("  FD [%-19s] dim=%2d worst rel err = %.2e\n", nm, model_dim(d), worst))
     expect_true(worst < fd_tol)
     worst_overall <- max(worst_overall, worst)
   }
@@ -358,9 +405,11 @@ C_start <- function(d, seed, init_r) .Call(stan4bart:::C_stan4bart_initial_posit
 
 local({
   init_r <- 2
-  for (nm in c("nc_mixed", "nc3_onion", "binary")) {
-    d <- fixtures[[nm]]$data
-    z_b_index <- d$K + seq_len(d$q)
+  starts <- c(lapply(fixtures[c("nc_mixed", "nc3_onion", "binary")], `[[`, "data"),
+              sapply(names(SHRINKAGE), shrinkage_data, simplify = FALSE))
+  for (nm in names(starts)) {
+    d <- starts[[nm]]
+    z_b_index <- num_coef_coordinates(d) + seq_len(d$q)
     boff <- c(0L, cumsum(d$p * d$l))
     for (seed in 1:3) {
       par <- C_start(d, seed, init_r)
@@ -476,5 +525,180 @@ local({
   for (entry in list(C_grad, C_step)) {
     expect_error(entry(d, numeric(k + 1L)), "does not match model dimension")
     expect_error(entry(d, integer(k)), "double vector")
+  }
+})
+
+# ---- (d) SHRINKAGE PRIORS --------------------------------------------------
+
+# The coefficients at par and the log density of their coordinates, each
+# latent's log Jacobian included, from the families' densities. The latents
+# are returned by name.
+shrinkage_oracle <- function(d, par) {
+  z <- par[seq_len(num_z(d))]
+  u <- setNames(par[num_z(d) + seq_along(latent_names(d))], latent_names(d))
+  x <- exp(u)
+  sigma <- if (d$link != 0L) 1 else d$prior_scale_for_aux * exp(par[length(par)])
+  half_normal <- function(x) log(2) + dnorm(x, log = TRUE)
+  # df / x is chi-square(df)
+  inverse_gamma <- function(x, df) dchisq(df / x, df, log = TRUE) + log(df) - 2 * log(x)
+  local <- function(j) unname(x[startsWith(names(x), sprintf("local.%d.", j))])
+
+  if (d$prior_dist %in% 5:6) {
+    # the coordinates' map: a unit of u is coef_coordinate_scale units of beta
+    # at latents of 1, from beta = 0, unless that is no smaller than the prior's
+    # scale
+    ratio <- d$coef_coordinate_scale / d$prior_scale
+    z <- ifelse(ratio < 1, (d$coef_coordinate_scale * z - d$prior_mean) / (sqrt(2) * d$prior_scale), ratio * z)
+  }
+  lp <- sum(dnorm(z, log = TRUE)) + sum(u)
+  if (d$prior_dist %in% 3:4) {
+    lambda <- local(1) * sqrt(local(2))
+    lp <- lp + sum(half_normal(c(x[["global.1"]], local(1)))) + sum(inverse_gamma(local(2), d$prior_df)) +
+      inverse_gamma(x[["global.2"]], d$global_prior_df) + inverse_gamma(x[["caux.1"]], d$slab_df)
+    if (d$prior_dist == 4L) {
+      lambda <- lambda * local(3) * sqrt(local(4))
+      lp <- lp + sum(half_normal(local(3))) + sum(inverse_gamma(local(4), d$prior_scale))
+    }
+    t <- x[["global.1"]] * sqrt(x[["global.2"]]) * d$global_prior_scale * sigma
+    c2 <- d$slab_scale^2 * x[["caux.1"]]
+    beta <- z * t * lambda * sqrt(c2 / (c2 + t^2 * lambda^2))
+  } else if (d$prior_dist %in% 5:6) {
+    mix <- unname(x[startsWith(names(x), "mix.")])
+    lp <- lp + sum(dexp(mix, log = TRUE))
+    common <- 1
+    if (d$prior_dist == 6L) {
+      common <- x[["one_over_lambda.1"]]
+      lp <- lp + dchisq(common, d$prior_df[1L], log = TRUE)
+    }
+    beta <- d$prior_mean + common * d$prior_scale * sqrt(2 * mix) * z
+  } else {
+    of_coef <- rep(seq_len(d$K), d$num_normals)
+    beta <- d$prior_mean + as.vector(tapply(d$prior_scale[of_coef] * z, of_coef, prod))
+  }
+  list(beta = beta, lp = lp, z = z, latents = x, sigma = sigma)
+}
+
+# The whole target: the oracle's part, and the rest as the engine gives it under
+# a flat prior at the oracle's coefficients.
+shrinkage_value <- function(d, par) {
+  oracle <- shrinkage_oracle(d, par)
+  flat <- d
+  flat$prior_dist <- 0L
+  flat$coef_coordinate_scale <- rep(1, d$K)
+  oracle$lp + C_grad(flat, c(oracle$beta, par[-seq_len(num_coef_coordinates(d))]))$value
+}
+
+C_row <- function(d, par, save_raw) .Call(stan4bart:::C_stan4bart_stored_row, d, par, save_raw)
+
+# four moderate points, and four with every latent's log 3 to 5 in size
+shrinkage_points <- function(d) {
+  moderate <- lapply(1:4, function(pt) gen_point(d, 100L * d$prior_dist + pt))
+  latent <- num_z(d) + seq_along(latent_names(d))
+  extreme <- lapply(5:8, function(pt) {
+    par <- gen_point(d, 100L * d$prior_dist + pt)
+    par[latent] <- sample(c(-1, 1), length(latent), TRUE) * runif(length(latent), 3, 5)
+    par
+  })
+  list(moderate = moderate, extreme = extreme)
+}
+
+local({
+  for (family in names(SHRINKAGE)) for (link in c("identity", "probit", "logit")) for (weighted in c(FALSE, TRUE)) {
+    info <- paste(family, link, if (weighted) "weighted")
+    d <- shrinkage_data(family, link, weighted)
+    points <- shrinkage_points(d)
+
+    # the gradient against the value; at the extreme points the value reaches
+    # 1e8, whose rounding a longer step keeps below the tolerance
+    worst <- c(moderate = max(vapply(points$moderate, function(par) fd_error(d, par), 0)),
+               extreme = max(vapply(points$extreme, function(par) fd_error(d, par, h = 1e-4), 0)))
+    cat(sprintf("  FD [%-32s] dim=%2d worst rel err = %.2e, %.2e\n", info, model_dim(d), worst[1L], worst[2L]))
+    expect_true(worst[["moderate"]] < fd_tol, info = info)
+    expect_true(worst[["extreme"]] < 1e-3, info = info)
+
+    # the value against the densities, up to one constant, each point to the
+    # rounding of its own value
+    points <- c(points$moderate, points$extreme)
+    values <- vapply(points, function(par) C_grad(d, par)$value, 0)
+    constants <- values - vapply(points, function(par) shrinkage_value(d, par), 0)
+    off <- abs(constants - constants[1L]) / pmax(abs(values), abs(values[1L]))
+    expect_true(max(off) < 1e-12, info = sprintf("%s: the constant varies by %.2g of the value", info, max(off)))
+
+    # a stored draw read back
+    for (par in points) {
+      oracle <- shrinkage_oracle(d, par)
+      stored <- C_row(d, par, FALSE)
+      raw <- C_row(d, par, TRUE)
+      expect_equal(unname(stored$row[paste0("beta.", 1:4)]), oracle$beta, tolerance = 1e-12, info = info)
+      expect_equal(stored$fixed, as.vector(d$X %*% oracle$beta), tolerance = 1e-12, info = info)
+      expect_equal(stored$aux, if (link == "identity") oracle$sigma, tolerance = 1e-12, info = info)
+      expect_identical(raw[c("fixed", "aux")], stored[c("fixed", "aux")], info = info)
+      # the raw rows lead, one per coordinate, and the others follow unchanged
+      expect_identical(names(raw$row), c(names(raw$row)[seq_along(par)], names(stored$row)), info = info)
+      expect_identical(raw$row[-seq_along(par)], stored$row, info = info)
+      expect_equal(raw$row[seq_len(num_coef_coordinates(d))],
+                   c(setNames(oracle$z, paste0("z_beta.", seq_along(oracle$z))), oracle$latents),
+                   tolerance = 1e-12, info = info)
+      expect_identical(names(raw$row)[num_coef_coordinates(d) + 1L], "z_b.1", info = info)
+    }
+  }
+})
+
+# A horseshoe coefficient whose scale before the slab is past exp(709) times the
+# slab's takes the slab's own, with a finite value and gradient.
+local({
+  for (family in c("hs", "hs_plus")) {
+    d <- shrinkage_data(family)
+    par <- gen_point(d, 9L)
+    at <- setNames(seq_along(latent_names(d)), latent_names(d)) + num_z(d)
+    par[at[["local.2.3"]]] <- 1600
+    beta <- C_row(d, par, FALSE)$row[["beta.3"]]
+    expect_equal(beta, par[3L] * d$slab_scale * exp(par[at[["caux.1"]]] / 2), tolerance = 1e-12, info = family)
+    result <- C_grad(d, par)
+    expect_true(is.finite(result$value) && all(is.finite(result$gradient)), info = family)
+    expect_true(fd_error(d, par) < fd_tol, info = family)
+  }
+})
+
+# A factor of exactly 0 zeroes its coefficient's product and not its own
+# derivative.
+local({
+  d <- shrinkage_data("product_normal")
+  par <- gen_point(d, 10L)
+  zero <- 4L  # the second factor of the second coefficient
+  par[zero] <- 0
+  expect_identical(C_row(d, par, FALSE)$row[["beta.2"]], d$prior_mean[2L])
+  expect_true(abs(C_grad(d, par)$gradient[zero]) > 0.1)
+  expect_true(fd_error(d, par) < fd_tol)
+})
+
+# With no coefficient there is nothing to add: the target is a normal prior's.
+local({
+  for (family in names(SHRINKAGE)) {
+    d <- shrinkage_data(family)
+    d$K <- 0L
+    d$X <- d$X[, 0L]
+    for (field in c("prior_scale", "prior_mean", "prior_df", "coef_coordinate_scale")) d[[field]] <- double(0)
+    d$num_normals <- integer(0)
+    normal <- d
+    normal$prior_dist <- 1L
+    par <- gen_point(d, 11L)
+    expect_identical(C_grad(d, par), C_grad(normal, par), info = family)
+    expect_identical(C_row(d, par, TRUE), C_row(normal, par, TRUE), info = family)
+  }
+})
+
+# A family the engine does not know is refused, as are counts of normals that
+# do not fit the coefficients.
+local({
+  d <- shrinkage_data("product_normal")
+  par <- gen_point(d, 12L)
+  for (counts in list(c(2L, 3L, 1L), c(2L, 3L, 0L, 5L))) {
+    d$num_normals <- counts
+    expect_error(C_grad(d, par), "num_normals must hold one positive count per coefficient")
+  }
+  for (code in c(-1L, 8L)) {
+    d$prior_dist <- code
+    expect_error(C_grad(d, par), "unsupported beta prior_dist")
   }
 })

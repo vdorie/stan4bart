@@ -1,12 +1,16 @@
 /// \file logdensity_export.cpp
 /// \brief Internal .Call gate surface for the WALNUTS parametric target.
 ///
-/// Internal entries, registered as C_stan4bart_logdensity_grad,
-/// C_stan4bart_initial_position and C_stan4bart_unit_metric_step, each taking
-/// the marshaled data list (the same named list the sampler consumes):
+/// Internal entries, registered under the names below with the prefix C_, each
+/// taking the marshaled data list (the same named list the sampler consumes):
 ///   stan4bart_logdensity_grad(data, par) -> list(value, gradient)
 ///       evaluates the hand-written ParametricModel functor at an
 ///       unconstrained position; the finite-difference correctness gate.
+///   stan4bart_stored_row(data, par, save_raw) -> list(row, fixed, aux)
+///       the row a stored draw at an unconstrained position holds, by name,
+///       without the raw rows or with them, and X beta and the residual sd as
+///       the Gibbs loop reads them back from it (aux NULL for a binary
+///       response); test-only.
 ///   stan4bart_initial_position(data, seed, init_r) -> numeric
 ///       the sampler's initial position for a chain seed; init_r must be at
 ///       least zero.
@@ -34,6 +38,7 @@
 #include <cstring>
 #include <exception>
 #include <random>
+#include <string>
 #include <vector>
 
 #include <walnutpie/util.hpp>
@@ -119,6 +124,39 @@ SEXP stan4bart_logdensity_grad(SEXP dataExpr, SEXP parExpr) {
       SET_STRING_ELT(nms, 1, Rf_mkChar("gradient"));
       Rf_setAttrib(out, R_NamesSymbol, nms);
       UNPROTECT(4);
+    }
+  }
+  if (refusal[0] != '\0') Rf_error("%s", refusal);
+  return out;
+}
+
+SEXP stan4bart_stored_row(SEXP dataExpr, SEXP parExpr, SEXP saveRawExpr) {
+  Refusal refusal = "";
+  SEXP out = R_NilValue;
+  {
+    stan4bart::ParametricModel pm = stan4bart::buildParametricModel(dataExpr);
+    pm.save_raw = Rf_asLogical(saveRawExpr) == TRUE;
+    Eigen::VectorXd par;
+    if (readPosition(parExpr, pm.dim(), par, refusal)) {
+      std::vector<double> row(static_cast<size_t>(pm.constrainedDim()));
+      std::vector<double> fixed(static_cast<size_t>(pm.N));
+      double value = 0.0;
+      Eigen::VectorXd grad(pm.dim());
+      pm.eval(par, value, grad, row.data());
+      pm.parametricMean(row.data(), fixed.data(), true, false);
+
+      std::vector<const char*> rowNames;
+      const std::vector<std::string> parameters = pm.constrainedParamNames();
+      for (const std::string& name : parameters) rowNames.push_back(name.c_str());
+
+      const char* const names[] = {"row", "fixed", "aux"};
+      out = PROTECT(Rf_allocVector(VECSXP, 3));
+      SET_VECTOR_ELT(out, 0, realVector(row.data(), row.size()));
+      setNames(VECTOR_ELT(out, 0), rowNames.data(), static_cast<int>(rowNames.size()));
+      SET_VECTOR_ELT(out, 1, realVector(fixed.data(), fixed.size()));
+      if (!pm.is_binary()) SET_VECTOR_ELT(out, 2, Rf_ScalarReal(pm.getAux(row.data())));
+      setNames(out, names, 3);
+      UNPROTECT(1);
     }
   }
   if (refusal[0] != '\0') Rf_error("%s", refusal);

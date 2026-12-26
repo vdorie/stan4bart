@@ -223,12 +223,9 @@ warn_ignored_nuts_args <- function(stan_args) {
   }
 }
 
-# The shrinkage coefficient priors (docs/design/walnuts.md) carry
-# global/local/caux/mix/one_over_lambda latents that the WALNUTS target
-# (src/parametric_model.hpp) never implements; ParametricModel::finalize()
-# throws a raw C++ exception (uncaught across the .Call boundary - a hard
-# process abort, not a catchable R error) if one of their prior_dist codes
-# reaches it. Refuse them here, at the R level, before any C++ is invoked.
+# The shrinkage coefficient priors are refused here until their arguments are
+# checked: the parametric model samples them (docs/design/walnuts.md) but takes
+# the values it is given.
 unsupported_shrinkage_dists <- c("hs", "hs_plus", "lasso", "laplace", "product_normal")
 
 refuse_shrinkage_prior <- function(prior) {

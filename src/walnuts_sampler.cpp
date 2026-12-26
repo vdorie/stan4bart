@@ -148,7 +148,7 @@ ParametricModel buildParametricModel(SEXP dataExpr) {
     pm.setWeights(nullptr);
   }
 
-  pm.prior_dist  = getIntElt(dataExpr, "prior_dist");
+  pm.prior_dist  = static_cast<CoefPrior>(getIntElt(dataExpr, "prior_dist"));
   pm.prior_scale = getEigenVec(dataExpr, "prior_scale");
   pm.prior_mean  = getEigenVec(dataExpr, "prior_mean");
   pm.prior_df    = getEigenVec(dataExpr, "prior_df");
@@ -157,6 +157,14 @@ ParametricModel buildParametricModel(SEXP dataExpr) {
       pm.prior_df.size() != pm.K || pm.coef_coordinate_scale.size() != pm.K)
     Rf_error("stan data fields 'prior_scale', 'prior_mean', 'prior_df' and "
              "'coef_coordinate_scale' must each hold one value per coefficient");
+  if (pm.isHorseshoe()) {
+    pm.global_prior_df    = getDoubleElt(dataExpr, "global_prior_df");
+    pm.global_prior_scale = getDoubleElt(dataExpr, "global_prior_scale");
+    pm.slab_df            = getDoubleElt(dataExpr, "slab_df");
+    pm.slab_scale         = getDoubleElt(dataExpr, "slab_scale");
+  } else if (pm.prior_dist == CoefPrior::product_normal) {
+    pm.num_normals = getIntVec(dataExpr, "num_normals");
+  }
 
   if (!pm.is_binary()) {
     pm.prior_dist_for_aux  = getIntElt(dataExpr, "prior_dist_for_aux");

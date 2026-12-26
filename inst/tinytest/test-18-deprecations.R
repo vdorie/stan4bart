@@ -2,8 +2,7 @@
 
 # docs/design/walnuts.md: the shrinkage coefficient
 # priors are refused with an informative R-level error before any C++ is
-# invoked (ParametricModel::finalize() would otherwise throw an uncaught
-# C++ exception - a process abort, not a catchable R error), and the
+# invoked, and the
 # NUTS-specific stan_args controls are accepted-but-ignored with a one-time
 # deprecation warning rather than silently doing nothing.
 
