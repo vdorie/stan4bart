@@ -98,8 +98,19 @@ resolve_parametric_args <- function(exprs, values) {
     }
   }
   refuse_low_df_prior(result$prior)
+  refuse_shrinkage_arguments(result$prior)
   refuse_covariance_prior_kind(result$prior_covariance)
   result
+}
+
+# The constructor a call writes to make a prior's list, by the list's 'dist';
+# NA for a kind no constructor makes.
+prior_constructor_name <- function(prior) {
+  constructor <- c(t = "student_t", normal = "normal", hs = "hs", hs_plus = "hs_plus",
+                   laplace = "laplace", lasso = "lasso", product_normal = "product_normal",
+                   exponential = "exponential", lkj = "lkj", dirichlet = "dirichlet",
+                   R2 = "R2")[prior$dist]
+  if (identical(prior$dist, "t") && isTRUE(all(prior$df == 1))) "cauchy" else unname(constructor)
 }
 
 # The covariance of the random effects takes rstanarm's decov() prior and no
@@ -109,13 +120,8 @@ refuse_covariance_prior_kind <- function(prior_covariance) {
   if (is.list(prior_covariance) && identical(prior_covariance$dist, "decov"))
     return(invisible(NULL))
   given <- if (is.list(prior_covariance) && is.character(prior_covariance$dist)) {
-    dist <- prior_covariance$dist
-    constructor <- c(t = "student_t", normal = "normal", hs = "hs", hs_plus = "hs_plus",
-                     laplace = "laplace", lasso = "lasso", product_normal = "product_normal",
-                     exponential = "exponential", lkj = "lkj", dirichlet = "dirichlet",
-                     R2 = "R2")[dist]
-    if (identical(dist, "t") && isTRUE(all(prior_covariance$df == 1))) constructor <- "cauchy"
-    if (is.na(constructor)) paste0("a '", dist, "' prior") else paste0(constructor, "()")
+    constructor <- prior_constructor_name(prior_covariance)
+    if (is.na(constructor)) paste0("a '", prior_covariance$dist, "' prior") else paste0(constructor, "()")
   } else {
     "a value that is not a prior"
   }
@@ -135,4 +141,67 @@ refuse_low_df_prior <- function(prior) {
   if (is.list(prior) && identical(prior$dist, "t") &&
       (length(prior$df) == 0L || is.numeric(prior$df) && any(prior$df < 1, na.rm = TRUE)))
     stop("student_t() needs df of at least 1", call. = FALSE)
+}
+
+# The coefficient priors that shrink most coefficients toward their location
+# and leave a few large
+shrinkage_dists <- c("hs", "hs_plus", "laplace", "lasso", "product_normal")
+
+# The argument of the prior's constructor that a field of its list holds:
+# hs_plus() keeps its df1 as 'df' and its df2 as 'scale'.
+prior_argument_name <- function(prior, field) {
+  if (identical(prior$dist, "hs_plus") && field %in% c("df", "scale"))
+    c(df = "df1", scale = "df2")[[field]]
+  else field
+}
+
+# Refuses a shrinkage prior whose arguments it cannot take, whether a
+# constructor or the user made the list: the sampler checks no value, and reads
+# the first of several where the prior has one. A length that depends on the
+# number of coefficients is refuse_prior_lengths()'s.
+refuse_shrinkage_arguments <- function(prior) {
+  if (!is.list(prior) || !isTRUE(prior$dist %in% shrinkage_dists)) return(invisible(NULL))
+  need <- function(met, ...) if (!met) stop(prior$dist, "() needs ", ..., call. = FALSE)
+  positive <- function(x) is.numeric(x) && length(x) > 0L && isTRUE(all(x > 0))
+  finite <- function(field)
+    need(!any(is.infinite(prior[[field]])), "a finite ", prior_argument_name(prior, field))
+  # one value for all the coefficients, or one for each
+  need_positive <- function(field) {
+    need(positive(prior[[field]]), "a positive ", prior_argument_name(prior, field))
+    finite(field)
+  }
+  need_one <- function(field) {
+    need(length(prior[[field]]) == 1L && positive(prior[[field]]), field, " to be one positive number")
+    finite(field)
+  }
+
+  if (prior$dist %in% c("hs", "hs_plus")) {
+    need_positive("df")
+    if (prior$dist == "hs_plus") need_positive("scale")
+    for (field in c("global_df", "global_scale", "slab_df", "slab_scale")) need_one(field)
+  } else {
+    need(is.null(prior$location) || all(is.na(prior$location)) || is.numeric(prior$location),
+         "a numeric location")
+    finite("location")
+    # none is the default scale
+    if (!is.null(prior$scale)) need_positive("scale")
+    if (prior$dist == "lasso") need_one("df")
+    if (prior$dist == "product_normal") {
+      need(positive(prior$df) && all(prior$df >= 2 & prior$df == round(prior$df)),
+           "whole-number df of at least 2")
+      finite("df")
+    }
+  }
+}
+
+# Refuses a coefficient prior with a number of values that is neither one nor
+# one for each coefficient.
+refuse_prior_lengths <- function(prior, n_coefs) {
+  for (field in intersect(c("location", "scale", "df"), names(prior))) {
+    n_values <- length(prior[[field]])
+    if (n_values > 1L && n_values != n_coefs)
+      stop(prior_constructor_name(prior), "() has ", n_values, " values of ", prior_argument_name(prior, field),
+           " for ", n_coefs, if (n_coefs == 1L) " coefficient" else " coefficients", "; give 1",
+           if (n_coefs > 1L) paste0(" or ", n_coefs), call. = FALSE)
+  }
 }

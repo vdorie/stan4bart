@@ -1399,7 +1399,7 @@ predict.stan4bartFit <-
 }
 
 # Sampling-phase mean-leapfrog-steps-per-transition value above which the
-# frozen WALNUTS tuning is treated as poor. Derived from a warmup-grid
+# fit is said to have taken many steps per draw. Derived from a warmup-grid
 # measurement (six reference tiers, warmup in {20,50,100,200,400,1000}, two
 # builds): every tier's sampling phase came in at <= 24 once warmup reached
 # the documented floor of 100, while cells below that floor ranged from
@@ -1408,18 +1408,20 @@ predict.stan4bartFit <-
 # band, so it does not fire on any reference tier run at or past the floor.
 mean_leapfrog_warn_threshold <- 30
 
-# Emit the one-line mis-tuning note if any chain's sampling-phase mean
-# leapfrog count exceeds the threshold above. A no-op when the fit has no
-# adaptation record (warmup = 0, or an object predating the diagnostic).
+# Says that a fit took many steps per draw, if any chain's sampling-phase mean
+# leapfrog count exceeds the threshold above. Nothing is said of a fit with no
+# adaptation record (warmup = 0, or an object predating the diagnostic), nor
+# under a shrinkage prior, which takes 40 steps and more where it mixes well.
 warn_if_leapfrog_high <- function(object) {
   mean_leapfrog <- object$adaptation$mean_leapfrog
-  if (is.null(mean_leapfrog) || !any(is.finite(mean_leapfrog)))
+  if (is.null(mean_leapfrog) || !any(is.finite(mean_leapfrog)) ||
+      isTRUE(object$prior$dist %in% shrinkage_dists))
     return(invisible(NULL))
 
   worst <- max(mean_leapfrog, na.rm = TRUE)
   if (worst > mean_leapfrog_warn_threshold) {
     message(sprintf(
-      "parametric sampler tuning looks poor (mean leapfrog steps per transition = %.1f); consider increasing warmup.",
+      "The parametric sampler took many steps per draw (mean %.1f). The posterior may be hard to sample; check the R-hat values in summary().",
       worst))
   }
   invisible(NULL)

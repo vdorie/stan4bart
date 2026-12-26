@@ -446,6 +446,9 @@ stan4bart <-
       check_sampler_diagnostics(result, parametric, length(upar_names))
   }
 
+  # the coefficients' prior as the fit read it; absent where it is flat
+  result$prior <- parametric$prior
+
   mixing <- fit_mixing(result)
   if (length(mixing) > 0L) result$mixing <- mixing
   

@@ -223,19 +223,6 @@ warn_ignored_nuts_args <- function(stan_args) {
   }
 }
 
-# The shrinkage coefficient priors are refused here until their arguments are
-# checked: the parametric model samples them (docs/design/walnuts.md) but takes
-# the values it is given.
-unsupported_shrinkage_dists <- c("hs", "hs_plus", "lasso", "laplace", "product_normal")
-
-refuse_shrinkage_prior <- function(prior) {
-  if (is.list(prior) && isTRUE(prior$dist %in% unsupported_shrinkage_dists)) {
-    stop("prior families hs, hs_plus, lasso, laplace, and product_normal are not ",
-        "supported by the gradient-based sampler; use normal, student_t, or cauchy",
-        call. = FALSE)
-  }
-}
-
 # A coefficient prior's scales as the parametric sampler takes them: an
 # autoscaled prior is stated in units of the response, for a continuous one,
 # and, without QR, per unit of its column, a column of one value counting as
@@ -388,8 +375,6 @@ stan4bart_fit <-
   ok_intercept_dists <- ok_dists[1:3]
   ok_aux_dists <- c(ok_dists[1:3], exponential = "exponential")
 
-  refuse_shrinkage_prior(stan_args$prior)
-
   prior_stuff <- handle_glm_prior(
     stan_args$prior,
     name = "prior",
@@ -402,6 +387,7 @@ stan4bart_fit <-
     link = "identity", 
     ok_dists = ok_dists
   )
+  refuse_prior_lengths(stan_args$prior, nvars.fixef)
   # prior_{dist, mean, scale, df, dist_name, autoscale}, 
   # global_prior_df, global_prior_scale, slab_df, slab_scale
   for (name in names(prior_stuff))
@@ -499,6 +485,8 @@ stan4bart_fit <-
   # that origin, so the units must be of the order of the posterior spread,
   # which a prior wider than the default does not bound. The default's scale
   # is stated in the basis the coefficients are sampled in, below under QR.
+  # hs, hs_plus and product_normal have no scale of a coefficient, and the
+  # sampler does not read this one under them.
   default_prior <- default_prior_coef_gaussian()
   default_coef_scale <-
     coef_prior_scale(rep_len(default_prior$scale, ncol(xtemp)), default_prior$autoscale,

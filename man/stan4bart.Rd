@@ -208,7 +208,7 @@ stan4bart(formula,
   diagnostic is \code{fit$adaptation$mean_leapfrog} (mean leapfrog steps per
   transition during sampling; see \sQuote{Value} below) - a high value
   relative to a well-tuned fit indicates under-warming, and \code{print} and
-  \code{summary} warn when it looks poor.}
+  \code{summary} say so when it is above 30.}
   \item{skip}{one or two positive integers. Every \code{skip} sample will be
   kept, while every other sample will be discarded. If argument is length two,
   the named elements \code{"bart"} for BART and \code{"stan"} for the
@@ -305,31 +305,60 @@ stan4bart(formula,
   \item{bart_args}{optional list, specifying further arguments to BART. See
   details below.}
   \item{prior}{the prior on the fixed effect coefficients, as in
-  \code{stan_glmer} of the \code{rstanarm} package. One of
-  \code{normal(location = 0, scale = NULL, autoscale = FALSE)},
-  \code{student_t(df = 1, location = 0, scale = NULL, autoscale = FALSE)} or
-  \code{cauchy(location = 0, scale = NULL, autoscale = FALSE)}; the default is
-  \code{normal(0, 2.5, autoscale = TRUE)}. A constructor written in the call
-  is read as written, with \code{autoscale = FALSE} unless you set it, as in
-  \code{rstanarm}; only the default prior is autoscaled.
-  \code{NULL} is a flat (improper) prior, as in \code{rstanarm}.
-  \code{student_t} needs \code{df} of at least 1, since its coefficients are
-  drawn through \code{rstanarm}'s approximation to the t distribution, which
-  below 1 is no longer close to the t. The
-  shrinkage families (\code{hs}, \code{hs_plus}, \code{lasso},
-  \code{laplace}, \code{product_normal}) are not supported by the
-  gradient-based sampler and raise an error. The constructor is written in the
+  \code{stan_glmer} of the \code{rstanarm} package; the default is
+  \code{normal(0, 2.5, autoscale = TRUE)}. One of
+  \itemize{
+    \item \code{normal(location = 0, scale = NULL, autoscale = FALSE)}
+    \item \code{student_t(df = 1, location = 0, scale = NULL, autoscale = FALSE)},
+    which needs \code{df} of at least 1, since its coefficients are drawn
+    through \code{rstanarm}'s approximation to the t distribution, which below
+    1 is no longer close to the t
+    \item \code{cauchy(location = 0, scale = NULL, autoscale = FALSE)}
+    \item \code{hs(df = 1, global_df = 1, global_scale = 0.01, slab_df = 4,
+    slab_scale = 2.5)}, the horseshoe: it pulls most coefficients close to zero
+    and leaves the few large ones nearly as they are. A smaller
+    \code{global_scale} pulls all of them harder, and the slab, a t
+    distribution, limits how large one can be
+    \item \code{hs_plus(df1 = 1, df2 = 1, global_df = 1, global_scale = 0.01,
+    slab_df = 4, slab_scale = 2.5)}, the horseshoe with a second scale for each
+    coefficient, which separates small from large more sharply
+    \item \code{laplace(location = 0, scale = NULL, autoscale = FALSE)}, the
+    double exponential distribution, with more mass near its location and in its
+    tails than the normal
+    \item \code{lasso(df = 1, location = 0, scale = NULL, autoscale = FALSE)},
+    the Laplace prior with one more factor in the scale of every coefficient,
+    which is estimated; its prior is chi-square with \code{df} degrees of
+    freedom
+    \item \code{product_normal(df = 2, location = 0, scale = 1)}, the
+    distribution of a product of \code{df} normal variables, a whole number of
+    at least 2
+  }
+  \code{NULL} is a flat (improper) prior, as in \code{rstanarm}. A scale of
+  \code{NULL} is 2.5. An argument that applies to each coefficient,
+  \code{location}, \code{scale}, \code{df}, \code{df1} or \code{df2}, takes one
+  value or one for each; the \code{df} of \code{lasso} and the global and slab
+  arguments take one.
+
+  A constructor written in the call is read as written, with
+  \code{autoscale = FALSE} unless you set it, as in \code{rstanarm}; only the
+  default prior is autoscaled. \code{hs}, \code{hs_plus} and
+  \code{product_normal} read each predictor's units as they are, so put the
+  predictors on one scale first, with \code{\link{scale}}.
+
+  The constructor is written in the
   argument and needs nothing attached, as \code{k = chi(2, Inf)} does in
   \code{bart_args}; a name is bound only where it is called. Passed on through
   a wrapper's \code{...}, it is read where the wrapper's caller wrote it, so a
   local variable there is found, as it is for \code{prior_aux},
-  \code{prior_covariance} and \code{bart_args}. For a binary response
-  under the logit link the scales are \code{rstanarm}'s; under the probit link
+  \code{prior_covariance} and \code{bart_args}.
+
+  For a binary response
+  under the logit link the priors are \code{rstanarm}'s; under the probit link
   \code{stan4bart} does not apply \code{rstanarm}'s probit factor
-  (\code{dnorm(0) / dlogis(0) = 1.596}): the \code{normal}, \code{student_t}
-  and \code{cauchy} priors read their scales with the identity link, as
-  written, so the same call is about 1.6 times narrower than in
-  \code{rstanarm}.}
+  (\code{dnorm(0) / dlogis(0) = 1.596}): every prior reads its scale with the
+  identity link, as written, so a call with a \code{scale} uses one about 1.6
+  times smaller than in \code{rstanarm}. \code{hs} and \code{hs_plus}, which
+  have none, are the same in both.}
   \item{prior_aux}{the prior on the residual standard deviation (continuous
   responses only): \code{exponential(rate = 1, autoscale = TRUE)}, the default,
   \code{normal}, \code{student_t} or \code{cauchy}, as in \code{rstanarm};
@@ -344,13 +373,17 @@ stan4bart(formula,
   \code{student_t()} or \code{lkj()}, is refused.}
   \item{QR}{logical, default \code{FALSE}: whether to fit the fixed effects on
   a QR decomposition of their design matrix, mapped back after sampling. It
-  needs two or more fixed predictors, and changes how the \code{prior} is read
-  as well as the sampler's geometry, as in \code{rstanarm}.}
+  needs two or more fixed predictors. As in \code{rstanarm}, the \code{prior}
+  then applies to the coefficients of the rotated predictors, which are not easy
+  to interpret, so \code{QR = TRUE} is recommended only without an informative
+  prior.}
   \item{adapt_delta}{the acceptance rate the parametric sampler's step size is
   tuned to, a value in \eqn{(0, 1)}, default \code{0.8}. A higher value
-  gives a smaller step size and more gradient evaluations per transition, and
-  is the setting to raise if the parametric block shows divergences; a lower
-  value takes larger, cheaper steps.}
+  gives a smaller step size and more gradient evaluations per transition; a
+  lower value takes larger, cheaper steps. Raise it, to \code{0.95} for
+  example, if R-hat values are high, most often with \code{hs()} and
+  \code{hs_plus()}. The R-hat of a coefficient \code{x} is
+  \code{dbarts::rhat(extract(fit, "fixef", combine_chains = FALSE)["x", , ])}.}
   \item{init_r}{half-width of the interval, centered at zero, that the
   parametric sampler's initial position is drawn from uniformly, on the
   unconstrained scale; at least zero, default \code{2}. The group effects
@@ -858,6 +891,8 @@ stan4bart(formula,
   \item{\code{callback}}{samples returned by an optional callback function}
   
   Other items:
+  \item{\code{prior}}{the prior on the fixed effect coefficients, as the list
+  its constructor makes; absent when it is flat}
   \item{\code{mixing}}{named vector of the split R-hats of the checked
   quantities: \code{sigma}, one \dQuote{\var{group} sd} per grouping factor
   term, and \code{fit}; \code{NA} for one that could not be computed}

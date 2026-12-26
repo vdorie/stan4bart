@@ -7,8 +7,8 @@
 \title{Print and Summarize stan4bart Model Fits}
 \description{
   Print a brief description of a fitted model, or compute and print a short
-  summary of it. Both check the sampling-phase leapfrog-step diagnostic and
-  warn when it suggests the model was under-warmed.
+  summary of it. Both say so when the parametric sampler took many steps per
+  draw.
 }
 \usage{
 \method{print}{stan4bartFit}(x, \dots)
@@ -29,13 +29,15 @@
   \code{object$adaptation$mean_leapfrog}, the mean number of leapfrog
   (gradient evaluation) steps per transition during the sampling phase, per
   chain (see \code{\link{stan4bart}}). When the largest per-chain value
-  exceeds 30, a one-line message is issued: \dQuote{parametric sampler tuning
-  looks poor (mean leapfrog steps per transition = \dots); consider increasing
-  warmup.} A well-tuned fit - one run with at least the default warmup, or
-  with \code{warmup} at or above roughly 100 for large fits with many
-  random-effect levels - should fall well under this value; the message is a
-  cue to lengthen \code{warmup} rather than an error. No message is issued for
-  a fit with no adaptation record, e.g. one run with \code{warmup = 0}.
+  exceeds 30, a one-line message is issued: \dQuote{The parametric sampler took
+  many steps per draw (mean \dots). The posterior may be hard to sample; check
+  the R-hat values in summary().} Most fits stay well under this value. One
+  above it either had too little \code{warmup}, less than roughly 100 for large
+  fits with many random-effect levels, or has a posterior that takes small
+  steps. No message is issued for a fit with no adaptation record, e.g. one run
+  with \code{warmup = 0}, nor under the priors \code{hs}, \code{hs_plus},
+  \code{laplace}, \code{lasso} and \code{product_normal}, where 40 steps and
+  more go with good mixing.
 
   \code{summary} additionally returns an object of class
   \code{summary.stan4bartFit}, printed by \code{print.summary.stan4bartFit},

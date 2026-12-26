@@ -1,9 +1,6 @@
-# stan4bart WALNUTS-era prior scope and control-arg deprecations
+# stan4bart WALNUTS-era control-arg deprecations
 
-# docs/design/walnuts.md: the shrinkage coefficient
-# priors are refused with an informative R-level error before any C++ is
-# invoked, and the
-# NUTS-specific stan_args controls are accepted-but-ignored with a one-time
+# The NUTS-specific stan_args controls are accepted-but-ignored with a one-time
 # deprecation warning rather than silently doing nothing.
 
 source(system.file("common", "friedmanData.R", package = "stan4bart"), local = TRUE)
@@ -26,17 +23,7 @@ fit_call <- function(...) {
       if (startsWith(conditionMessage(w), "lme4 is not installed")) invokeRestart("muffleWarning"))
 }
 
-# shrinkage-family coefficient priors are refused with an informative error
-local({
-  msg <- "not supported by the gradient-based sampler"
-  expect_error(fit_call(prior = hs()), msg)
-  expect_error(fit_call(prior = hs_plus()), msg)
-  expect_error(fit_call(prior = lasso()), msg)
-  expect_error(fit_call(prior = laplace()), msg)
-  expect_error(fit_call(prior = product_normal()), msg)
-})
-
-# supported coefficient priors are unaffected
+# the coefficient priors that have been there all along
 local({
   expect_inherits(fit_call(prior = normal()), "stan4bartFit")
   expect_inherits(fit_call(prior = student_t()), "stan4bartFit")

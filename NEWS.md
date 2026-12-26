@@ -86,9 +86,9 @@
   well-tuned fit signals under-warming - and is exact and draw-neutral (an
   eval counter, not a new sampling path).
 
-* New `print` and `summary` methods for `stan4bartFit` fits. Both warn when
-  the sampling-phase `mean_leapfrog` looks poor ("parametric sampler tuning
-  looks poor ...; consider increasing warmup"), and `?stan4bart` documents a
+* New `print` and `summary` methods for `stan4bartFit` fits. Both say so when
+  the sampling-phase `mean_leapfrog` is above 30 ("The parametric sampler took
+  many steps per draw ..."), and `?stan4bart` documents a
   warmup floor: if `iter` is shortened below the default, keep `warmup` at or
   above roughly 100 for large-`n` fits with many random-effect levels.
 
@@ -463,17 +463,6 @@
   `store = "trees"` or `keep_fits = FALSE` replace `keepTrainingFits = FALSE`.
   `k` given with `leaf.prior` is refused in the words `dbarts` uses.
 
-* The shrinkage coefficient prior families (`hs`, `hs_plus`, `lasso`,
-  `laplace`, `product_normal`) are no longer supported for
-  `prior`. Supplying one now raises an informative error at fit
-  setup ("prior families hs, hs_plus, lasso, laplace, and product_normal are
-  not supported by the gradient-based sampler; use normal, student_t, or
-  cauchy"); previously this reached the sampler and crashed the R session
-  with an uncaught C++ exception. Use `normal`, `student_t`, or `cauchy`
-  instead; the residual-sd (`prior_aux`) and covariance (`prior_covariance`)
-  priors are unaffected - they were already restricted to non-shrinkage
-  families.
-
 * `prior = student_t(df)` now needs `df` of at least 1. A smaller `df`,
   including one passed through `stan_args` as in 0.0-13 (`stan_args =
   list(prior = student_t(0.5))`), stops with "student_t() needs df of at least 1". As in
@@ -489,6 +478,14 @@
   one-chain fit's trees in 0.0-13.1.
 
 ## Bug fixes
+
+* The coefficient priors `hs`, `hs_plus`, `laplace`, `lasso` and
+  `product_normal` now work, for continuous and binary responses. In 0.0-13,
+  for a continuous response, `hs` and `hs_plus` ran and gave wrong answers,
+  `laplace` and `lasso` ended the R session, and `product_normal` was right;
+  for a binary response all but `product_normal` ended the session. A call that
+  used `hs` or `hs_plus` should be run again. An argument that does not fit its
+  prior is refused, as in "hs() needs slab_df to be one positive number".
 
 * The response of a row of weight 0 no longer moves a continuous fit. The
   default priors on the fixed effects and on the residual standard deviation

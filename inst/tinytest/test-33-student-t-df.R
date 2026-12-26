@@ -22,7 +22,7 @@ expect_error(fit_call(prior = student_t(c(1, 0.5))), msg, fixed = TRUE)
 # no df, which the sampler would read as 0
 expect_error(fit_call(prior = student_t(NULL)), msg, fixed = TRUE)
 
-# with no coefficient to apply it to, as the shrinkage priors are refused
+# with no coefficient to apply it to
 expect_error(fit_call(y ~ bart(x1 + x2 + xb), prior = student_t(0.5)), msg, fixed = TRUE)
 
 # before the data are read, so also where no sampling is asked for

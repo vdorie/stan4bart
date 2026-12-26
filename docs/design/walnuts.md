@@ -417,6 +417,10 @@ product_normal no field of the prior is the coefficient's scale, so they sample 
 scale, by the names 0.0-13 used: `global.<j>`, `local.<j>.<k>`, `caux.1`, `mix.1.<k>`,
 `one_over_lambda.1`. Nothing else shows them.
 
+**Surface.** R refuses a value a family cannot take (`refuse_shrinkage_arguments`,
+`refuse_prior_lengths`); the target takes what it is given. `print` and `summary` do not
+remark on the steps per draw under these families, whose good fits take 40 and more.
+
 **Gates.** test-17-gradient.R, part (d): finite differences, the value against the
 densities written out in R, and the stored row read back.
 `benchmarks/R/compare-rstanarm-shrinkage.R` compares the posteriors with rstanarm's.

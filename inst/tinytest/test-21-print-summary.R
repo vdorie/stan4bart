@@ -1,4 +1,4 @@
-# stan4bart print/summary and the mis-tuning diagnostic
+# stan4bart print/summary and the note on many steps per draw
 
 source(system.file("common", "friedmanData.R", package = "stan4bart"), local = TRUE)
 
@@ -35,13 +35,17 @@ expect_true(max(fit$adaptation$mean_leapfrog) < 30)
 expect_equal(length(messagesOf(print(fit))), 0L)
 expect_equal(length(messagesOf(summary(fit))), 0L)
 
-# print and summary warn when mean_leapfrog is inflated
+# print and summary say so when mean_leapfrog is inflated
 local({
   bad_fit <- fit
   bad_fit$adaptation$mean_leapfrog[1] <- 50
-  msg <- "parametric sampler tuning looks poor"
-  expect_true(any(grepl(msg, messagesOf(print(bad_fit)))))
-  expect_true(any(grepl(msg, messagesOf(summary(bad_fit)))))
+  msg <- paste("The parametric sampler took many steps per draw (mean 50.0). The posterior may be hard to sample;",
+               "check the R-hat values in summary().\n")
+  expect_identical(messagesOf(print(bad_fit)), msg)
+  expect_identical(messagesOf(summary(bad_fit)), msg)
+  # not under a prior whose good fits take as many
+  bad_fit$prior <- list(dist = "hs")
+  expect_equal(length(messagesOf(print(bad_fit))), 0L)
 })
 
 # a fit with no adaptation record does not error or warn

@@ -89,7 +89,7 @@ validate_parameter_value <- function(x) {
   if (!is.null(x)) {
     if (!is.numeric(x)) 
       stop(nm, " should be NULL or numeric", call. = FALSE)
-    if (any(x <= 0)) 
+    if (!isTRUE(all(x > 0)))
         stop(nm, " should be positive", call. = FALSE)
   }
   invisible(TRUE)
