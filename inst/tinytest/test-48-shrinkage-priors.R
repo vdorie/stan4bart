@@ -63,14 +63,13 @@ rebuild_beta <- function(rows, prior, sigma) {
       slab <- used_scale(prior, "slab_scale")[k] * sqrt(row("caux", 1L))
       z(k) / sqrt(1 / wide^2 + 1 / slab^2)
     }),
-    laplace = lapply(1:2, function(k) prior$location[k] + used_scale(prior)[k] * z(k)),
-    lasso = lapply(1:2, function(k)
-      prior$location[k] + used_scale(prior)[k] * sqrt(2 * row("mix", 1L, k)) * z(k) * row("one_over_lambda", 1L)),
+    laplace = , lasso = lapply(1:2, function(k)
+      prior$location[k] + used_scale(prior)[k] * z(k) * (if (prior$dist == "lasso") row("one_over_lambda", 1L) else 1)),
     product_normal = list(0 + used_scale(prior)[1L]^2 * z(1L) * z(2L),
                           0.5 + used_scale(prior)[2L]^3 * z(3L) * z(4L) * z(5L)))
 }
 
-latent <- "^(z_beta|global|local|caux|mix|one_over_lambda)\\."
+latent <- "^(z_beta|global|local|caux|one_over_lambda)\\."
 
 for (name in names(priors)) for (response in names(responses)) {
   info <- paste(name, response)
@@ -81,7 +80,7 @@ for (name in names(priors)) for (response in names(responses)) {
   expect_identical(dimnames(fixef)[[1L]], c("x1", "x2"), info = info)
   expect_true(all(is.finite(fixef)) && length(unique(fixef["x1", ])) > 1L, info = info)
   expect_false(any(grepl(latent, rownames(fit$stan))), info = info)
-  expect_false(any(grepl("local|caux|mix\\.|lambda", capture.output(print(summary(fit))))), info = info)
+  expect_false(any(grepl("local|caux|lambda", capture.output(print(summary(fit))))), info = info)
   expect_identical(fit$prior$dist, name, info = info)
 
   new_rows <- data.frame(x1 = c(-1, 1), x2 = 0, xb = 0.5, g = factor(1:2, levels = levels(df$g)))
@@ -125,9 +124,12 @@ for (name in names(priors)) {
   expect_false(any(grepl(latent, dimnames(given$callback)[[1L]])), info = name)
   expect_identical(c(given$callback["beta.1", , ]), c(extract(plain, "fixef")["x1", ]), info = name)
 
-  # many steps are not remarked on
+  # many steps are remarked on under laplace alone, which takes a normal
+  # prior's
   plain$adaptation$mean_leapfrog[] <- 63
-  expect_identical(said(capture.output(print(plain), print(summary(plain)))), character(), info = name)
+  remarks <- said(capture.output(print(plain), print(summary(plain))))
+  expect_true(all(startsWith(remarks, "The parametric sampler took many steps per draw")), info = name)
+  expect_identical(length(remarks) > 0L, name == "laplace", info = name)
 }
 
 # a list made by hand, as rstanarm's constructors make it, is the same prior

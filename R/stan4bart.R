@@ -444,7 +444,7 @@ stan4bart <-
     stan_par_names <- dimnames(result$stan)[[1L]]
     diagnostic_names <- stan_par_names[endsWith(stan_par_names, "__")]
     
-    upar_names <- stan_par_names[grepl("^(?:gamma|z_beta|global|local|caux|mix|one_over_lambda|z_b|z_T|rho|zeta|tau|aux_unscaled)\\.", stan_par_names, perl = TRUE)]
+    upar_names <- stan_par_names[grepl("^(?:gamma|z_beta|global|local|caux|one_over_lambda|z_b|z_T|rho|zeta|tau|aux_unscaled)\\.", stan_par_names, perl = TRUE)]
     tpar_names <- setdiff(stan_par_names, c(diagnostic_names, upar_names))
     
     result$par_names <- list(diagnostic = diagnostic_names, upar = upar_names, tpar = tpar_names)

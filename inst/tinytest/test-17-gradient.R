@@ -143,7 +143,7 @@ latent_names <- function(d) {
          "3" =, "4" = c("global.1", "global.2",
                         paste0("local.", rep(seq_len(if (d$prior_dist == 3L) 2L else 4L), each = d$K), ".", k),
                         "caux.1"),
-         "6" = c(paste0("mix.1.", k), "one_over_lambda.1"),
+         "6" = "one_over_lambda.1",
          character(0))
 }
 num_coef_coordinates <- function(d) num_z(d) + length(latent_names(d))
@@ -560,14 +560,14 @@ shrinkage_oracle <- function(d, par) {
 
   if (d$prior_dist %in% 5:6) {
     # the coordinates' map: a unit of u is coef_coordinate_scale units of beta,
-    # under lasso at latents of 1, from beta = 0, unless that is no smaller than
-    # the prior's scale
+    # under lasso at a one_over_lambda of 1, from beta = 0, unless that is no
+    # smaller than the prior's scale
     ratio <- d$coef_coordinate_scale / d$prior_scale
-    slope <- if (d$prior_dist == 6L) sqrt(2) else 1
-    z <- ifelse(ratio < 1, (d$coef_coordinate_scale * z - d$prior_mean) / (slope * d$prior_scale), ratio * z)
+    z <- ifelse(ratio < 1, (d$coef_coordinate_scale * z - d$prior_mean) / d$prior_scale, ratio * z)
+    lp <- sum(dexp(abs(z), log = TRUE) - log(2)) + sum(u)
+  } else {
+    lp <- sum(dnorm(z, log = TRUE)) + sum(u)
   }
-  # laplace has no latent: its variable is double exponential
-  lp <- (if (d$prior_dist == 5L) sum(dexp(abs(z), log = TRUE) - log(2)) else sum(dnorm(z, log = TRUE))) + sum(u)
   if (d$prior_dist %in% 3:4) {
     lambda <- local(1) * sqrt(local(2))
     lp <- lp + sum(half_normal(c(x[["global.1"]], local(1)))) + sum(inverse_gamma(local(2), d$prior_df)) +
@@ -579,13 +579,13 @@ shrinkage_oracle <- function(d, par) {
     t <- x[["global.1"]] * sqrt(x[["global.2"]]) * d$global_prior_scale * sigma
     c2 <- d$slab_scale^2 * x[["caux.1"]]
     beta <- d$prior_scale * z * t * lambda * sqrt(c2 / (c2 + t^2 * lambda^2))
-  } else if (d$prior_dist == 5L) {
-    beta <- d$prior_mean + d$prior_scale * z
-  } else if (d$prior_dist == 6L) {
-    mix <- unname(x[startsWith(names(x), "mix.")])
-    common <- x[["one_over_lambda.1"]]
-    lp <- lp + sum(dexp(mix, log = TRUE)) + dchisq(common, d$prior_df[1L], log = TRUE)
-    beta <- d$prior_mean + common * d$prior_scale * sqrt(2 * mix) * z
+  } else if (d$prior_dist %in% 5:6) {
+    common <- 1
+    if (d$prior_dist == 6L) {
+      common <- x[["one_over_lambda.1"]]
+      lp <- lp + dchisq(common, d$prior_df[1L], log = TRUE)
+    }
+    beta <- d$prior_mean + common * d$prior_scale * z
   } else {
     of_coef <- rep(seq_len(d$K), d$num_normals)
     beta <- d$prior_mean + as.vector(tapply(d$prior_scale[of_coef] * z, of_coef, prod))
@@ -624,9 +624,11 @@ local({
     points <- shrinkage_points(d)
 
     # the gradient against the value; at the extreme points the value reaches
-    # 1e8, whose rounding a longer step keeps below the tolerance
+    # 1e8, whose rounding a longer step keeps below the tolerance, unless that
+    # step crosses the corner of laplace's and lasso's density, which a shorter
+    # one stays clear of
     worst <- c(moderate = max(vapply(points$moderate, function(par) fd_error(d, par), 0)),
-               extreme = max(vapply(points$extreme, function(par) fd_error(d, par, h = 1e-4), 0)))
+               extreme = max(vapply(points$extreme, function(par) min(fd_error(d, par, h = 1e-4), fd_error(d, par)), 0)))
     cat(sprintf("  FD [%-32s] dim=%2d worst rel err = %.2e, %.2e\n", info, model_dim(d), worst[1L], worst[2L]))
     expect_true(worst[["moderate"]] < fd_tol, info = info)
     expect_true(worst[["extreme"]] < 1e-3, info = info)
@@ -687,30 +689,40 @@ local({
   expect_true(fd_error(d, par) < fd_tol)
 })
 
-# laplace's density is that of rstanarm's laplace, a normal with variance
-# 2 scale^2 mix, mix exponential(1), with mix integrated out.
+# laplace's and lasso's densities are those of rstanarm's, a normal with
+# variance 2 scale^2 mix, mix exponential(1), with mix integrated out; under
+# lasso scale is the coefficient's times one_over_lambda.
 local({
-  d <- shrinkage_data("laplace")
-  flat <- replace(d, c("prior_dist", "coef_coordinate_scale"), list(0L, rep(1, d$K)))
-  par <- gen_point(d, 14L)
-  # the prior's log density at coefficients beta, up to a constant
-  log_prior <- function(beta) {
-    u <- ifelse(d$coef_coordinate_scale < d$prior_scale, beta, beta - d$prior_mean) / d$coef_coordinate_scale
-    C_grad(d, replace(par, 1:4, u))$value - C_grad(flat, replace(par, 1:4, beta))$value
-  }
-  mixture <- function(beta) sum(vapply(1:4, function(k)
-    log(integrate(function(mix) dnorm(beta[k], d$prior_mean[k], d$prior_scale[k] * sqrt(2 * mix)) * dexp(mix), 0, Inf,
-                  rel.tol = 1e-10)$value), 0))
-  at <- list(c(1, -0.5, 0.4, 0.2), c(-3, 1.5, 6, -0.9), c(9, 2.4, -5, 1.6))
-  off <- vapply(at, log_prior, 0) - vapply(at, mixture, 0)
-  expect_equal(off, rep(off[1L], 3L), tolerance = 1e-7)
+  for (family in c("laplace", "lasso")) {
+    d <- shrinkage_data(family)
+    par <- gen_point(d, 14L)
+    latent <- num_z(d) + seq_along(latent_names(d))
+    scale <- d$prior_scale * exp(sum(par[latent]))
+    flat <- replace(d, c("prior_dist", "coef_coordinate_scale"), list(0L, rep(1, d$K)))
+    flat_at <- function(beta) C_grad(flat, c(beta, par[-c(1:4, latent)]))
+    # the prior's log density at coefficients beta, up to a constant
+    log_prior <- function(beta) {
+      z <- (beta - d$prior_mean) / scale
+      origin <- ifelse(d$coef_coordinate_scale < d$prior_scale, d$prior_mean, 0)
+      C_grad(d, replace(par, 1:4, (d$prior_scale * z + origin) / d$coef_coordinate_scale))$value - flat_at(beta)$value
+    }
+    mixture <- function(beta) sum(vapply(1:4, function(k)
+      log(integrate(function(mix) dnorm(beta[k], d$prior_mean[k], scale[k] * sqrt(2 * mix)) * dexp(mix), 0, Inf,
+                    rel.tol = 1e-10)$value), 0))
+    at <- list(c(1, -0.5, 0.4, 0.2), c(-3, 1.5, 6, -0.9), c(9, 2.4, -5, 1.6))
+    off <- vapply(at, log_prior, 0) - vapply(at, mixture, 0)
+    expect_equal(off, rep(off[1L], 3L), tolerance = 1e-7, info = family)
 
-  # its corner: at the location the prior adds nothing to the gradient, and to
-  # either side it pulls back by 1 in the coordinate's unit
-  k <- 1L  # location 0, coordinate scale the prior's
-  slope <- function(u) (C_grad(d, replace(par, k, u))$gradient - C_grad(flat, replace(par, 1:4,
-    C_row(d, replace(par, k, u), FALSE)$row[paste0("beta.", 1:4)]))$gradient * d$prior_scale[k])[k]
-  expect_equal(vapply(c(-1e-3, 0, 1e-3), slope, 0), c(1, 0, -1), tolerance = 1e-9)
+    # its corner: at the location the prior adds nothing to the gradient, and to
+    # either side it pulls back by 1 in the coordinate's unit
+    k <- 1L  # location 0, coordinate scale the prior's
+    slope <- function(u) {
+      at_u <- replace(par, k, u)
+      beta <- C_row(d, at_u, FALSE)$row[paste0("beta.", 1:4)]
+      C_grad(d, at_u)$gradient[k] - flat_at(beta)$gradient[k] * scale[k]
+    }
+    expect_equal(vapply(c(-1e-3, 0, 1e-3), slope, 0), c(1, 0, -1), tolerance = 1e-9, info = family)
+  }
 })
 
 # With no coefficient there is nothing to add: the target is a normal prior's.

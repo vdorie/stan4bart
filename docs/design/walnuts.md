@@ -33,9 +33,9 @@ is the identity and every draw is as it was. Where the coordinate scale is the s
 units of `beta`: `z_beta = r * u_beta + z0` with `z0` the family's preimage of
 `-prior_mean / prior_scale` (`CFt` inverted by Newton for student_t and cauchy) and
 `r = coef_coordinate_scale / (prior_scale * dCFt(z0))`, `dCFt = 1` for the normal.
-laplace takes the normal's map, and lasso the same map read at latents of 1, where its
-slope is `sqrt(2)`. Under a flat prior `beta = coef_coordinate_scale * u_beta`. Under hs,
-hs_plus and product_normal the coordinate is `z_beta` itself.
+laplace takes the normal's map, and lasso the same map read at a `one_over_lambda` of 1.
+Under a flat prior `beta = coef_coordinate_scale * u_beta`. Under hs, hs_plus and
+product_normal the coordinate is `z_beta` itself.
 
 The sampler starts each coordinate uniformly within `init_r` of zero, then centers
 the standardized group effects over their levels (below), and seeds its
@@ -372,29 +372,30 @@ call site, in case WALNUTS or a future handler grows a real diagnostic to plug i
 ## The shrinkage priors
 
 `hs`, `hs_plus`, `laplace`, `lasso` and `product_normal` are continuous.stan's (rstanarm
-2.32.2), sampled in its parameterization but for laplace, whose latent is integrated out
-(below). For a continuous response without weights and
-for logit the target's value differs from rstanarm's `log_prob` by a constant, under
-laplace once the same latent is integrated out of it and under hs_plus once the two global scales nothing reads (below) are set aside. With weights and
-under probit the priors are the same and the likelihood is not: rstanarm's weighted
-Gaussian takes the residual sd to the power `-sum(w) / 2`, and its probit has no latent
-response. The sampler went without these priors at first (Q(b) of the plan) and refused
-their codes.
+2.32.2), sampled in its parameterization but for laplace and lasso, whose latent `mix`
+is integrated out (below). For a continuous response without weights and for logit the
+target's value differs from rstanarm's `log_prob` by a constant, under laplace and lasso
+once `mix` is integrated out of it and under hs_plus once the two global scales nothing
+reads (below) are set aside. With weights and under probit the priors are the same and
+the likelihood is not: rstanarm's weighted Gaussian takes the residual sd to the power
+`-sum(w) / 2`, and its probit has no latent response. The sampler went without these
+priors at first (Q(b) of the plan) and refused their codes.
 
-**State.** Each family is a set of standard normals `z`, under laplace one standard
-double exponential per coefficient, and positive latents, the latents held as logs. With `s` the residual sd or, for a binary response, 1, and `m` and
-`scale` the prior's location and scale:
+**State.** Each family is a set of standard normals `z`, under laplace and lasso one
+standard double exponential per coefficient, and positive latents, the latents held as
+logs. With `s` the residual sd or, for a binary response, 1, and `m` and `scale` the
+prior's location and scale:
 
 | family | coefficient | latents and their priors |
 |---|---|---|
 | hs | `scale_k z_k t L_k sqrt(c2 / (c2 + t^2 L_k^2))`, `t = global_1 sqrt(global_2) global_scale s`, `L_k = local_1k sqrt(local_2k)`, `c2 = slab_scale^2 caux` | `global_1`, `local_1k` half-normal(0, 1); `global_2`, `local_2k`, `caux` inverse-gamma(df / 2, df / 2) at `global_df`, `df_k`, `slab_df` |
 | hs_plus | as hs, `L_k` also times `local_3k sqrt(local_4k)` | as hs; `local_3k` half-normal(0, 1), `local_4k` inverse-gamma at `df2_k` |
 | laplace | `m_k + scale_k z_k`, `z_k` of density `exp(-abs(z_k)) / 2` | none |
-| lasso | `m_k + one_over_lambda scale_k sqrt(2 mix_k) z_k` | `mix_k` exponential(1); one `one_over_lambda`, chi-square(`df_1`) |
+| lasso | `m_k + one_over_lambda scale_k z_k`, `z_k` as under laplace | one `one_over_lambda`, chi-square(`df_1`) |
 | product_normal | `m_k + scale_k^n_k prod_j z_kj`, `n_k = df_k` | none; `Kz = sum(n_k)` |
 
 The segments follow `u_beta` in the order `global` (2), `local` (`num_local` vectors of
-`K`), `caux`, `mix` (`K`), `one_over_lambda`, each empty in the families without it, so
+`K`), `caux`, `one_over_lambda`, each empty in the families without it, so
 the other families' vector and draws are what they were. continuous.stan's `hs_plus`
 declares four global scales, gives a prior to two and reads two; the other two have a
 flat prior on the positive half-line, which makes rstanarm's posterior improper. The
@@ -402,25 +403,16 @@ target holds the two that are read. continuous.stan's hs has no `scale_k` and it
 reads `df2` from `prior_scale`; here `prior_scale` is the scale under every family, 1 for
 a prior read as written, and `df2` has the field `prior_df2`.
 
-**laplace has no latent.** continuous.stan writes it as a normal whose variance is
-exponential, `m_k + scale_k sqrt(2 mix_k) z_k` with `mix_k` exponential(1). Integrating
-`mix_k` out gives the double exponential (Park and Casella 2008, equation 4), which is
-what the target holds: one coordinate per coefficient, log density `-abs(z_k)`, and a
-corner at the location, where the slope is taken as 0. With `mix_k` kept, chains
-disagreed. The default scale is over a hundred posterior sds with 1000 rows, so the data
-fix the product `sqrt(mix_k) z_k` and not its factors: the median size of `z_k` was
-0.003 where `log mix_k` was above 0 and 0.31 where it was below -8. The step in `z_k`
-suits the first, about 0.003 a draw everywhere, so in the second `z_k` stands still on
-one side of 0 while `mix_k` alone moves the coefficient. The coefficient then keeps its
-sign and is drawn from its likelihood times its own size. In one chain of 1000 draws
-that lasted 768: the coefficient's mean was 0.064 and its sd 0.029 there, where that
-rule gives 0.065 and 0.028 and the other chains had 0.037 and 0.034. Neither five times
-the warmup nor `adapt_delta = 0.99` cured it, and a narrower scale did. Where the prior
-is narrower than the likelihood the corner costs something: at a third of its width the
-worst of ten coefficients had 941 effective draws of 4000, against 1621 with `mix_k`.
-lasso keeps its `mix_k`: its `one_over_lambda` brings the common scale down to the size
-of the coefficients, which hides the fault where they are all small and not where one is
-large.
+**laplace and lasso without `mix`.** continuous.stan writes `z_k` as `sqrt(2 mix_k)`
+times a standard normal, `mix_k` exponential(1); the target integrates `mix_k` out (Park
+and Casella 2008, equation 4), which leaves log density `-abs(z_k)`, its slope taken as
+0 at the corner. With `mix_k` kept, the data fix the product alone, so under a scale
+much wider than the posterior the normal is a hundred times larger where `mix_k` is tiny
+than where it is near 1. The sampler's one step suits the second, so in the first the
+normal stands still on one side of 0. The coefficient then keeps its sign, too far from
+its location, for hundreds of draws. Under a prior much narrower than the likelihood the
+corner costs effective draws, about two in five at a third of its width. lasso still
+mixes slowly where one effect is large, `one_over_lambda` and the `z_k` trading.
 
 **The scale from the data.** A coefficient's prior written without a scale, or without
 `slab_scale` under hs and hs_plus, has `autoscale = TRUE`: it is the prior written, on
@@ -461,14 +453,13 @@ derivative in the log sd, `log t` gets `sum G_k w_k`, `log c2` gets
 product of its other factors as its derivative in each, by running products from either
 side, since a factor may be 0.
 
-**Coordinates.** laplace and lasso take the affine map of the wide normal prior. With
-the latent `mix_k` in it, laplace sampled in `z` itself was seen to stick at
-`laplace(0, 1e6)` (3 of 6 fits). For hs, hs_plus and
-product_normal no one field of the prior is the coefficient's scale, so they sample `z`.
+**Coordinates.** laplace and lasso take the affine map of the wide normal prior. For hs,
+hs_plus and product_normal no one field of the prior is the coefficient's scale, so they
+sample `z`.
 
 **Raw rows.** Under `stan4bart.save_raw_parameters` the latents are stored on their own
-scale, by the names 0.0-13 used: `global.<j>`, `local.<j>.<k>`, `caux.1`, `mix.1.<k>`
-(lasso alone), `one_over_lambda.1`. Nothing else shows them.
+scale, by the names 0.0-13 used: `global.<j>`, `local.<j>.<k>`, `caux.1`,
+`one_over_lambda.1`. Nothing else shows them, and there are no `mix` rows.
 
 **Surface.** R refuses a value a family cannot take (`refuse_shrinkage_arguments`,
 `refuse_infinite_arguments`, `refuse_prior_lengths`); the target takes what it is given.
@@ -476,14 +467,15 @@ An infinite `slab_scale` is taken, with `w_k = 1`: the horseshoe without a slab.
 units, it counts as none written, so `1 / s_k` still multiplies the coefficient. `prior_aux`
 follows the same rule: sigma's prior written without a scale, or `exponential()` without
 a rate, is the prior on `s / r`, so its scale is `r`. `print` and `summary` do not
-remark on the steps per draw under these families, whose good fits take 40 and more.
+remark on the steps per draw under these families but laplace, whose good fits take 40
+and more; a laplace fit takes a normal prior's.
 
 **Gates.** test-17-gradient.R, part (d): finite differences, the value against the
 densities written out in R, and the stored row read back; part (e): the moves leave the
-latents alone. It also holds laplace's density against the mixture, integrated
-numerically. test-48-shrinkage-priors.R: `stan4bart()` itself, that the units of the
-response and of a predictor do not matter under any family, and that successive draws
-under laplace's default scale are nearly independent.
+latents alone. It also holds laplace's and lasso's densities against the mixture,
+integrated numerically. test-48-shrinkage-priors.R: `stan4bart()` itself, that the units
+of the response and of a predictor do not matter under any family, and that successive
+draws under laplace's default scale are nearly independent.
 `benchmarks/R/compare-rstanarm-shrinkage.R` compares the posteriors with rstanarm's, the
 scaled ones with rstanarm's under the scaled numbers written by hand.
 

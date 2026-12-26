@@ -33,14 +33,14 @@
 ///
 /// The latents are positive and held as logs. They are, for K > 0,
 ///   hs, hs_plus: global(2), local(num_local * K), caux(1)
-///   lasso:       mix(K), one_over_lambda(1)
+///   lasso:       one_over_lambda(1)
 /// and none for the other families; local holds its first vector's K values,
 /// then its second's. Kz is K but under product_normal, whose coefficient k is
 /// a product of num_normals[k] of them.
 ///
 /// The shrinkage families are continuous.stan's. With s the residual sd or, for
 /// a binary response, 1, m and scale the prior's location and scale, and z
-/// standard normal but where laplace says otherwise:
+/// standard normal but where laplace and lasso say otherwise:
 ///   hs             beta_k = scale_k z_k t L_k sqrt(c2 / (c2 + t^2 L_k^2)),
 ///                  t = global_1 sqrt(global_2) global_prior_scale s,
 ///                  L_k = local_1k sqrt(local_2k), c2 = slab_scale^2 caux,
@@ -52,14 +52,15 @@
 ///                  same priors, local_4k's df being prior_df2[k]
 ///   laplace        beta_k = m_k + scale_k z_k, z_k of density
 ///                  exp(-|z|) / 2
-///   lasso          beta_k = m_k + one_over_lambda scale_k sqrt(2 mix_k) z_k,
-///                  mix_k ~ Exp(1), one_over_lambda ~ chi-square(prior_df[0])
+///   lasso          beta_k = m_k + one_over_lambda scale_k z_k, z_k as under
+///                  laplace, one_over_lambda ~ chi-square(prior_df[0])
 ///   product_normal beta_k = m_k + prod_j (scale_k z_kj)
-/// continuous.stan writes laplace as it does lasso, a normal whose variance is
-/// exponential. Here that variance is integrated out (Park and Casella 2008,
-/// equation 4): under a scale much wider than the posterior z_k's spread given
-/// mix_k changes with mix_k by orders of magnitude, no one step suits it, and
-/// where mix_k is small z_k stands still and beta_k keeps its sign.
+/// continuous.stan writes laplace's and lasso's z_k as sqrt(2 mix_k) times a
+/// standard normal, mix_k ~ Exp(1). Here mix_k is integrated out (Park and
+/// Casella 2008, equation 4): under a scale much wider than the posterior the
+/// normal's spread given mix_k changes with mix_k by orders of magnitude, no one
+/// step suits it, and where mix_k is small the normal stands still and beta_k
+/// keeps its sign.
 /// continuous.stan has no scale_k under hs and hs_plus. It is the unit of the
 /// predictor: t and the slab are then in units of the response, and a column
 /// divided by its spread is a scale_k of 1 over the spread.
@@ -68,7 +69,7 @@
 /// z_beta, so the constant Jacobian leaves the target unchanged. Where the
 /// coordinate scale equals the prior scale the map is the identity. Where it
 /// is narrower, u_beta = 0 is beta = 0 and a unit of u_beta there is
-/// coef_coordinate_scale units of beta, for lasso at latents of 1;
+/// coef_coordinate_scale units of beta, for lasso at a one_over_lambda of 1;
 /// under a flat prior beta = coef_coordinate_scale * u_beta. Under hs, hs_plus
 /// and product_normal, under which prior_scale alone does not set the
 /// coefficient's scale, u_beta is z_beta. See coef_coordinate_scale.
@@ -77,7 +78,6 @@
 #include <cassert>    // assert
 #include <cmath>      // std::exp, std::log, std::log1p, std::sqrt, std::pow, std::fabs
 #include <cstring>    // std::memcpy
-#include <numbers>    // std::numbers::sqrt2
 #include <random>     // std::mt19937_64, std::uniform_real_distribution
 #include <stdexcept>  // std::invalid_argument
 #include <string>     // std::string, std::to_string
@@ -241,7 +241,7 @@ struct ParametricModel {
   Eigen::VectorXd level_direction;
 
   // --- free-vector segment offsets (filled by finalize()) ---
-  int off_u_beta = 0, off_global = 0, off_local = 0, off_caux = 0, off_mix = 0;
+  int off_u_beta = 0, off_global = 0, off_local = 0, off_caux = 0;
   int off_one_over_lambda = 0, off_z_b = 0, off_z_T = 0, off_rho = 0;
   int off_zeta = 0, off_tau = 0, off_aux = 0, dim_ = 0;
   /// \brief The coefficients' standardized values, the sum of num_normals, and
@@ -348,6 +348,11 @@ struct ParametricModel {
   /// \brief hs or hs_plus.
   bool isHorseshoe() const { return prior_dist == CoefPrior::hs || prior_dist == CoefPrior::hs_plus; }
 
+  /// \brief laplace or lasso: z_beta is standard double exponential.
+  bool isDoubleExponential() const {
+    return prior_dist == CoefPrior::laplace || prior_dist == CoefPrior::lasso;
+  }
+
   /// \brief Counts the coefficients' standardized values and lays out their
   ///        segment and that of the prior's latents, up to off_z_b.
   void layoutCoefficients() {
@@ -364,14 +369,12 @@ struct ParametricModel {
     num_local = prior_dist == CoefPrior::hs ? 2 : prior_dist == CoefPrior::hs_plus ? 4 : 0;
 
     const bool horseshoe = isHorseshoe() && K > 0;
-    const bool lasso = prior_dist == CoefPrior::lasso && K > 0;
     off_u_beta          = 0;
     off_global          = off_u_beta + Kz;
     off_local           = off_global + (horseshoe ? 2 : 0);
     off_caux            = off_local + num_local * K;
-    off_mix             = off_caux + (horseshoe ? 1 : 0);
-    off_one_over_lambda = off_mix + (lasso ? K : 0);
-    off_z_b             = off_one_over_lambda + (lasso ? 1 : 0);
+    off_one_over_lambda = off_caux + (horseshoe ? 1 : 0);
+    off_z_b             = off_one_over_lambda + (prior_dist == CoefPrior::lasso && K > 0 ? 1 : 0);
   }
 
   /// \brief Precomputes the affine map from the coefficients' coordinates to
@@ -396,10 +399,7 @@ struct ParametricModel {
       // prior_scale * slope.
       const double target = -prior_mean[k] / prior_scale[k];
       double z0 = target, slope = 1.0;
-      if (prior_dist == CoefPrior::lasso) {
-        slope = std::numbers::sqrt2;
-        z0 = target / slope;
-      } else if (prior_dist == CoefPrior::student_t) {
+      if (prior_dist == CoefPrior::student_t) {
         // without a root to center at, the normal prior's map
         if (solveCFt(target, prior_df[k], z0)) slope = dCFt(z0, prior_df[k]);
         else z0 = target;
@@ -532,8 +532,7 @@ struct ParametricModel {
       emit("z_beta", Kz);
       emit("global", off_local - off_global);
       for (int j = 1; j <= num_local; ++j) emit("local." + std::to_string(j), K);
-      emit("caux", off_mix - off_caux);
-      emit("mix.1", off_one_over_lambda - off_mix);
+      emit("caux", off_one_over_lambda - off_caux);
       emit("one_over_lambda", off_z_b - off_one_over_lambda);
       emit("z_b", q);
       emit("z_T", len_z_T);
@@ -766,8 +765,7 @@ struct ParametricModel {
 
   /// \brief Forms z_beta_, beta_ and dbeta_dz_ at the unconstrained point
   ///        \p par and, under hs and hs_plus, slab_weight_. Given the latents
-  ///        a coefficient is normal with sd dbeta_dz_[k] under hs, hs_plus and
-  ///        lasso.
+  ///        a coefficient is normal with sd dbeta_dz_[k] under hs and hs_plus.
   /// \param aux the residual sd at \p par, 1 for a binary response.
   void transformCoefficients(const Eigen::VectorXd& par, double aux) const {
     z_beta_.resize(Kz); beta_.resize(K); dbeta_dz_.resize(Kz);
@@ -816,9 +814,9 @@ struct ParametricModel {
         break;
       }
       case CoefPrior::lasso: {
-        const double log_common = par[off_one_over_lambda];
+        const double one_over_lambda = std::exp(par[off_one_over_lambda]);
         for (int k = 0; k < K; ++k) {
-          dbeta_dz_[k] = prior_scale[k] * std::numbers::sqrt2 * std::exp(log_common + 0.5 * par[off_mix + k]);
+          dbeta_dz_[k] = one_over_lambda * prior_scale[k];
           beta_[k] = prior_mean[k] + z_beta_[k] * dbeta_dz_[k];
         }
         break;
@@ -849,7 +847,7 @@ struct ParametricModel {
   double reverseCoefficients(const Eigen::VectorXd& par, double& logp, Eigen::VectorXd& grad) const {
     for (int j = 0; j < Kz; ++j) {
       double g = g_beta_[coef_of_z[j]] * dbeta_dz_[j];
-      if (prior_dist == CoefPrior::laplace) {
+      if (isDoubleExponential()) {
         // the density has a corner at 0, where its slope is taken as 0
         g -= (z_beta_[j] > 0.0) - (z_beta_[j] < 0.0);
         logp -= std::fabs(z_beta_[j]);
@@ -873,13 +871,13 @@ struct ParametricModel {
       logp += -0.5 * df * (par[i] + inverse);
       grad[i] = g - 0.5 * df * (1.0 - inverse);
     };
-    // the likelihood's derivative in the log of the coefficient's sd
-    const auto g_log_sd = [&](int k) { return g_beta_[k] * z_beta_[k] * dbeta_dz_[k]; };
+    // the likelihood's derivative in the log of the coefficient's scale
+    const auto g_log_scale = [&](int k) { return g_beta_[k] * z_beta_[k] * dbeta_dz_[k]; };
 
     if (isHorseshoe()) {
       double g_log_t = 0.0, g_log_c2 = 0.0;
       for (int k = 0; k < K; ++k) {
-        const double g = g_log_sd(k), g_log_L = g * slab_weight_[k];
+        const double g = g_log_scale(k), g_log_L = g * slab_weight_[k];
         g_log_t += g_log_L;
         g_log_c2 += 0.5 * g * (1.0 - slab_weight_[k]);
         for (int j = 0; j < num_local; j += 2) {
@@ -893,18 +891,12 @@ struct ParametricModel {
       return g_log_t;
     }
     if (prior_dist == CoefPrior::lasso) {
-      double g_log_common = 0.0;
-      for (int k = 0; k < K; ++k) {
-        const int i = off_mix + k;
-        const double g = g_log_sd(k), mix = std::exp(par[i]);
-        g_log_common += g;
-        logp += par[i] - mix;
-        grad[i] = 0.5 * g + 1.0 - mix;
-      }
+      double g = 0.0;
+      for (int k = 0; k < K; ++k) g += g_log_scale(k);
       const int i = off_one_over_lambda;
       const double x = std::exp(par[i]);
       logp += 0.5 * (prior_df[0] * par[i] - x);
-      grad[i] = g_log_common + 0.5 * (prior_df[0] - x);
+      grad[i] = g + 0.5 * (prior_df[0] - x);
     }
     return 0.0;
   }

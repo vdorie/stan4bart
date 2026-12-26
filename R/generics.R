@@ -1426,11 +1426,12 @@ mean_leapfrog_warn_threshold <- 30
 # Says that a fit took many steps per draw, if any chain's sampling-phase mean
 # leapfrog count exceeds the threshold above. Nothing is said of a fit with no
 # adaptation record (warmup = 0, or an object predating the diagnostic), nor
-# under a shrinkage prior, which takes 40 steps and more where it mixes well.
+# under a shrinkage prior but laplace: the others take 40 steps and more where
+# they mix well, laplace as few as a normal prior.
 warn_if_leapfrog_high <- function(object) {
   mean_leapfrog <- object$adaptation$mean_leapfrog
   if (is.null(mean_leapfrog) || !any(is.finite(mean_leapfrog)) ||
-      isTRUE(object$prior$dist %in% shrinkage_dists))
+      isTRUE(object$prior$dist %in% setdiff(shrinkage_dists, "laplace")))
     return(invisible(NULL))
 
   worst <- max(mean_leapfrog, na.rm = TRUE)

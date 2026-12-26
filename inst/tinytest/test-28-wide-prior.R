@@ -2,7 +2,7 @@
 # a flat prior fits whatever the units of its column, with QR as without. The
 # forest's covariate is unrelated to the response, so the fixed effects'
 # posterior means sit near least squares. The prior scales run from three
-# times the default's to 1.6e7 times; four are centered far from the
+# times the default's to 1.6e7 times; five are centered far from the
 # estimate, two of them in the student_t family, whose map from the sampler's
 # coordinate is not affine. One flat fit measures x1 in thousandths, which
 # makes its coefficient 0.002, and the QR fits measure x2 in ten-thousandths,
@@ -40,6 +40,8 @@ local({
     cauchy_500_1e3 = fit_fixef(df, prior = cauchy(500, 1e3, autoscale = FALSE)),
     laplace_1e8   = fit_fixef(df, prior = laplace(0, 1e8)),
     laplace_500_20 = fit_fixef(df, prior = laplace(500, 20)),
+    lasso_1e8     = fit_fixef(df, prior = lasso(1, 0, 1e8)),
+    lasso_500_20  = fit_fixef(df, prior = lasso(1, 500, 20)),
     flat          = fit_fixef(df, prior = NULL),
     flat_milli    = fit_fixef(df_milli, prior = NULL),
     qr_flat       = fit_fixef(df_qr, prior = NULL, QR = TRUE),
