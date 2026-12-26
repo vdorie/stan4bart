@@ -23,7 +23,8 @@ product_normal <- function(df = 2, location = 0, scale = NULL, autoscale = is.nu
   validate_parameter_value(df)
   validate_parameter_value(scale)
   validate_autoscale(autoscale)
-  nlist(dist = "product_normal", df, location, scale, autoscale)
+  nlist(dist = "product_normal", df, location, scale, autoscale,
+        autoscale_given = !missing(autoscale))
 }
 
 # rstanarm's decov() has no 'autoscale' and reads every column as it is; the

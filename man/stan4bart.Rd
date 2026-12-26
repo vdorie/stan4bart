@@ -431,7 +431,8 @@ stan4bart(formula,
   deviation of \code{age}, and the intercepts' prior is for a clinic at the
   mean \code{age}. A predictor with two values is read as 0 and 1, so a 0/1
   predictor stays as it is, and so do factors. All results are in the units of
-  your data, whatever the prior reads.
+  your data, whatever the prior reads. \code{print} and \code{summary} of the
+  fit show the prior of each term and how it read the predictors.
 
   A term with no intercept, such as \code{(0 + age | clinic)}, or the slope of
   \code{(age || clinic)}, is divided by its standard deviation but not
@@ -990,6 +991,11 @@ stan4bart(formula,
   \code{adjusted_global_scale} and \code{adjusted_slab_scale} for \code{hs}
   and \code{hs_plus}. \code{prior} is \code{NULL} for a model without
   fixed effects, \code{prior_aux} for a binary response}
+  \item{\code{prior_covariance}}{the prior on the covariances of the group
+  effects, as the list \code{decov} makes, for a model with group terms. It also
+  holds \code{predictor_center} and \code{predictor_scale}, lists with one
+  element for each group term: for each column of the term, the value the prior
+  took off it and the one it divided it by, 0 and 1 for a column read as it is}
   \item{\code{mixing}}{named vector of the split R-hats of the checked
   quantities: \code{sigma}, one \dQuote{\var{group} sd} per grouping factor
   term, and \code{fit}; \code{NA} for one that could not be computed}

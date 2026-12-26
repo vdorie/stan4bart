@@ -639,6 +639,8 @@
   old reading, in which the prior applies to the predictor as written, use
   `prior_covariance = decov(autoscale = FALSE)`; a value for each term sets
   them apart. A prior written `rstanarm::decov()` is read in the old way too.
+  `print()` and `summary()` show the prior of each group term and how it read
+  the predictors, and the fit holds it as `fit$prior_covariance`.
   Without an intercept, as in `(0 + year | g)` or `(year || g)`, a predictor is
   scaled and not centered.
 
@@ -647,9 +649,10 @@
   others made up.
 
 * The warning that some predictors are on very different scales, which named a
-  control argument `stan4bart` does not have, is gone. Where `prior` reads a
-  predictor in its own units, as `normal(0, 1)` does, and its standard
-  deviation is over 1000 or under 0.001, a warning names the predictor.
+  control argument `stan4bart` does not have, is gone. A warning now names a
+  predictor of standard deviation under 0.001 that `prior` reads in its own
+  units, as `normal(0, 1)` does, since that can pull its coefficient to zero.
+  Writing `autoscale`, `TRUE` or `FALSE`, in the prior settles it.
 
 * `prior_covariance` given a prior of another kind than `decov()`, such as
   `student_t(0.5)` or `lkj()`, from this package or from rstanarm, now stops,

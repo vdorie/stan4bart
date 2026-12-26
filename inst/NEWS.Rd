@@ -256,7 +256,10 @@
             reading, in which the prior applies to the predictor as written,
             use \code{prior_covariance = decov(autoscale = FALSE)}; a value
             for each term sets them apart. A prior written
-            \code{rstanarm::decov()} is read in the old way too. Without an intercept, as in
+            \code{rstanarm::decov()} is read in the old way too.
+            \code{print()} and \code{summary()} show the prior of each group
+            term and how it read the predictors, and the fit holds it as
+            \code{fit$prior_covariance}. Without an intercept, as in
             \code{(0 + year | g)} or \code{(year || g)}, a predictor is
             scaled and not centered.
       \item A \code{decov()} whose \code{shape} or \code{scale} has neither
@@ -264,9 +267,11 @@
             terms. Some of the values were ignored, or others made up.
       \item The warning that some predictors are on very different scales,
             which named a control argument \code{stan4bart} does not have, is
-            gone. Where \code{prior} reads a predictor in its own units, as
-            \code{normal(0, 1)} does, and its standard deviation is over 1000
-            or under 0.001, a warning names the predictor.
+            gone. A warning now names a predictor of standard deviation under
+            0.001 that \code{prior} reads in its own units, as
+            \code{normal(0, 1)} does, since that can pull its coefficient to
+            zero. Writing \code{autoscale}, \code{TRUE} or \code{FALSE}, in
+            the prior settles it.
       \item \code{prior_covariance} given a prior of another kind than
             \code{decov()}, such as \code{student_t(0.5)}, now stops, naming
             the prior given; it was accepted without being read as a

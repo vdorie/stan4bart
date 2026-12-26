@@ -11,7 +11,7 @@ groups' levels at `x = 0`, on its zero. For a calendar year the intercepts are t
 levels in year 0, with a sd over 100 that the prior forbids, and the slopes are
 shrunk to nothing. In chains on dollars the intercepts were lost.
 
-**The rule** (`group_effect_map`). Each column of a term's design is read by the prior
+**The rule** (`group_column_units`). Each column of a term's design is read by the prior
 as
 
 | column | read as |
@@ -51,7 +51,12 @@ value for each term lets one be literal beside others that are not. A written
 means it, so no warning speaks of units there. A `decov()` list with no `autoscale`,
 which rstanarm's own function makes, is read as rstanarm reads it, as written; it says
 nothing of scaling, so `warn_units_as_written` speaks there, as it does for the fixed
-predictors that `prior` reads in their units. It stands in for lme4's advice to rescale.
+predictors of sd under 0.001 that a `prior` with a written scale and no `autoscale`
+reads in their units. It stands in for lme4's advice to rescale.
+
+**What a fit shows.** `print()` and `summary()` give each term's prior as the call that
+makes it, and each predictor as that prior read it. `fit$prior_covariance` holds the
+list, with the values taken off and divided by.
 
 **Not mended.** `(0 + x | g)` and `(x || g)` still depend on the zero of `x`, as the
 model itself does. In `year * tr` the effect of `tr` is the effect in year 0. One wild

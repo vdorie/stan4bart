@@ -8,8 +8,9 @@
 #       and one term can be read as written beside another that is not;
 #   (4) lme4's first fit reads the same columns: a calendar year does not end
 #       its optimizer at a wrong optimum;
-#   (5) the argument's checks, and the warning for a unit a coefficient
-#       prior reads as written.
+#   (5) the argument's checks, and the warning for a unit a prior reads as
+#       written unasked;
+#   (6) the prior a fit shows and holds.
 # That autoscale = FALSE gives the draws from before the rule is pinned in
 # test-reproducibility.R, and the engine's half is tested in test-17.
 
@@ -37,7 +38,7 @@ as_read <- function(terms, data = df, autoscale = TRUE) {
   reTrms <- parsed(terms, data)$reTrms
   designs <- stan4bart:::group_term_designs(Matrix::t(reTrms$Zt), lengths(reTrms$cnms),
                                             stan4bart:::group_term_levels(reTrms))
-  maps <- stan4bart:::group_effect_maps(reTrms, designs, autoscale)
+  maps <- lapply(stan4bart:::group_term_units(reTrms, designs, autoscale), stan4bart:::group_effect_map)
   Map(function(design, map) unname(design %*% map), designs, maps)
 }
 
@@ -307,11 +308,80 @@ local({
                 startsWith(seen, "'prior_covariance' reads income, rate in their own units, and their standard deviations are 15000, ") &&
                 endsWith(seen, paste("; rescale them, or write prior_covariance = decov() in the call,",
                                      "since rstanarm's decov() takes no autoscale")))
-  # a coefficient prior that reads units names the predictors
-  expect_identical(warned(fixed, prior = normal(0, 1)),
-                   paste("'prior' reads income in its own units, and its standard deviation is 15000;",
-                         "rescale it, or set autoscale = TRUE in the prior"))
-  both <- warned(y ~ bart(w1 + w2) + income + x + rate + (1 | g), prior = normal(0, 1))
-  expect_true(length(both) == 1L &&
-                startsWith(both, "'prior' reads income, rate in their own units, and their standard deviations are 15000, "))
+  # a coefficient prior with a scale and no 'autoscale' names the predictors of
+  # small sd, whose coefficients it pulls to 0, and not those of large sd
+  expect_identical(warned(fixed, prior = normal(0, 1)), character())
+  small <- y ~ bart(w1 + w2) + income + x + rate + (1 | g)
+  for (prior in alist(normal(0, 1), student_t(3, 0, 1), cauchy(0, 1), laplace(0, 1), lasso(1, 0, 1), product_normal(2, 0, 1),
+                      hs(slab_scale = 1), hs_plus(slab_scale = 1))) {
+    info <- deparse(prior)
+    seen <- eval(bquote(warned(small, prior = .(prior))))
+    expect_true(length(seen) == 1L &&
+                  startsWith(seen, "'prior' reads rate in its own units, and its standard deviation is ") &&
+                  endsWith(seen, "; rescale it, or set autoscale = TRUE in the prior, or autoscale = FALSE to keep it as written"),
+                info = info)
+    # 'autoscale' written, either way, says what is wanted
+    for (value in c(TRUE, FALSE)) {
+      prior$autoscale <- value
+      expect_identical(eval(bquote(warned(small, prior = .(prior)))), character(), info = paste(info, value))
+    }
+  }
+})
+
+# (6) the prior a fit shows and holds ----------------------------------------
+
+local({
+  shown <- function(fit) {
+    lines <- lapply(list(fit, summary(fit)), function(x) {
+      out <- capture.output(print(x))
+      out[cumsum(grepl("^prior on \\(", out)) > 0L & grepl("^prior on \\(|^  predictors used: ", out)]
+    })
+    expect_identical(lines[[1L]], lines[[2L]])
+    lines[[1L]]
+  }
+  number <- function(x) format(x, digits = 3L)
+  d <- df
+  d$year <- 2020 + 5 * d$x
+  d$low <- d$x - 10
+  d$dose <- 5 + 5 * d$tr
+  fit <- function(formula, ...)
+    suppressWarnings(stan4bart(formula, d, seed = 3L, cores = 1L, verbose = -1L, chains = 1L, iter = 4L, warmup = 2L,
+                               bart_args = list(n.trees = 3L), ...))
+
+  one <- fit(y ~ bart(w1 + w2) + (1 + year + low + tr + dose | g) + (0 + year | h))
+  expect_identical(shown(one), c(
+    paste0("prior on (1 + year + low + tr + dose | g): decov(regularization = 1, concentration = 1, shape = 1, ",
+           "scale = 1, autoscale = TRUE)"),
+    paste0("  predictors used: (year - ", number(mean(d$year)), ") / ", number(sd(d$year)), ", (low + ",
+           number(-mean(d$low)), ") / ", number(sd(d$low)), ", (dose - 5) / 5"),
+    "prior on (0 + year | h): decov(shape = 1, scale = 1, autoscale = TRUE)",
+    paste0("  predictors used: year / ", number(sd(d$year)))))
+  kept <- one$prior_covariance
+  expect_identical(names(kept$predictor_center), c("1 + year + low + tr + dose | g", "0 + year | h"))
+  expect_identical(names(kept$predictor_scale), names(kept$predictor_center))
+  expect_equal(kept$predictor_center[[1L]],
+               c("(Intercept)" = 0, year = mean(d$year), low = mean(d$low), tr = 0, dose = 5), tolerance = 1e-12)
+  expect_equal(kept$predictor_scale[[1L]],
+               c("(Intercept)" = 1, year = sd(d$year), low = sd(d$low), tr = 1, dose = 5), tolerance = 1e-12)
+  expect_equal(kept$predictor_center[[2L]], c(year = 0))
+  expect_equal(kept$predictor_scale[[2L]], c(year = sd(d$year)), tolerance = 1e-12)
+  expect_true(kept$autoscale)
+
+  # each term shows its own values, and an intercept alone those it reads
+  expect_identical(
+    shown(fit(y ~ bart(w1 + w2) + (1 | g) + (1 + x | h),
+              prior_covariance = decov(2, c(3, 4), c(1, 1.5), c(0.5, 2), autoscale = c(TRUE, FALSE)))),
+    c("prior on (1 | g): decov(shape = 1, scale = 0.5)",
+      "prior on (1 + x | h): decov(regularization = 2, concentration = c(3, 4), shape = 1.5, scale = 2, autoscale = FALSE)"))
+  # one with no 'autoscale', as rstanarm's decov() makes, shows as it was read
+  prior <- stan4bart:::decov()
+  prior$autoscale <- NULL
+  raw <- fit(y ~ bart(w1 + w2) + (1 + x | g), prior_covariance = prior)
+  expect_identical(shown(raw),
+                   "prior on (1 + x | g): decov(regularization = 1, concentration = 1, shape = 1, scale = 1, autoscale = FALSE)")
+  expect_identical(raw$prior_covariance$predictor_scale[[1L]], c("(Intercept)" = 1, x = 1))
+  # no group terms, none to show or hold
+  none <- fit(y ~ x + bart(w1 + w2))
+  expect_identical(shown(none), character())
+  expect_false("prior_covariance" %in% names(none))
 })

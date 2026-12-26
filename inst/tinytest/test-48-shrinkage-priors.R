@@ -309,9 +309,11 @@ expect_true(legacy$prior$autoscale)
 expect_true(legacy$prior_aux$autoscale)
 
 # ---- the prior a fit shows -------------------------------------------------
+# of the coefficients and of sigma; a group term's is test-49's
 shown <- function(fit) {
-  of_print <- grep("prior on| used: ", capture.output(print(fit)), value = TRUE)
-  of_summary <- grep("prior on| used: ", capture.output(print(summary(fit))), value = TRUE)
+  lines <- "^prior on (coefficients|sigma)|^  [a-z_]*(scale|rate) used: "
+  of_print <- grep(lines, capture.output(print(fit)), value = TRUE)
+  of_summary <- grep(lines, capture.output(print(summary(fit))), value = TRUE)
   expect_identical(of_print, of_summary)
   of_print
 }

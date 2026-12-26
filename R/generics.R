@@ -1454,6 +1454,7 @@ summary.stan4bartFit <- function(object, ...)
   result <- list(call = object$call, formula = written_formula(object),
                  family = family_label(object$family),
                  prior = object[["prior"]], prior_aux = object[["prior_aux"]],
+                 prior_covariance = object[["prior_covariance"]],
                  dim = if (!is.null(object$stan)) dim(object$stan)[2L:3L] else NULL,
                  adaptation = object$adaptation[intersect(
                    c("step_size", "mean_leapfrog", "mean_leapfrog_warmup"),

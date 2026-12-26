@@ -289,16 +289,17 @@ level_direction <- function(design) {
   if (residual(direction) > 1e-7) NULL else unname(direction)
 }
 
-# The p x p matrix that takes a group term's design to the one its covariance
-# prior reads, 'design' %*% map, and so the effects the prior is stated for to
-# those of the design. A column that 'numeric' marks is read from its mean and
-# over its standard deviation, on every row; one of two values as 0 and 1; and
-# one of a single value, up to rounding, over that value. The intercept and a
-# factor's columns are read as they are. Reading a column from another value
-# than 0 takes a constant off it, which leaves the model as it is only where
-# the columns read from 0 hold one, as an intercept is and a factor's
-# indicators add up to; elsewhere the column is divided alone.
-group_effect_map <- function(design, numeric) {
+# The value each column of a group term's design is read from by its covariance
+# prior, 'from', and the one it is read over, 'unit'. A column that 'numeric'
+# marks is read from its mean and over its standard deviation, on every row; one
+# of two values as 0 and 1; and one of a single value, up to rounding, over that
+# value. The intercept and a factor's columns are read as they are, from 0 and
+# over 1. Reading a column from another value than 0 takes a constant off it,
+# which leaves the model as it is only where the columns read from 0 hold one,
+# as an intercept is and a factor's indicators add up to; elsewhere the column
+# is divided alone. 'constant' is that combination of the columns read from 0,
+# NULL where no column is moved.
+group_column_units <- function(design, numeric) {
   p <- ncol(design)
   from <- double(p)
   unit <- rep(1, p)
@@ -316,29 +317,32 @@ group_effect_map <- function(design, numeric) {
       unit[j] <- sd(x)
     }
   }
-  map <- diag(1 / unit, p)
   moved <- from != 0
   constant <- if (any(moved) && !all(moved)) level_direction(design[, !moved, drop = FALSE])
-  if (!is.null(constant)) map[!moved, moved] <- -outer(constant, from[moved] / unit[moved])
+  if (is.null(constant)) from <- double(p)
+  list(from = from, unit = unit, constant = constant)
+}
+
+# Each group term's group_column_units(). A term whose 'autoscale' is FALSE, one
+# value or one for each term, has every column read as it is.
+group_term_units <- function(reTrms, designs, autoscale)
+  Map(function(design, numeric, scaled) group_column_units(design, numeric & scaled),
+      designs, reTrms$numeric, rep_len(autoscale, length(designs)))
+
+# The p x p matrix that takes a group term's design to the one its covariance
+# prior reads, 'design' %*% map, and so the effects the prior is stated for to
+# those of the design.
+group_effect_map <- function(units) {
+  map <- diag(1 / units$unit, length(units$unit))
+  moved <- units$from != 0
+  if (any(moved)) map[!moved, moved] <- -outer(units$constant, units$from[moved] / units$unit[moved])
   map
 }
 
-# Each group term's group_effect_map(), and the identity for a term whose
-# 'autoscale' is FALSE, one value or one for each term: its prior reads the
-# columns as they are.
-group_effect_maps <- function(reTrms, designs, autoscale) {
-  autoscale <- rep_len(autoscale, length(designs))
-  lapply(seq_along(designs), function(i)
-    if (autoscale[i]) group_effect_map(designs[[i]], reTrms$numeric[[i]]) else diag(ncol(designs[[i]])))
-}
-
-# Warns of predictors that a prior reads in their own units, though nothing in
-# it says so, where their standard deviations 'sds' are over a thousand or under
-# a thousandth, the sizes at which lme4 speaks of a predictor's scale. 'remedy'
-# ends the sentence.
+# Warns of the predictors of standard deviations 'sds' that a prior reads in
+# their own units, though nothing in it says so. 'remedy' ends the sentence.
 warn_units <- function(argument, sds, remedy) {
-  sds <- sds[sds > 0 & abs(log(sds)) > log(1e3)]
-  sds <- sds[!duplicated(names(sds))]
+  sds <- sds[sds > 0 & !duplicated(names(sds))]
   if (length(sds) == 0L) return(invisible())
   several <- length(sds) > 1L
   warning("'", argument, "' reads ", paste(names(sds), collapse = ", "), " in ",
@@ -348,19 +352,26 @@ warn_units <- function(argument, sds, remedy) {
           ", or ", remedy, call. = FALSE)
 }
 
-# The two priors that can read units unasked: 'prior', unless it is flat or is
-# read on the columns that QR = TRUE makes, which have no unit, and a covariance
-# prior with no 'autoscale', as rstanarm's decov() makes. A 'prior' that is no
-# list is refused by the fit.
+# The two priors that can read units unasked, at the sizes that do harm, of
+# those at which lme4 speaks of a predictor's scale. A 'prior' whose call wrote a
+# scale and no 'autoscale' pulls the coefficient of a predictor of very small sd
+# to nothing, and is only flatter at a large one; under QR = TRUE it reads
+# columns that have no unit. A covariance prior with no 'autoscale', as
+# rstanarm's decov() makes, fails at either end. A 'prior' that is no list is
+# refused by the fit.
 warn_units_as_written <- function(X, reTrms, parametric) {
   prior <- parametric$prior
-  if (length(X) > 0L && is.list(prior) && !isTRUE(prior$autoscale) && !isTRUE(parametric$QR))
-    warn_units("prior", apply(X, 2L, sd), "set autoscale = TRUE in the prior")
+  if (length(X) > 0L && length(prior) > 0L && is.list(prior) && !isTRUE(parametric$QR) &&
+      !isTRUE(prior$autoscale) && !isTRUE(prior$autoscale_given)) {
+    sds <- apply(X, 2L, sd)
+    warn_units("prior", sds[sds < 1e-3],
+               "set autoscale = TRUE in the prior, or autoscale = FALSE to keep it as written")
+  }
   if (length(reTrms) > 0L && is.null(parametric$prior_covariance$autoscale)) {
     designs <- group_term_designs(Matrix::t(reTrms$Zt), lengths(reTrms$cnms), group_term_levels(reTrms))
-    sds <- Map(function(design, names, numeric)
-      setNames(apply(design, 2L, sd), names)[numeric], designs, unname(reTrms$cnms), reTrms$numeric)
-    warn_units("prior_covariance", unlist(sds),
+    sds <- unlist(Map(function(design, names, numeric)
+      setNames(apply(design, 2L, sd), names)[numeric], designs, unname(reTrms$cnms), reTrms$numeric))
+    warn_units("prior_covariance", sds[sds < 1e-3 | sds > 1e3],
                "write prior_covariance = decov() in the call, since rstanarm's decov() takes no autoscale")
   }
 }
@@ -372,7 +383,7 @@ standard_reTrms <- function(reTrms, autoscale) {
   if (length(reTrms) == 0L) return(reTrms)
   Z <- Matrix::t(reTrms$Zt)
   l <- group_term_levels(reTrms)
-  maps <- group_effect_maps(reTrms, group_term_designs(Z, lengths(reTrms$cnms), l), autoscale)
+  maps <- lapply(group_term_units(reTrms, group_term_designs(Z, lengths(reTrms$cnms), l), autoscale), group_effect_map)
   if (all(vapply(maps, function(map) identical(map, diag(nrow(map))), NA))) return(reTrms)
   by_level <- Matrix::bdiag(Map(function(map, levels) kronecker(diag(levels), map), maps, l))
   Zt <- as(as(Matrix::crossprod(by_level, reTrms$Zt), "generalMatrix"), "CsparseMatrix")
@@ -398,7 +409,7 @@ random_effect_data <- function(group, decov, n) {
   t <- length(l)
   parts <- extract_sparse_parts(Z)
   designs <- group_term_designs(Z, p, l)
-  maps <- group_effect_maps(group, designs, decov$autoscale)
+  maps <- lapply(group_term_units(group, designs, decov$autoscale), group_effect_map)
   directions <- Map(function(design, map) level_direction(design %*% map), designs, maps)
   list(t = t, p = as.array(p), l = as.array(l), q = ncol(Z),
        len_theta_L = sum(choose(p, 2), p),
@@ -586,7 +597,7 @@ stan4bart_fit <-
   
   stan_args[c("prior_scale", "slab_scale")] <-
     autoscale_coef_prior(prior_stuff, ss, xtemp, stan_args$QR)[c("prior_scale", "slab_scale")]
-  priors <- used_priors(stan_args, ss, xtemp)
+  priors <- used_priors(stan_args, ss, xtemp, group)
   # dbarts' warning that it reads every row is not passed on under a range the
   # user gave, which replaces the scale it speaks of (eval_bart_spec), so a
   # prior here that reads every row is said here

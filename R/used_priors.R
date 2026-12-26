@@ -1,6 +1,7 @@
 # The priors a fit used, kept in the fit and shown by print() and summary().
 
-# The priors on the coefficients, 'prior', and on sigma, 'prior_aux', read off
+# The priors on the coefficients, 'prior', on sigma, 'prior_aux', and on the
+# covariances of the group effects, 'prior_covariance', read off
 # the resolved arguments once their scales are those the sampler takes. Each is
 # its constructor's list, or one of dist "flat". An autoscaled one adds 'sd_y',
 # for a continuous response, and each scale the data changed, by its name behind
@@ -8,12 +9,13 @@
 # predictor, or under QR by rotated predictor. Under QR 'prior' says so by a
 # 'QR' of TRUE. A model without coefficients has a 'prior' that is NULL, an
 # entry all the same: without one, fit$prior would complete to 'prior_aux'. A
-# model without sigma has no 'prior_aux'.
-used_priors <- function(stan_args, ss, x)
+# model without sigma has no 'prior_aux', and one without group terms no
+# 'prior_covariance'.
+used_priors <- function(stan_args, ss, x, group)
 {
   used <- function(prior, adjusted) {
     if (length(prior) == 0L) return(list(dist = "flat"))
-    prior[c("default", "version")] <- NULL
+    prior[c("default", "version", "autoscale_given")] <- NULL
     if (isTRUE(prior$autoscale)) {
       if (!is.null(ss)) prior$sd_y <- ss
       prior[paste0("adjusted_", names(adjusted))] <- adjusted
@@ -36,7 +38,23 @@ used_priors <- function(stan_args, ss, x)
   if (stan_args$QR && !is.null(result$prior)) result$prior$QR <- TRUE
   if (!is.null(ss))
     result$prior_aux <- used(stan_args$prior_aux, list(scale = as.vector(stan_args$prior_scale_for_aux)))
+  if (length(group) > 0L && length(group$flist) > 0L)
+    result$prior_covariance <- used_covariance_prior(stan_args$prior_covariance, group)
   result
+}
+
+# A covariance prior's list with what each term's prior read its columns from
+# and over: 'predictor_center' and 'predictor_scale', lists by term of values by
+# column, 0 and 1 for one read as it is.
+used_covariance_prior <- function(prior, group)
+{
+  designs <- group_term_designs(Matrix::t(group$Zt), lengths(group$cnms), group_term_levels(group))
+  units <- group_term_units(group, designs, prior$autoscale)
+  by_term <- function(field)
+    setNames(Map(function(unit, names) setNames(unit[[field]], names), units, group$cnms), names(group$Ztlist))
+  prior$predictor_center <- by_term("from")
+  prior$predictor_scale <- by_term("unit")
+  prior
 }
 
 # Values as an argument is written, or, where they have names, listed by them:
@@ -95,5 +113,35 @@ format_prior <- function(prior, of)
   c(call, lines)
 }
 
+# The lines that show the covariance prior: for each group term the call that
+# gives its prior, by the arguments the term reads, and the predictors as that
+# prior read them. A term of one column has no use for a regularization or a
+# concentration, nor one that is an intercept alone for an autoscale.
+format_covariance_prior <- function(prior)
+{
+  p <- lengths(prior$predictor_scale)
+  t <- length(p)
+  first <- cumsum(c(0L, ifelse(p > 1L, p, 0L)))
+  lines <- lapply(seq_len(t), function(i) {
+    values <- list(shape = rep_len(prior$shape, t)[i], scale = rep_len(prior$scale, t)[i])
+    if (p[i] > 1L)
+      values <- c(list(regularization = rep_len(prior$regularization, sum(p > 1L))[sum(p[seq_len(i)] > 1L)],
+                       concentration = rep_len(prior$concentration, first[t + 1L])[first[i] + seq_len(p[i])]), values)
+    arguments <- paste(names(values), "=", vapply(values, format_values, ""))
+    center <- prior$predictor_center[[i]]
+    scale <- prior$predictor_scale[[i]]
+    if (!identical(names(scale), "(Intercept)")) arguments <- c(arguments, paste("autoscale =", rep_len(prior$autoscale, t)[i]))
+    number <- function(x) vapply(x, format, "", digits = 3L)
+    read <- ifelse(center == 0, names(center),
+                   paste0("(", names(center), ifelse(center < 0, " + ", " - "), number(abs(center)), ")"))
+    read <- paste0(read, ifelse(scale == 1, "", paste0(" / ", number(scale))))[center != 0 | scale != 1]
+    if (length(read) > 5L) read <- c(read[1:5], paste("and", length(read) - 5L, "more"))
+    c(paste0("prior on (", names(p)[i], "): decov(", paste(arguments, collapse = ", "), ")"),
+      if (length(read) > 0L) paste0("  predictors used: ", paste(read, collapse = ", ")))
+  })
+  unlist(lines)
+}
+
 format_priors <- function(fit)
-  c(format_prior(fit[["prior"]], "coefficients"), format_prior(fit[["prior_aux"]], "sigma"))
+  c(format_prior(fit[["prior"]], "coefficients"), format_prior(fit[["prior_aux"]], "sigma"),
+    format_covariance_prior(fit[["prior_covariance"]]))

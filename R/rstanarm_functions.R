@@ -35,21 +35,28 @@ default_prior_coef_gaussian = function() {
 # rstanarm reads its default as it is.
 # An infinite slab_scale, the horseshoe without a slab, has no units and so
 # counts as not written: the global scale still follows the predictors.
+# 'autoscale_given' says whether the call wrote 'autoscale', which keeps
+# warn_units_as_written() silent.
 normal <- function(location = 0, scale = NULL, autoscale = is.null(scale)) {
   validate_parameter_value(scale)
   validate_autoscale(autoscale)
-  nlist(dist = "normal", df = NA, location, scale, autoscale)
+  nlist(dist = "normal", df = NA, location, scale, autoscale,
+        autoscale_given = !missing(autoscale))
 }
 
 student_t <- function(df = 1, location = 0, scale = NULL, autoscale = is.null(scale)) {
   validate_parameter_value(scale)
   validate_parameter_value(df)
   validate_autoscale(autoscale)
-  nlist(dist = "t", df, location, scale, autoscale)
+  nlist(dist = "t", df, location, scale, autoscale,
+        autoscale_given = !missing(autoscale))
 }
 
 cauchy <- function(location = 0, scale = NULL, autoscale = is.null(scale)) {
-  student_t(df = 1, location = location, scale = scale, autoscale = autoscale)
+  prior <- student_t(df = 1, location = location, scale = scale, autoscale = autoscale)
+  # student_t() was given one either way
+  prior$autoscale_given <- !missing(autoscale)
+  prior
 }
 
 hs <- function(df = 1, global_df = 1, global_scale = 0.01,
@@ -62,7 +69,8 @@ hs <- function(df = 1, global_df = 1, global_scale = 0.01,
   validate_parameter_value(slab_scale)
   validate_autoscale(autoscale)
   nlist(dist = "hs", df, location = 0, scale = 1, 
-        global_df, global_scale, slab_df, slab_scale, autoscale)
+        global_df, global_scale, slab_df, slab_scale, autoscale,
+        autoscale_given = !missing(autoscale))
 }
 
 hs_plus <- function(df1 = 1, df2 = 1, global_df = 1, global_scale = 0.01,
@@ -77,17 +85,20 @@ hs_plus <- function(df1 = 1, df2 = 1, global_df = 1, global_scale = 0.01,
   validate_autoscale(autoscale)
   # scale gets used as a second df hyperparameter
   nlist(dist = "hs_plus", df = df1, location = 0, scale = df2, global_df, 
-        global_scale, slab_df, slab_scale, autoscale)
+        global_scale, slab_df, slab_scale, autoscale,
+        autoscale_given = !missing(autoscale))
 }
 
 laplace <- function(location = 0, scale = NULL, autoscale = is.null(scale)) {
   validate_autoscale(autoscale)
-  nlist(dist = "laplace", df = NA, location, scale, autoscale)
+  nlist(dist = "laplace", df = NA, location, scale, autoscale,
+        autoscale_given = !missing(autoscale))
 }
 
 lasso <- function(df = 1, location = 0, scale = NULL, autoscale = is.null(scale)) {
   validate_autoscale(autoscale)
-  nlist(dist = "lasso", df, location, scale, autoscale)
+  nlist(dist = "lasso", df, location, scale, autoscale,
+        autoscale_given = !missing(autoscale))
 }
 
 exponential <- function(rate = NULL, autoscale = is.null(rate)) {

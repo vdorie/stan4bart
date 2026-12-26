@@ -25,11 +25,15 @@
   generics.}
 }
 \details{
-  Both \code{print} and \code{summary} show the prior on the coefficients and
-  the one on \code{sigma}. Where the scale came from the data, a second line
+  Both \code{print} and \code{summary} show the prior on the coefficients,
+  the one on \code{sigma}, and the one on the covariance of each group term's
+  effects. Where the scale came from the data, a second line
   gives the scale used, for each predictor, and what it was made from;
   a fit with more than five shows the first five, and the rest are in
-  \code{object$prior} (see \code{\link{stan4bart}}).
+  \code{object$prior} (see \code{\link{stan4bart}}). For a group term, the second
+  line gives each predictor as the prior read it: \code{(age - 45.2) / 10.3} is
+  \code{age} from its mean and over its standard deviation. A predictor that is not
+  on that line was read as it is.
 
   Both \code{print} and \code{summary} examine
   \code{object$adaptation$mean_leapfrog}, the mean number of leapfrog
