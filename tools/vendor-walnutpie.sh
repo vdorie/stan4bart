@@ -13,7 +13,7 @@
 # self-contained copy (walnutpie/, walnutpie.hpp, WALNUTPIE_LICENSE, WALNUTPIE_VERSION)
 # there instead, which is how the result is diffed against what is checked in:
 #
-#   tools/vendor-walnutpie.sh f3c1833 /tmp/v && diff -ru inst/include /tmp/v
+#   tools/vendor-walnutpie.sh <sha> /tmp/v && diff -ru inst/include /tmp/v
 #
 # The patches are the only hand edits carried across updates. Everything else
 # under inst/include/walnutpie/ is upstream verbatim, and a diff that shows anything else means this script is stale.

@@ -41,8 +41,7 @@ sampling configuration: these options are read at every warmup transition.
 
 The option names follow nuts-rs where it has one. Upstream discusses the same failure in walnutpie
 issue #113 and clamps the mass estimate in PR #111; this patch is expected to
-conflict with either and to be re-derived, or replaced by builder calls, at the
-next re-vendoring.
+conflict once that merges and to be re-derived, or replaced by builder calls.
 
 ---
 diff --git a/walnutpie/adam.hpp b/walnutpie/adam.hpp

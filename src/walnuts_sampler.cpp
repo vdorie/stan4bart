@@ -299,9 +299,6 @@ struct WalnutsSampler::Impl {
   Eigen::VectorXd grad;        // scratch for the per-draw re-emission
   double step_size = 0.1;
 
-  // The adapter copies both; they are kept because the seed mass and freeze()
-  // read them.
-  walnutpie::WarmupConfig   warmup_cfg   = walnutpie::WarmupConfigBuilder().build();
   walnutpie::SamplingConfig sampling_cfg = walnutpie::SamplingConfigBuilder().build();
 
   std::optional<Adapter> adapter;   // live during warmup
@@ -415,14 +412,15 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
   // from init_r 30 (n 200) ended more than 4 standard errors off in 15 of 20
   // fits without it and 4 with it, against 6 under Stan's NUTS in 0.0-13.
   const std::size_t warmup_iter = num_warmup > 0 ? static_cast<std::size_t>(num_warmup) : 1;
-  impl_->warmup_cfg = walnutpie::WarmupConfigBuilder()
-                          .min_max_iter(warmup_iter, warmup_iter)
-                          .step_accept_rate_target(step_accept_rate_target)
-                          .early_window(3 * warmup_iter / 10)
-                          .early_gradient_clip(1e6)
-                          .mass_matrix_switch_freq(50)
-                          .unit_first_transition(true)
-                          .build();
+  const walnutpie::WarmupConfig warmup_cfg =
+      walnutpie::WarmupConfigBuilder()
+          .min_max_iter(warmup_iter, warmup_iter)
+          .step_accept_rate_target(step_accept_rate_target)
+          .early_window(3 * warmup_iter / 10)
+          .early_gradient_clip(1e6)
+          .mass_matrix_switch_freq(50)
+          .unit_first_transition(true)
+          .build();
   impl_->sampling_cfg = walnutpie::SamplingConfigBuilder().build();
 
   // Row layout + names. By default only the two LIVE diagnostics (lp__ and
@@ -492,7 +490,7 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
   //
   // The seed only moves the STARTING point of adaptation; the freeze ->
   // fixed-draws lifecycle is untouched.
-  const double mass_smoothing = impl_->warmup_cfg.mass_additive_smoothing();
+  const double mass_smoothing = warmup_cfg.mass_additive_smoothing();
   std::optional<walnutpie::InitChainConfig> init;
   try {
     walnutpie::InitConfig seeded =
@@ -505,7 +503,7 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
     init.emplace(impl_->step_size, impl_->position, Eigen::VectorXd::Ones(dim));
   }
   impl_->adapter.emplace(impl_->rng, impl_->handler, impl_->model, *init,
-                         impl_->warmup_cfg, impl_->sampling_cfg);
+                         warmup_cfg, impl_->sampling_cfg);
 }
 
 WalnutsSampler::~WalnutsSampler() { delete impl_; }
