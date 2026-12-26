@@ -7,11 +7,10 @@ Walnutpie headers (the WALNUTS sampler)
   License:   MIT (see inst/include/WALNUTPIE_LICENSE)
   Copyright: (c) 2025--2026 by the Walnutpie Developers
   Provenance: vendored from https://github.com/flatironinstitute/walnutpie
-              at commit f3c1833117d9d2f76db1671d70d2ce0810ad8436
+              at commit 5710b0334ba69cf0caa35fc02a2338b61d756953
               (see inst/include/WALNUTPIE_VERSION). The headers are upstream
-              verbatim except for one added method, refresh_logp_grad(),
-              without which a target swapped between transitions is scored
-              stale; it is set out in inst/include/WALNUTPIE_VERSION.
+              verbatim except for three patches, set out in
+              inst/include/WALNUTPIE_VERSION.
   The MIT license permits redistribution within a GPL-licensed work; the
   copyright notice and permission notice are retained in WALNUTPIE_LICENSE.
 

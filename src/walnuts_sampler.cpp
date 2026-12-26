@@ -299,8 +299,8 @@ struct WalnutsSampler::Impl {
   Eigen::VectorXd grad;        // scratch for the per-draw re-emission
   double step_size = 0.1;
 
-  // WALNUTS holds these two by const reference; they must outlive the adapter,
-  // hence they are declared before (destroyed after) the adapter/sampler.
+  // The adapter copies both; they are kept because the seed mass and freeze()
+  // read them.
   walnutpie::WarmupConfig   warmup_cfg   = walnutpie::WarmupConfigBuilder().build();
   walnutpie::SamplingConfig sampling_cfg = walnutpie::SamplingConfigBuilder().build();
 
@@ -491,8 +491,7 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
   // identity mass rather than seeding from a non-finite value.
   //
   // The seed only moves the STARTING point of adaptation; the freeze ->
-  // fixed-draws lifecycle is untouched. Config objects are Impl members,
-  // referenced by the adapter, so they outlive it.
+  // fixed-draws lifecycle is untouched.
   const double mass_smoothing = impl_->warmup_cfg.mass_additive_smoothing();
   std::optional<walnutpie::InitChainConfig> init;
   try {

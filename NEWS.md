@@ -41,7 +41,7 @@
 * The parametric conditional (fixed effects, lme4-style random effects, and
   the residual sd for continuous responses) is now drawn with a hand-derived
   analytic log-posterior gradient and the WALNUTS sampler (from the Walnutpie library, vendored from
-  <https://github.com/flatironinstitute/walnutpie>, commit f3c1833; MIT
+  <https://github.com/flatironinstitute/walnutpie>, commit 5710b03; MIT
   licensed, (c) 2025--2026 by the Walnutpie Developers), replacing the
   embedded Stan/NUTS sampler for both continuous and binary response
   families. This is a sampler swap only: the outer BART-vs-parametric Gibbs
