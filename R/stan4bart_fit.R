@@ -375,7 +375,10 @@ stan4bart_fit <-
   # they hold fewer than two distinct values every row is read, as dbarts does,
   # with a warning, for the range it scales the response by.
   y_in <- y[rows_in_likelihood(weights, length(y))]
-  if (length(unique(y_in)) < 2L) y_in <- y
+  n_in <- length(y_in)
+  scale_from_all <- n_in < length(y) && length(unique(y_in)) < 2L
+  if (scale_from_all) y_in <- y
+  range_supplied <- identical(object$range.route, "supplied") && !is.null(range_bart)
 
   x_stuff <- center_x(x, FALSE)
   xtemp <- xbar <- has_intercept <- NULL # R CMD check
@@ -484,6 +487,15 @@ stan4bart_fit <-
   stan_args$prior_scale <-
     coef_prior_scale(stan_args$prior_scale, stan_args$prior_dist > 0L && stan_args$prior_autoscale,
                      ss, xtemp, stan_args$QR)
+  # dbarts' warning that it reads every row is not passed on under a range the
+  # user gave, which replaces the scale it speaks of (eval_bart_spec), so a
+  # prior here that reads every row is said here
+  if (is_gaussian && scale_from_all && range_supplied &&
+      ((stan_args$prior_dist_for_aux > 0L && stan_args$prior_autoscale_for_aux) ||
+       (ncol(xtemp) > 0L && stan_args$prior_dist > 0L && stan_args$prior_autoscale)))
+    warning("fewer than two distinct values of the response are on rows of positive weight (", n_in,
+            " of ", length(y), " rows), so the priors scaled by the response take their scale from all ",
+            length(y), " rows", call. = FALSE)
   # The sampler measures each coefficient in the smaller of its prior's scale
   # and the default prior's, the latter alone under a flat prior, and, where
   # that is the default's, from beta = 0. It starts within init_r units of
@@ -794,7 +806,7 @@ stan4bart_fit <-
   for (name in intersect(c("n.cuts", "useQuantiles"), names(bart_args)))
     cut_args[[name]] <- methods::slot(data.bart, name)
   bart_spec <- eval_bart_spec(spec_call, data.bart, control.bart, bart_env,
-                              identical(object$range.route, "supplied") && !is.null(range_bart))
+                              range_supplied)
   control.bart <- bart_spec$control
   model.bart   <- bart_spec$model
   data.bart    <- bart_spec$data

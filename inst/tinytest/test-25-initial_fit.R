@@ -546,16 +546,31 @@ local({
 
   # rows of positive weight with one distinct value: dbarts's creation warning
   # says the scale and center come from every row, which is false under a pair
-  # the user gave, for it is installed; it still stands without one
+  # the user gave, for it is installed; it still stands without one. Under a
+  # pair the priors scaled by the response still read every row, and one
+  # warning says so, given only where a prior in the model does
   flat <- d
   flat$w <- 0
   flat$w[1:10] <- 1
   flat$y[1:10] <- 2
   seen <- observe(fit_short(plain, flat, weights = w, bart_range = c(-100, 100)))
   expect_identical(seen$value$range.route, "supplied")
+  from_all <- paste0("fewer than two distinct values of the response are on rows of positive weight (10 of ",
+                     n, " rows), so the priors scaled by the response take their scale from all ", n, " rows")
+  expect_identical(seen$warned, from_all)
+  seen <- observe(fit_short(plain, flat, weights = w, bart_range = c(-100, 100), prior = NULL))
+  expect_identical(seen$warned, from_all)
+  seen <- observe(fit_short(plain, flat, weights = w, bart_range = c(-100, 100), prior_aux = NULL))
+  expect_identical(seen$warned, from_all)
+  seen <- observe(fit_short(y ~ (1 | h) + bart(u + v), flat, weights = w, bart_range = c(-100, 100),
+                            prior_aux = NULL))
   expect_identical(seen$warned, character())
+  seen <- observe(fit_short(plain, flat, weights = w, bart_range = c(-100, 100), prior = NULL,
+                            prior_aux = exponential(1, autoscale = FALSE)))
+  expect_identical(seen$warned, character())
+  # without a pair dbarts' warning is the one
   seen <- observe(fit_short(plain, flat, weights = w))
-  expect_true(any(grepl("fewer than two distinct values of the response", seen$warned, fixed = TRUE)))
+  expect_identical(sum(grepl("fewer than two distinct values of the response", seen$warned, fixed = TRUE)), 1L)
 
   # a binary response has no range
   d$yb <- as.double(d$y > median(d$y))

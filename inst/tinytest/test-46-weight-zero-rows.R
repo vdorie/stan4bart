@@ -48,6 +48,31 @@ for (term in names(terms)) for (prior in names(priors)) {
     expect_same_draws(fit_held(held), reference, info = sprintf("continuous, %s, %s, %g", term, prior, held))
 }
 
+# The scale itself: the sd of the responses of positive weight, each counted
+# once whatever its weight, as the default priors hand it to the sampler. Two
+# distinct responses are enough to take it from those rows.
+local({
+  handed_over <- function(data) {
+    captured <- NULL
+    invisible(suppressMessages(trace("stan4bart_fit_chains", where = asNamespace("stan4bart"), print = FALSE,
+                                     tracer = function() captured <<- get("data.stan", parent.frame()))))
+    on.exit(invisible(suppressMessages(untrace("stan4bart_fit_chains", where = asNamespace("stan4bart")))))
+    stan4bart(y ~ bart(u + v) + x, data, weights = w, chains = 1L, cores = 1L, warmup = 1L, iter = 2L,
+              seed = 46L, verbose = -1L, bart_args = list(n.trees = 5L))
+    captured
+  }
+  two <- df
+  two$y[!out] <- rep_len(c(4, 7), sum(!out))
+  for (data in list(df, two)) {
+    data$y[out] <- 999
+    spread <- sd(data$y[!out])
+    handed <- handed_over(data)
+    expect_equal(c(handed$prior_scale_for_aux), spread, tolerance = 1e-12)
+    expect_equal(c(handed$prior_scale), 2.5 * spread / sd(data$x), tolerance = 1e-12)
+    expect_equal(c(handed$coef_coordinate_scale), 2.5 * spread / sd(data$x), tolerance = 1e-12)
+  }
+})
+
 # A binary response takes 0 and 1 alone, in a row of weight 0 as in any other.
 for (link in c("probit", "logistic")) for (term in c("none", "group")) {
   formula <- eval(bquote(yb ~ .(terms[[term]])))

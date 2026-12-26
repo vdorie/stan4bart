@@ -242,7 +242,8 @@ get_samples <- function(expr, include_warmup, only_warmup)
 # dbarts says here that the response's scale and center are taken from every
 # row when fewer than two distinct values are in the likelihood, which is
 # false under a range the user gave: it is installed on the sampler built
-# from this spec. Other warnings pass.
+# from this spec, and stan4bart_fit warns for its own priors. Other warnings
+# pass.
 #
 # dbarts words its warning for a retired name by the function it was written
 # to, dbartsSpec, which a stan4bart caller never called: it was written in
