@@ -87,8 +87,8 @@ lasso <- function(df = 1, location = 0, scale = NULL, autoscale = is.null(scale)
 }
 
 exponential <- function(rate = NULL, autoscale = is.null(rate)) {
-  stopifnot(is.null(rate) || length(rate) == 1)
   validate_parameter_value(rate)
+  if (!is.null(rate) && length(rate) != 1L) stop("rate should be one number", call. = FALSE)
   validate_autoscale(autoscale)
   nlist(dist = "exponential", df = NA, location = NA, scale = if (!is.null(rate)) 1 / rate,
         autoscale)
@@ -330,8 +330,9 @@ center_x <- function(x, sparse) {
   return(nlist(xtemp, xbar, has_intercept))
 }
 
-handle_glm_prior <- function(prior, nvars, default_scale, link,
-                             name = deparse(substitute(prior)),
+# A prior's list, its scale and location filled in (complete_prior), as the
+# fields the sampler reads.
+handle_glm_prior <- function(prior, nvars, name = deparse(substitute(prior)),
                              ok_dists = nlist("normal", student_t = "t", 
                                               "cauchy", "hs", "hs_plus", 
                                               "laplace", "lasso", "product_normal")) {
@@ -350,7 +351,6 @@ handle_glm_prior <- function(prior, nvars, default_scale, link,
   prior_scale <- prior$scale
   prior_mean <- prior$location
   prior_df <- prior$df
-  prior_mean[is.na(prior_mean)] <- 0.0
   prior_df[is.na(prior_df)] <- 1
   prior_df2 <- double(0)
   global_prior_scale <- 0
@@ -367,8 +367,6 @@ handle_glm_prior <- function(prior, nvars, default_scale, link,
     else if (prior_dist_name == "laplace") prior_dist <- 5L
     else if (prior_dist_name == "lasso") prior_dist <- 6L
     else if (prior_dist_name == "product_normal") prior_dist <- 7L
-    prior_scale <- set_prior_scale(prior_scale, default = default_scale, 
-                                   link = link)
   } else if (prior_dist_name %in% c("hs", "hs_plus")) {
     prior_dist <- ifelse(prior_dist_name == "hs", 3L, 4L)
     global_prior_scale <- prior$global_scale
@@ -399,16 +397,6 @@ handle_glm_prior <- function(prior, nvars, default_scale, link,
         slab_df,
         slab_scale,
         prior_autoscale = isTRUE(prior$autoscale))
-}
-
-set_prior_scale <- function(scale, default, link) {
-  stopifnot(is.numeric(default), is.character(link) || is.null(link))
-  if (is.null(scale)) 
-    scale <- default
-  if (isTRUE(link == "probit"))
-    scale <- scale * dnorm(0) / dlogis(0)
-  
-  return(scale)
 }
 
 drop_redundant_dims <- function(data) {

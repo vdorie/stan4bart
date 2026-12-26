@@ -108,7 +108,8 @@ resolve_parametric_args <- function(exprs, values) {
 # A prior's list with the numbers the fit reads where it has none: the scale,
 # the location 0 and a t distribution's df of 1.
 complete_prior <- function(prior, scale = if (identical(prior$dist, "product_normal")) 1 else 2.5) {
-  if (!is.list(prior)) return(prior)
+  # an empty list is a flat prior, as NULL is
+  if (length(prior) == 0L || !is.list(prior)) return(prior)
   if (prior$dist %in% c("hs", "hs_plus")) {
     if (is.null(prior$slab_scale)) prior$slab_scale <- scale
     return(prior)

@@ -5,8 +5,9 @@
 # Each is its constructor's list, or one of dist "flat". An autoscaled one adds
 # 'sd_y', for a continuous response, and each scale the data changed, by its
 # name behind 'adjusted_': the one each coefficient's prior has in the units of
-# the data, by predictor, or under QR by rotated predictor. A model without
-# coefficients, or without sigma, has no such prior.
+# the data, by predictor, or under QR by rotated predictor. Under QR 'prior'
+# says so by a 'QR' of TRUE. A model without coefficients, or without sigma, has
+# no such prior.
 used_priors <- function(stan_args, ss, x)
 {
   used <- function(prior, adjusted) {
@@ -28,6 +29,7 @@ used_priors <- function(stan_args, ss, x)
         list(global_scale = by_coef(stan_args$global_prior_scale * stan_args$prior_scale),
              slab_scale = by_coef(stan_args$slab_scale * stan_args$prior_scale))
       else list(scale = by_coef(stan_args$prior_scale)))
+  if (stan_args$QR && !is.null(result$prior)) result$prior$QR <- TRUE
   if (!is.null(ss))
     result$sigma_prior <- used(stan_args$prior_aux, list(scale = as.vector(stan_args$prior_scale_for_aux)))
   result
@@ -46,12 +48,12 @@ format_values <- function(x, digits = 4L)
   else shown
 }
 
-# The lines that show one of used_priors(): the constructor's call, and a line
+# The lines that show one of used_priors(): the call that gives it, and a line
 # for each scale the data changed, with how.
 format_prior <- function(prior, of)
 {
   if (is.null(prior)) return(character())
-  head <- paste0("prior on ", of, ": ")
+  head <- paste0("prior on ", of, if (isTRUE(prior$QR)) " of the rotated predictors (QR)", ": ")
   if (prior$dist == "flat") return(paste0(head, "flat"))
 
   constructor <- prior_constructor_name(prior)
@@ -68,6 +70,7 @@ format_prior <- function(prior, of)
 
   arguments <- vapply(fields, function(field)
     paste(name_of(field), "=", format_values(shown(field, prior[[field]]))), "")
+  if (isTRUE(prior$autoscale)) arguments <- c(arguments, "autoscale = TRUE")
   call <- paste0(head, constructor, "(", paste(arguments, collapse = ", "), ")")
 
   # the coefficients' own predictors, which a rotation or sigma has not
@@ -85,7 +88,7 @@ format_prior <- function(prior, of)
     lines <- c(lines, paste0("  ", name_of(field), " used: ", format_values(shown(field, adjusted), 3L), " (", rule,
                              if (!is.null(sd_y)) paste0(", sd(y) = ", format(sd_y, digits = 3L)), ")"))
   }
-  c(if (length(lines) > 0L) paste0(call, ", scaled by the data") else call, lines)
+  c(call, lines)
 }
 
 format_priors <- function(fit)

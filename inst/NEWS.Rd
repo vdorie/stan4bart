@@ -175,25 +175,24 @@
             \code{hs} or \code{hs_plus} should be run again. An argument that
             does not fit its prior is refused, as in
             \dQuote{hs() needs slab_df to be one positive number}.
-      \item A prior on the coefficients written without a scale now follows
-            the data, as the default prior does: \code{prior = normal()} has
-            scale 2.5 times the standard deviation of the response over that
-            of each predictor. In 0.0-13 it was 2.5 as it is, which with a
-            response in the thousands pulled every coefficient to nearly zero
-            without a word. Calls with \code{normal()}, \code{student_t()} or
-            \code{cauchy()} and no scale give other results than before; a
-            scale that is written is read as written, and
-            \code{autoscale = FALSE} gives the old reading. \code{hs()},
-            \code{hs_plus()} and \code{product_normal()} gain
-            \code{autoscale}. The same call to \pkg{rstanarm} can be another
-            prior. \code{print()} and \code{summary()} show the priors of the
-            coefficients and of sigma, with the scales used.
-      \item A prior on sigma, \code{prior_aux}, written without a scale follows
-            the data too, as the default does: \code{normal()},
-            \code{student_t()} and \code{cauchy()} have the standard deviation
-            of the response as their scale, where 0.0-13 had 1. A rate written
-            in \code{exponential()} is now read as written; 0.0-13 divided it
-            by that standard deviation, as \code{autoscale = TRUE} does.
+      \item A prior written without a scale now follows the data, as the
+            default prior does. \code{prior = normal()} has scale 2.5 times
+            the standard deviation of the response over that of each
+            predictor, and \code{prior_aux = normal()}, on sigma, the standard
+            deviation of the response. So have \code{student_t()} and
+            \code{cauchy()}, and \code{prior_aux = exponential()} has 1 over
+            it as its rate. In 0.0-13 these calls, written with \pkg{rstanarm}
+            attached, had 2.5 or 1 as it is, which with a response in the tens
+            of thousands pulled every coefficient, or sigma, to nearly zero
+            under \code{normal()}. They give other results now, also where
+            \pkg{rstanarm} is attached, since the names are \pkg{stan4bart}'s
+            own functions in these arguments. \code{autoscale = FALSE} gives
+            the old reading, and so does a prior written
+            \code{rstanarm::normal()}. A scale or rate that is written is read
+            as written, as before. \code{hs()}, \code{hs_plus()} and
+            \code{product_normal()} gain \code{autoscale}. \code{print()} and
+            \code{summary()} show the priors of the coefficients and of sigma,
+            with the scales used.
       \item A fit kept with \code{bart_args = list(keepTrees = TRUE)} and
             saved with \code{saveRDS()} predicts and gives its trees when read
             back. 0.0-13 held the trees only in the session that made the fit,

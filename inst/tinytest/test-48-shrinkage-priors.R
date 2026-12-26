@@ -211,6 +211,11 @@ for (prior in alist(hs(), hs_plus())) {
   expect_same_target(target, eval(bquote(target_of(divided, prior = .(prior)))), info)
 }
 
+# each df of hs_plus reaches the sampler, a value for each coefficient
+target <- target_of(df, prior = hs_plus(c(1, 3), c(4, 2)))
+expect_equal(c(target$prior_df), c(1, 3))
+expect_equal(c(target$prior_df2), c(4, 2))
+
 # So the units of the data do not matter: with the response times 10000, or a
 # predictor times 1000, the posterior is the same in those units, under each
 # prior, with or without QR. Under rstanarm's reading of the same call it is
@@ -267,27 +272,30 @@ number <- function(x) format(x, digits = 3L)
 sd_y <- number(sd(df$y))
 used <- function(x) paste0("x1 ", number(x[1L]), ", x2 ", number(x[2L]))
 expect_identical(shown(fit_call()), c(
-  "prior on coefficients: normal(location = 0, scale = 2.5), scaled by the data",
+  "prior on coefficients: normal(location = 0, scale = 2.5, autoscale = TRUE)",
   paste0("  scale used: ", used(default_by_hand), " (scale * sd(y) / sd(x), sd(y) = ", sd_y, ")"),
-  "prior on sigma: exponential(rate = 1), scaled by the data",
+  "prior on sigma: exponential(rate = 1, autoscale = TRUE)",
   paste0("  rate used: ", number(1 / sd(df$y)), " (rate / sd(y), sd(y) = ", sd_y, ")")))
 expect_identical(shown(fit_call(prior = hs(c(1, 3)), prior_aux = exponential(2))), c(
   paste0("prior on coefficients: hs(df = c(1, 3), global_df = 1, global_scale = 0.01, slab_df = 4, ",
-         "slab_scale = 2.5), scaled by the data"),
+         "slab_scale = 2.5, autoscale = TRUE)"),
   paste0("  global_scale used: ", used(0.01 / sd_x), " (global_scale / sd(x))"),
   paste0("  slab_scale used: ", used(default_by_hand), " (slab_scale * sd(y) / sd(x), sd(y) = ", sd_y, ")"),
   "prior on sigma: exponential(rate = 2)"))
 expect_identical(shown(fit_call(prior = product_normal(3), prior_aux = NULL)), c(
-  "prior on coefficients: product_normal(df = 3, location = 0, scale = 1), scaled by the data",
+  "prior on coefficients: product_normal(df = 3, location = 0, scale = 1, autoscale = TRUE)",
   paste0("  scale used: ", used(unit^(1 / 3)), " (scale * (sd(y) / sd(x))^(1 / df), sd(y) = ", sd_y, ")"),
   "prior on sigma: flat"))
-expect_identical(shown(fit_call(prior = normal(), QR = TRUE))[2L],
-                 paste0("  scale used: ", number(2.5 * sd(df$y)), " (scale * sd(y), sd(y) = ", sd_y, ")"))
+expect_identical(shown(fit_call(prior = normal(), QR = TRUE))[1:2], c(
+  "prior on coefficients of the rotated predictors (QR): normal(location = 0, scale = 2.5, autoscale = TRUE)",
+  paste0("  scale used: ", number(2.5 * sd(df$y)), " (scale * sd(y), sd(y) = ", sd_y, ")")))
+expect_identical(shown(fit_call(prior = NULL, QR = TRUE))[1L],
+                 "prior on coefficients of the rotated predictors (QR): flat")
 expect_identical(shown(fit_call(prior_aux = student_t(3)))[3:4], c(
-  "prior on sigma: student_t(df = 3, location = 0, scale = 1), scaled by the data",
+  "prior on sigma: student_t(df = 3, location = 0, scale = 1, autoscale = TRUE)",
   paste0("  scale used: ", sd_y, " (scale * sd(y), sd(y) = ", sd_y, ")")))
 expect_identical(shown(fit_call(prior_aux = exponential(2, autoscale = TRUE)))[3:4], c(
-  "prior on sigma: exponential(rate = 2), scaled by the data",
+  "prior on sigma: exponential(rate = 2, autoscale = TRUE)",
   paste0("  rate used: ", number(2 / sd(df$y)), " (rate / sd(y), sd(y) = ", sd_y, ")")))
 # as written
 expect_identical(shown(fit_call(prior = hs_plus(2, 3, slab_scale = 1), prior_aux = cauchy(0, 2))), c(
@@ -296,18 +304,21 @@ expect_identical(shown(fit_call(prior = hs_plus(2, 3, slab_scale = 1), prior_aux
 expect_identical(shown(fit_call(prior = NULL))[1L], "prior on coefficients: flat")
 expect_identical(shown(fit_call(prior = NULL, prior_aux = NULL)),
                  c("prior on coefficients: flat", "prior on sigma: flat"))
+# as is an empty list
+expect_identical(shown(fit_call(prior = list(), prior_aux = list())),
+                 c("prior on coefficients: flat", "prior on sigma: flat"))
 # a binary response has no sigma, and a model without coefficients no prior on
 # them
 expect_identical(shown(binary(quote(laplace()))), c(
-  "prior on coefficients: laplace(location = 0, scale = 2.5), scaled by the data",
+  "prior on coefficients: laplace(location = 0, scale = 2.5, autoscale = TRUE)",
   paste0("  scale used: ", used(2.5 / sd_x), " (scale / sd(x))")))
 expect_identical(shown(fit_call(y ~ (1 | g) + bart(xb), prior_aux = exponential(1))),
                  "prior on sigma: exponential(rate = 1)")
 # five of many coefficients, and nothing for a fit saved before there was a record
 many <- fit_call(y ~ poly(x1, 7) + bart(xb), prior = laplace(1:7 / 10))
 expect_identical(shown(many)[1L],
-                 paste0("prior on coefficients: laplace(location = c(0.1, 0.2, 0.3, 0.4, 0.5, ...), scale = 2.5), ",
-                        "scaled by the data"))
+                 paste0("prior on coefficients: laplace(location = c(0.1, 0.2, 0.3, 0.4, 0.5, ...), scale = 2.5, ",
+                        "autoscale = TRUE)"))
 expect_equal(length(many$prior$adjusted_scale), 7L)
 many$prior$adjusted_scale[] <- 1:7
 expect_true(grepl("poly(x1, 7)5 5, and 2 more (scale * sd(y) / sd(x)", shown(many)[2L], fixed = TRUE))
@@ -337,6 +348,7 @@ refused(quote(fit_call(prior = lasso(df = -1))), "lasso() needs df to be one pos
 refused(quote(fit_call(prior = lasso(df = 1:2))), "lasso() needs df to be one positive number")
 refused(quote(fit_call(prior = lasso(scale = c(1, 0)))), "lasso() needs a positive scale")
 refused(quote(fit_call(prior = product_normal(df = 2.5))), "product_normal() needs whole-number df of at least 1")
+refused(quote(fit_call(prior_aux = exponential(c(1, 2)))), "rate should be one number")
 refused(quote(fit_call(prior = product_normal(autoscale = NA))), "autoscale should be TRUE or FALSE")
 # before the data are read
 refused(quote(stan4bart(y ~ x1 + bart(xb), df, iter = 0, prior = laplace(0, -1))), "laplace() needs a positive scale")

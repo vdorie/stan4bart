@@ -317,14 +317,15 @@ stan4bart(formula,
     \item \code{cauchy(location = 0, scale = NULL, autoscale = is.null(scale))}
     \item \code{hs(df = 1, global_df = 1, global_scale = 0.01, slab_df = 4,
     slab_scale = NULL, autoscale = is.null(slab_scale))}, the horseshoe: it
-    pulls most coefficients close to zero and leaves a few large ones nearly as they are, as long as those are not
-    large beside \code{slab_scale}. A smaller \code{global_scale} pulls all of
-    them harder, and the slab, a t distribution with \code{slab_df} degrees of
-    freedom and scale \code{slab_scale}, limits how large one can be
+    pulls most coefficients close to zero and leaves a few large ones nearly as
+    they are, as long as those are not large beside \code{slab_scale}. A smaller
+    \code{global_scale} pulls all of them harder, and the slab, a t
+    distribution with \code{slab_df} degrees of freedom and scale
+    \code{slab_scale}, limits how large one can be
     \item \code{hs_plus(df1 = 1, df2 = 1, global_df = 1, global_scale = 0.01,
     slab_df = 4, slab_scale = NULL, autoscale = is.null(slab_scale))}, the
-    horseshoe with a second scale for each
-    coefficient, which separates small from large more sharply
+    horseshoe with a second scale for each coefficient, which separates small
+    from large more sharply
     \item \code{laplace(location = 0, scale = NULL,
     autoscale = is.null(scale))}, the
     double exponential distribution, with more mass near its location and in its
@@ -367,8 +368,9 @@ stan4bart(formula,
 
   So a prior written without a scale can differ from the one the same call has
   in \code{rstanarm}, which takes 2.5 or 1 as it is; add
-  \code{autoscale = FALSE} for that prior. A prior made by a function of
-  \code{rstanarm} itself is read as \code{rstanarm} reads it.
+  \code{autoscale = FALSE} for that prior. The names above are
+  \code{stan4bart}'s own functions also where \code{rstanarm} is attached; a
+  prior written \code{rstanarm::normal()} is read as \code{rstanarm} reads it.
 
   The constructor is written in the
   argument and needs nothing attached, as \code{k = chi(2, Inf)} does in
@@ -377,13 +379,13 @@ stan4bart(formula,
   local variable there is found, as it is for \code{prior_aux},
   \code{prior_covariance} and \code{bart_args}.
 
-  For a binary response
-  under the logit link the priors are \code{rstanarm}'s; under the probit link
-  \code{stan4bart} does not apply \code{rstanarm}'s probit factor
-  (\code{dnorm(0) / dlogis(0) = 1.596}): every prior reads its scale with the
-  identity link, as written, so a call with a \code{scale} uses one about 1.6
-  times smaller than in \code{rstanarm}. \code{hs} and \code{hs_plus}, which
-  have none, are the same in both.}
+  For a binary response a prior whose scale is written, or that has
+  \code{autoscale = FALSE}, is \code{rstanarm}'s under the logit link. Under
+  the probit link \code{stan4bart} does not apply \code{rstanarm}'s probit
+  factor (\code{dnorm(0) / dlogis(0) = 1.596}), so such a prior has a scale
+  about 1.6 times smaller than in \code{rstanarm}; \code{hs} and
+  \code{hs_plus}, to which \code{rstanarm} does not apply it either, are the
+  same in both.}
   \item{prior_aux}{the prior on the residual standard deviation (continuous
   responses only): \code{exponential(rate = NULL, autoscale = is.null(rate))},
   the default, or \code{normal}, \code{student_t} or \code{cauchy}, of which
@@ -403,10 +405,10 @@ stan4bart(formula,
   \item{QR}{logical, default \code{FALSE}: whether to fit the fixed effects on
   a QR decomposition of their design matrix, mapped back after sampling. It
   needs two or more fixed predictors. As in \code{rstanarm}, the \code{prior}
-  then applies to the coefficients of the rotated predictors, whose standard
-  deviations are 1 where the prior follows the data. They are not easy
-  to interpret, so \code{QR = TRUE} is recommended only without an informative
-  prior.}
+  then applies to the coefficients of the rotated predictors. Where the prior
+  follows the data, each of these predictors has a standard deviation of 1. The
+  coefficients are not easy to interpret, so \code{QR = TRUE} is recommended
+  only without an informative prior.}
   \item{adapt_delta}{the acceptance rate the parametric sampler's step size is
   tuned to, a value in \eqn{(0, 1)}, default \code{0.8}. A higher value
   gives a smaller step size and more gradient evaluations per transition; a
@@ -923,7 +925,8 @@ stan4bart(formula,
   Other items:
   \item{\code{prior}, \code{sigma_prior}}{the priors on the fixed effect
   coefficients and on the residual standard deviation, each as the list its
-  constructor makes, with \code{dist} \code{"flat"} for a flat one. One scaled
+  constructor makes, with \code{dist} \code{"flat"} for a flat one, and
+  \code{QR} \code{TRUE} under \code{QR = TRUE}. One scaled
   by the data also holds the standard deviation of the response,
   \code{sd_y}, and the scales used, \code{adjusted_scale}, or
   \code{adjusted_global_scale} and \code{adjusted_slab_scale} for \code{hs}

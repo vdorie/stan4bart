@@ -220,31 +220,24 @@
   with R's "NAs produced" warning, and a fixed seed's draws on such fits
   change.
 
-* A prior on the coefficients written without a scale now follows the data, as
-  the default prior does: `prior = normal()` has scale 2.5 times the standard
-  deviation of the response over that of each predictor. In 0.0-13 it was 2.5
-  as it is, so with a response in the thousands every coefficient was pulled to
-  nearly zero without a word. A call with `normal()`, `student_t()` or
-  `cauchy()` and no scale therefore gives other results than in 0.0-13; a scale
-  that is written is read as written, as before, and `autoscale = FALSE` gives
-  the old reading. This holds for every prior on the coefficients, for `hs()`
-  and `hs_plus()` where no `slab_scale` is written, and `hs()`, `hs_plus()` and
-  `product_normal()` gain the argument `autoscale`. The same call to `rstanarm`
-  can be another prior. The prior on sigma follows the same rule, below. `print()` and `summary()` now show the prior of the
-  coefficients and that of sigma, with the scales used, and the fit holds them
-  as `fit$prior` and `fit$sigma_prior`.
+* A prior written without a scale now follows the data, as the default prior
+  does. `prior = normal()` has scale 2.5 times the standard deviation of the
+  response over that of each predictor, and `prior_aux = normal()`, on sigma,
+  the standard deviation of the response. So have `student_t()` and `cauchy()`,
+  and `prior_aux = exponential()` has 1 over it as its rate. In 0.0-13 these
+  calls, written with `rstanarm` attached, had 2.5 or 1 as it is, so with a
+  response in the tens of thousands `normal()` pulled every coefficient, or
+  sigma, to nearly zero without a word. They give other results now, also where
+  `rstanarm` is attached, since the names are `stan4bart`'s own functions in
+  these arguments. `autoscale = FALSE` gives the old reading, and so does a
+  prior written `rstanarm::normal()`. A scale or rate that is written is read
+  as written, as before.
 
-* A prior on sigma, `prior_aux`, written without a scale follows the data too:
-  `normal()`, `student_t()` and `cauchy()` have the standard deviation of the
-  response as their scale, and `exponential()` 1 over it as its rate, as the
-  default does. In 0.0-13 the first three had a scale of 1 as it is, and so had
-  `rstanarm::exponential()`, still read so: with a response in the tens of
-  thousands `normal()` pulled sigma to a hundredth of its size, and the
-  coefficients with it.
-  0.0-13's own `exponential()` was scaled by the response whether or not a rate
-  was written; now a rate that is written is read as written, so
-  `exponential(2)` is a rate of 2 in the response's units, and
-  `exponential(2, autoscale = TRUE)` is what it was.
+  The rule holds for every prior on the coefficients, for `hs()` and
+  `hs_plus()` where no `slab_scale` is written; these two and
+  `product_normal()` gain the argument `autoscale`. `print()` and `summary()`
+  now show the prior of the coefficients and that of sigma, with the scales
+  used, and the fit holds them as `fit$prior` and `fit$sigma_prior`.
 
 ## Deprecated
 
