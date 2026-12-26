@@ -21,6 +21,11 @@ resolve_bart_range <- function(bart_range)
 
 format_range <- function(x) vapply(x, format, "", digits = 6L)
 
+# The rows in the likelihood, of n: those of positive weight, or every row of
+# a fit without weights.
+rows_in_likelihood <- function(weights, n)
+  if (length(weights) > 0L) which(weights > 0) else seq_len(n)
+
 # The rows an initial fit reads, the kept rows of positive weight, with their
 # weights, and what the user's offset stands for: under an 'offset_type' other
 # than "default" it replaces a part of the model, and with no offset the type
@@ -30,7 +35,7 @@ format_range <- function(x) vapply(x, format, "", digits = 6L)
 initial_fit_rows <- function(object)
 {
   weights <- object$weights
-  rows_in <- if (length(weights) > 0L) which(weights > 0) else seq_along(object$y)
+  rows_in <- rows_in_likelihood(weights, length(object$y))
   has_offset <- length(object$offset) > 0L && any(object$offset != 0)
   offset_type <- if (has_offset) object$offset_type else "default"
   offset <- if (has_offset && offset_type != "bart") as.vector(object$offset) else NULL
@@ -486,9 +491,8 @@ regression_name <- function(family)
 # end on the first row of positive weight and the upper on every other row.
 bart_range_vector <- function(pair, weights, n)
 {
-  rows_in <- if (length(weights) > 0L) which(weights > 0) else seq_len(n)
   result <- rep_len(pair[2L], n)
-  result[rows_in[1L]] <- pair[1L]
+  result[rows_in_likelihood(weights, n)[1L]] <- pair[1L]
   result
 }
 

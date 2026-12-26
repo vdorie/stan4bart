@@ -128,7 +128,14 @@ stan4bart(formula,
   response. The initial fit
   for \code{bart_range} reads the rows complete in the BART predictors.
   \code{weights} and \code{offset} are used as double precision numbers
-  whatever type they are given in. For a binary
+  whatever type they are given in. A continuous row of weight \eqn{w} has
+  residual variance \eqn{\sigma^2 / w}{sigma^2 / w}. A row of weight 0 is left
+  out of the likelihood, so its
+  response changes no other row's draws and no parameter's; its predictors still
+  help set the splits and the scales of the priors, and it still receives
+  a fitted value. Where the rows of positive weight hold fewer than two
+  distinct responses, every row's response is read to scale the priors, as in
+  \code{\link[dbarts]{dbarts}}, with a warning. For a binary
   response, under either link, \code{weights} follow \code{\link[dbarts]{dbarts}}'s probit rule:
   weights identically 1 are treated as absent, weights that are all 0 and 1
   name the rows in the data set, which the BART component's engine reads as
@@ -326,7 +333,7 @@ stan4bart(formula,
   written in the call is read as written: \code{exponential(rate = 1)} has
   \code{autoscale = FALSE}, as in \code{rstanarm}, and fits the rate as
   given; write \code{autoscale = TRUE} to scale it by the standard deviation
-  of the response.}
+  of the response over the rows of positive weight.}
   \item{prior_covariance}{the prior on the random effect covariance matrices:
   \code{decov(regularization = 1, concentration = 1, shape = 1, scale = 1)},
   the default and the only choice; a prior of another kind, such as

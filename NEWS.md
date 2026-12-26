@@ -492,6 +492,12 @@
 
 ## Bug fixes
 
+* The response of a row of weight 0 no longer moves a continuous fit. The
+  default priors on the fixed effects and on the residual standard deviation
+  took their scales from the standard deviation of every row's response; they
+  now read the rows of positive weight, as `dbarts` does. Such fits change;
+  fits without weights of 0 draw as before.
+
 * A formula given as a string is fit; 0.0-13.1 stopped with "bart model
   requires a response variable".
 

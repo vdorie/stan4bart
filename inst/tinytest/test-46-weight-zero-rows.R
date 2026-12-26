@@ -1,0 +1,59 @@
+# A row of weight 0 has no say in a fit through its response: whatever that
+# response holds, every other row and every parameter draws the same, to the
+# last bit. A fit reads it in its own fitted value alone, which the rounding of
+# the BART component's residuals reaches there and nowhere else.
+
+set.seed(46)
+n <- 80L
+df <- data.frame(x = rnorm(n), u = runif(n), v = runif(n), g = factor(rep_len(1:8, n)))
+eta <- 0.8 * df$x + sin(3 * df$u) + rnorm(8L, 0, 0.5)[df$g]
+df$y <- 5 + eta + rnorm(n, 0, 0.3)
+df$yb <- as.numeric(eta + rnorm(n) > median(eta))
+# a third of the rows out, spread over the levels; the others at unlike weights
+# in a continuous fit and at 1 in a binary one
+out <- seq_len(n) %% 3L == 0L
+df$w <- ifelse(out, 0, runif(n, 0.5, 2))
+df$a <- as.numeric(!out)
+
+fixed <- quote(bart(u + v) + x)
+terms <- list(none = fixed, group = bquote(.(fixed) + (1 | g)), slope = bquote(.(fixed) + (1 + x | g)))
+
+# the fit of 'formula' with 'held' as the response of the rows of weight 0,
+# under the weights in column 'weights' and the further arguments 'args'
+fit_with <- function(formula, weights, held, args = list()) {
+  data <- df
+  data[[as.character(formula[[2L]])]][out] <- held
+  call <- quote(stan4bart(formula, data, chains = 2L, cores = 1L, warmup = 15L, iter = 30L, seed = 46L,
+                          verbose = -1L, bart_args = list(n.trees = 5L)))
+  eval(as.call(c(as.list(call), list(weights = as.name(weights)), args)))
+}
+expect_same_draws <- function(fit, reference, info) {
+  expect_identical(fit$stan, reference$stan, info = info)
+  expect_identical(fit$bart_train[!out, , ], reference$bart_train[!out, , ], info = info)
+  expect_equal(fit$bart_train[out, , ], reference$bart_train[out, , ], tolerance = 1e-6, info = info)
+}
+
+# The default priors take their scales from the response. Under a flat prior on
+# the coefficients and a stated one on the residual standard deviation none
+# does, but the units the coefficients are sampled in still do.
+priors <- list(default = list(), flat = list(prior = NULL, prior_aux = quote(exponential(1, autoscale = FALSE))),
+               `flat residual` = list(prior_aux = NULL),
+               `the response's own range` = list(bart_range = "response"))
+for (term in names(terms)) for (prior in names(priors)) {
+  if (term != "group" && prior != "default") next
+  formula <- eval(bquote(y ~ .(terms[[term]])))
+  fit_held <- function(held) fit_with(formula, "w", held, priors[[prior]])
+  reference <- fit_held(df$y[out])
+  for (held in c(999, -999, 1e6))
+    expect_same_draws(fit_held(held), reference, info = sprintf("continuous, %s, %s, %g", term, prior, held))
+}
+
+# A binary response takes 0 and 1 alone, in a row of weight 0 as in any other.
+for (link in c("probit", "logistic")) for (term in c("none", "group")) {
+  formula <- eval(bquote(yb ~ .(terms[[term]])))
+  fit_held <- function(held) fit_with(formula, "a", held, list(family = link))
+  reference <- fit_held(df$yb[out])
+  for (held in list(1 - df$yb[out], 0, 1))
+    expect_same_draws(fit_held(held), reference, info = paste("binary", link, term))
+  expect_error(fit_held(999), "needs a response of 0 and 1", fixed = TRUE)
+}

@@ -370,6 +370,13 @@ stan4bart_fit <-
   if (any(n_rows != length(y)))
     stop("internal error: the response, the designs, the weights and the offset are not on the same rows")
 
+  # What a prior takes from the response it reads on these rows alone, so that a
+  # row of weight 0 has no say in the fit, whatever response it holds. Where
+  # they hold fewer than two distinct values every row is read, as dbarts does,
+  # with a warning, for the range it scales the response by.
+  y_in <- y[rows_in_likelihood(weights, length(y))]
+  if (length(unique(y_in)) < 2L) y_in <- y
+
   x_stuff <- center_x(x, FALSE)
   xtemp <- xbar <- has_intercept <- NULL # R CMD check
   for (i in names(x_stuff)) # xtemp, xbar, has_intercept
@@ -405,7 +412,7 @@ stan4bart_fit <-
   {
     m_y <- 0
     if (family$family == "gaussian" && family$link == "identity") {
-      if (!is.null(y)) m_y <- mean(y) # y can be NULL if prior_PD=TRUE
+      if (!is.null(y)) m_y <- mean(y_in) # y can be NULL if prior_PD=TRUE
     }
     stan_args$prior_intercept$location <- m_y
   }
@@ -459,7 +466,7 @@ stan4bart_fit <-
   
   ss <- NULL
   if (is_gaussian) {
-    ss <- sd(y)
+    ss <- sd(y_in)
     # A constant response fits with BART's own warning under a residual prior
     # of a stated scale. Scaled by the response's standard deviation that
     # prior has no scale, and the parametric sampler cannot start: the call
