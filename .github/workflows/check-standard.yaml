@@ -1,22 +1,22 @@
 # Workflow derived from https://github.com/r-lib/actions/tree/v2/examples
 #
 # NOT_CRAN is set so tests/tinytest.R runs the at-home suite (517 expectations)
-# rather than the smaller CRAN subset: the point of a per-push gate is to run
+# rather than the smaller CRAN subset: the point of a pull request gate is to run
 # everything, and the at-home-only cases are the statistical ones most likely
 # to catch a real sampling regression.
+#
+# A pull request's checks tested the commit main takes, so a push to main runs
+# none of them again.
 on:
-  push:
+  pull_request:
     branches: [main, master]
-    # documentation- and benchmark-only pushes cannot change what R CMD check
+    # documentation- and benchmark-only changes cannot change what R CMD check
     # builds and tests (benchmarks/ and docs/ are .Rbuildignore'd)
-    paths-ignore: &ignored
+    paths-ignore:
       - 'docs/**'
       - 'TODO'
       - '**.md'
       - 'benchmarks/**'
-  pull_request:
-    branches: [main, master]
-    paths-ignore: *ignored
   workflow_dispatch:
   # nightly.yaml runs one of the jobs below on a schedule
   workflow_call:
@@ -25,10 +25,10 @@ on:
         description: JSON list of matrix entries to run; empty runs them all
         type: string
 
-# On main each commit is its own group, so a push never cancels the
-# previous commit's run; elsewhere a newer push supersedes an older one.
+# A pull request's newer push supersedes its older run; every other run keeps
+# its own group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: check-standard-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 name: R-CMD-check

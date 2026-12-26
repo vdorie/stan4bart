@@ -14,14 +14,9 @@
 # sanitizer rebuild most closely.
 name: sanitizers
 
+# A pull request's checks tested the commit main takes, so a push to main runs
+# none of them again.
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - 'docs/**'
-      - 'TODO'
-      - '**.md'
-      - 'benchmarks/**'
   pull_request:
     branches: [main, master]
     paths-ignore:
@@ -31,10 +26,10 @@ on:
       - 'benchmarks/**'
   workflow_dispatch:
 
-# On main each commit is its own group, so a push never cancels the
-# previous commit's run; elsewhere a newer push supersedes an older one.
+# A pull request's newer push supersedes its older run; every other run keeps
+# its own group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: sanitizers-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions: read-all

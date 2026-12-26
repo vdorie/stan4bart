@@ -4,24 +4,20 @@
 #
 #   exactness (recompute-exactness.R) is DETERMINISTIC - a store = "trees" fit
 #     recomputes its BART surfaces to within 1e-10 of the stored ones, or it
-#     does not. It cannot flake, so it gates every push.
+#     does not. It cannot flake, so it gates every pull request.
 #   posterior (compare-posterior.R) is STATISTICAL - per tier and summary, it
 #     compares the median of 4 test runs against the center of a 96-seed
 #     reference, within 4 times the reference's run-to-run spread scaled for
 #     the two medians. A true regression fails it, but so, occasionally, will
 #     chance. It runs nightly and on demand, where a human reads the result,
-#     rather than blocking a push on a coin flip.
+#     rather than blocking a pull request on a coin flip.
 #
 # Both need the same non-CRAN dbarts as R-CMD-check; see the note there.
 name: gates
 
+# A pull request's checks tested the commit main takes, so a push to main runs
+# none of them again.
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - 'docs/**'
-      - 'TODO'
-      - '**.md'
   pull_request:
     branches: [main, master]
     paths-ignore:
@@ -33,10 +29,10 @@ on:
     - cron: '0 7 * * *'
   workflow_dispatch:
 
-# On main each commit is its own group, so a push never cancels the
-# previous commit's run; elsewhere a newer push supersedes an older one.
+# A pull request's newer push supersedes its older run; every other run keeps
+# its own group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: gates-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions: read-all
@@ -97,7 +93,7 @@ jobs:
         run: Rscript benchmarks/R/recompute-exactness.R all
 
   posterior:
-    # statistical: nightly and on demand only, never blocking a push
+    # statistical: nightly and on demand only, never blocking a pull request
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     name: posterior comparison vs baselines
