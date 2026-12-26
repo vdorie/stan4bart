@@ -255,7 +255,8 @@
             intercepts, 0/1 predictors or factors fit as before. For the old
             reading, in which the prior applies to the predictor as written,
             use \code{prior_covariance = decov(autoscale = FALSE)}; a value
-            for each term sets them apart. Without an intercept, as in
+            for each term sets them apart. A prior written
+            \code{rstanarm::decov()} is read in the old way too. Without an intercept, as in
             \code{(0 + year | g)} or \code{(year || g)}, a predictor is
             scaled and not centered.
       \item A \code{decov()} whose \code{shape} or \code{scale} has neither

@@ -265,10 +265,14 @@ local({
   }
   expect_error(fit_it(y ~ bart(w1 + w2) + (1 | g), prior_covariance = decov(scale = 1:2)),
                "decov() has 2 values of scale for 1 group term (1 | g); give 1", fixed = TRUE)
-  # a list with no 'autoscale', as rstanarm's decov() makes, takes the default
+  # a list with no 'autoscale', as rstanarm's decov() makes, is read as written
   prior <- stan4bart:::decov()
   prior$autoscale <- NULL
-  expect_identical(fit_it(form, prior_covariance = prior)[draws], fit_it(form)[draws])
+  expect_identical(fit_it(form, prior_covariance = prior)[draws],
+                   fit_it(form, prior_covariance = decov(autoscale = FALSE))[draws])
+  if (requireNamespace("rstanarm", quietly = TRUE))
+    expect_identical(fit_it(form, prior_covariance = rstanarm::decov())[draws],
+                     fit_it(form, prior_covariance = prior)[draws])
 })
 
 local({
@@ -295,6 +299,14 @@ local({
   expect_identical(warned(fixed, prior = normal(0, 1), QR = TRUE), character())
   # decov(autoscale = FALSE) asks for the units, so nothing is said of them
   expect_identical(warned(slope, prior_covariance = decov(scale = 1e-4, autoscale = FALSE)), character())
+  # a list that says nothing of scaling does not, and names what it reads
+  prior <- stan4bart:::decov()
+  prior$autoscale <- NULL
+  seen <- warned(slope, prior_covariance = prior)
+  expect_true(length(seen) == 1L &&
+                startsWith(seen, "'prior_covariance' reads income, rate in their own units, and their standard deviations are 15000, ") &&
+                endsWith(seen, paste("; rescale them, or write prior_covariance = decov() in the call,",
+                                     "since rstanarm's decov() takes no autoscale")))
   # a coefficient prior that reads units names the predictors
   expect_identical(warned(fixed, prior = normal(0, 1)),
                    paste("'prior' reads income in its own units, and its standard deviation is 15000;",

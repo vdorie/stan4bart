@@ -332,22 +332,37 @@ group_effect_maps <- function(reTrms, designs, autoscale) {
     if (autoscale[i]) group_effect_map(designs[[i]], reTrms$numeric[[i]]) else diag(ncol(designs[[i]])))
 }
 
-# Warns of fixed predictors that 'prior' reads in their own units where their
-# standard deviations are over a thousand or under a thousandth, the sizes at
-# which lme4 speaks of a predictor's scale. A flat prior reads no unit, and the
-# columns that QR = TRUE makes have none. A 'prior' that is no list is refused
-# by the fit. A decov() reads units only where it was told to, and is left be.
-warn_units_as_written <- function(X, prior, QR) {
-  if (length(X) == 0L || !is.list(prior) || isTRUE(prior$autoscale) || isTRUE(QR)) return(invisible())
-  sds <- apply(X, 2L, sd)
+# Warns of predictors that a prior reads in their own units, though nothing in
+# it says so, where their standard deviations 'sds' are over a thousand or under
+# a thousandth, the sizes at which lme4 speaks of a predictor's scale. 'remedy'
+# ends the sentence.
+warn_units <- function(argument, sds, remedy) {
   sds <- sds[sds > 0 & abs(log(sds)) > log(1e3)]
+  sds <- sds[!duplicated(names(sds))]
   if (length(sds) == 0L) return(invisible())
   several <- length(sds) > 1L
-  warning("'prior' reads ", paste(names(sds), collapse = ", "), " in ",
+  warning("'", argument, "' reads ", paste(names(sds), collapse = ", "), " in ",
           if (several) "their own units, and their standard deviations are "
           else "its own units, and its standard deviation is ",
           paste(signif(sds, 2L), collapse = ", "), "; rescale ", if (several) "them" else "it",
-          ", or set autoscale = TRUE in the prior", call. = FALSE)
+          ", or ", remedy, call. = FALSE)
+}
+
+# The two priors that can read units unasked: 'prior', unless it is flat or is
+# read on the columns that QR = TRUE makes, which have no unit, and a covariance
+# prior with no 'autoscale', as rstanarm's decov() makes. A 'prior' that is no
+# list is refused by the fit.
+warn_units_as_written <- function(X, reTrms, parametric) {
+  prior <- parametric$prior
+  if (length(X) > 0L && is.list(prior) && !isTRUE(prior$autoscale) && !isTRUE(parametric$QR))
+    warn_units("prior", apply(X, 2L, sd), "set autoscale = TRUE in the prior")
+  if (length(reTrms) > 0L && is.null(parametric$prior_covariance$autoscale)) {
+    designs <- group_term_designs(Matrix::t(reTrms$Zt), lengths(reTrms$cnms), group_term_levels(reTrms))
+    sds <- Map(function(design, names, numeric)
+      setNames(apply(design, 2L, sd), names)[numeric], designs, unname(reTrms$cnms), reTrms$numeric)
+    warn_units("prior_covariance", unlist(sds),
+               "write prior_covariance = decov() in the call, since rstanarm's decov() takes no autoscale")
+  }
 }
 
 # A model's random-effect structure with its design as the covariance prior

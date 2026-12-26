@@ -440,6 +440,14 @@ stan4bart(formula,
   the effect in year 0, the zero still matters: center such a predictor
   yourself, as in \code{year - 2020}.
 
+  A \code{scale} you write is read in the same way, unlike that of \code{prior}.
+  \code{prior = normal(0, 2)} is in the units of the data, but
+  \code{decov(scale = 2)} is still for one standard deviation of a predictor,
+  unless you add \code{autoscale = FALSE}. This is because \code{scale} is a
+  multiple of the residual standard deviation, and one number serves the
+  intercepts and the slopes. A prior written \code{rstanarm::decov()} is read
+  as \code{rstanarm} reads it, each predictor as written.
+
   With \code{autoscale = FALSE} the prior applies to each predictor exactly as
   written. Use it when you know the size of the slopes in the units of the
   predictor. If \code{dose} is in units where slopes near 0.2 residual standard

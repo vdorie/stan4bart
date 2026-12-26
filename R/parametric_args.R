@@ -104,7 +104,7 @@ resolve_parametric_args <- function(exprs, values) {
   result["prior"] <- list(complete_prior(result$prior))
   result["prior_aux"] <- list(complete_prior(result$prior_aux, scale = 1))
   refuse_covariance_prior_kind(result$prior_covariance)
-  result$prior_covariance <- resolve_covariance_autoscale(result$prior_covariance)
+  refuse_covariance_autoscale(result$prior_covariance)
   result
 }
 
@@ -150,15 +150,12 @@ refuse_covariance_prior_kind <- function(prior_covariance) {
        given, " was given", call. = FALSE)
 }
 
-# The covariance prior with its 'autoscale' checked, TRUE where the list has
-# none, as one that rstanarm's decov() made has not.
-resolve_covariance_autoscale <- function(prior_covariance) {
+# Refuses an 'autoscale' that is not TRUE or FALSE, one value or several. A list
+# with none, as rstanarm's decov() makes, passes.
+refuse_covariance_autoscale <- function(prior_covariance) {
   autoscale <- prior_covariance$autoscale
-  if (is.null(autoscale)) autoscale <- TRUE
-  if (!is.logical(autoscale) || length(autoscale) == 0L || anyNA(autoscale))
+  if (!is.null(autoscale) && (!is.logical(autoscale) || length(autoscale) == 0L || anyNA(autoscale)))
     stop("'autoscale' of decov() must be TRUE or FALSE", call. = FALSE)
-  prior_covariance$autoscale <- autoscale
-  prior_covariance
 }
 
 # Refuses a decov() with a number of values that is neither one nor one for

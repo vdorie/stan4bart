@@ -48,8 +48,10 @@ columns as written.
 **As written.** `autoscale` is the argument of `normal()` and of rstanarm's `lkj()`; one
 value for each term lets one be literal beside others that are not. A written
 `decov(scale = 2)` with no `autoscale` is per sd. `autoscale = FALSE` is for a user who
-means it, so no warning speaks of units there; `warn_units_as_written` stands in for
-lme4's advice to rescale, for the fixed predictors that `prior` reads in their units.
+means it, so no warning speaks of units there. A `decov()` list with no `autoscale`,
+which rstanarm's own function makes, is read as rstanarm reads it, as written; it says
+nothing of scaling, so `warn_units_as_written` speaks there, as it does for the fixed
+predictors that `prior` reads in their units. It stands in for lme4's advice to rescale.
 
 **Not mended.** `(0 + x | g)` and `(x || g)` still depend on the zero of `x`, as the
 model itself does. In `year * tr` the effect of `tr` is the effect in year 0. One wild

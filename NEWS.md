@@ -626,28 +626,29 @@
   it is cut by the rows the fit drops; it used to be recycled onto the wrong
   rows.
 
-* The fit of a group term with a numeric predictor, such as `(1 + age | clinic)`,
-  no longer depends on the predictor's units or on where its zero is. In
-  0.0-13 `age` and `age - 50` gave different fits, and a predictor far from
-  zero or of a large or small standard deviation, such as a calendar year,
-  dollars or a rate, could give slopes shrunk to nothing, intervals that were
-  too short, or chains that never agreed, often with no warning. The covariance
-  prior now reads such a predictor from its mean and in standard deviations;
-  results are in the units of the data, as before. This changes the fits of
-  terms with a numeric predictor of more than two values. Terms with only
-  intercepts, 0/1 predictors or factors fit as before. For the old reading, in
-  which the prior applies to the predictor as written, use
-  `prior_covariance = decov(autoscale = FALSE)`; a value for each term sets them
-  apart. Without an intercept, as in `(0 + year | g)` or `(year || g)`, a
-  predictor is scaled and not centered.
+* The fit of a group term with a numeric predictor, such as
+  `(1 + age | clinic)`, no longer depends on the predictor's units or on where
+  its zero is. In 0.0-13 `age` and `age - 50` gave different fits, and a
+  predictor far from zero or of a large or small standard deviation, such as a
+  calendar year, dollars or a rate, could give slopes shrunk to nothing,
+  intervals that were too short, or chains that never agreed, often with no
+  warning. The covariance prior now reads such a predictor from its mean and in
+  standard deviations; results are in the units of the data, as before. This
+  changes the fits of terms with a numeric predictor of more than two values.
+  Terms with only intercepts, 0/1 predictors or factors fit as before. For the
+  old reading, in which the prior applies to the predictor as written, use
+  `prior_covariance = decov(autoscale = FALSE)`; a value for each term sets
+  them apart. A prior written `rstanarm::decov()` is read in the old way too.
+  Without an intercept, as in `(0 + year | g)` or `(year || g)`, a predictor is
+  scaled and not centered.
 
 * A `decov()` whose `shape` or `scale` has neither one value nor one for each
   group term now stops and names the terms. Some of the values were ignored, or
   others made up.
 
 * The warning that some predictors are on very different scales, which named a
-  control argument `stan4bart` does not have, is gone. Where `prior`
-  reads a predictor in its own units, as `normal(0, 1)` does, and its standard
+  control argument `stan4bart` does not have, is gone. Where `prior` reads a
+  predictor in its own units, as `normal(0, 1)` does, and its standard
   deviation is over 1000 or under 0.001, a warning names the predictor.
 
 * `prior_covariance` given a prior of another kind than `decov()`, such as
