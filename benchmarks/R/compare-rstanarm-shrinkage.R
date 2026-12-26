@@ -30,7 +30,8 @@
 # five under logit (n 400); hs with QR = TRUE; lasso with weights, some 0; and,
 # scaled, each family continuous, hs with QR = TRUE, and hs and laplace under
 # logit, with columns of sd 0.1 to 10 and a continuous response in units 50
-# times those of the other cells. The priors (PRIORS and SCALED_PRIORS, below)
+# times those of the other cells. Two more scale the prior on sigma too, an
+# exponential and a normal. The priors (PRIORS, SCALED_PRIORS and AUX, below)
 # are narrow enough to move the posterior. At wide ones the data drown
 # laplace's, lasso's and product_normal's: a lasso without its factor sqrt(2)
 # passed at a scale of 2.5.
@@ -52,8 +53,8 @@
 #     sqrt(mcse_stan4bart^2 + mcse_reference^2) of the reference's (posterior's
 #     mcse_mean, mcse_sd and mcse_quantile). A difference that is missing, as
 #     where a wrong density leaves a coefficient constant, counts as outside.
-# Over all cells and two seeds that is about 1200 differences, one of which
-# falls outside by chance in about 1 run of 14. So where exactly one is outside
+# Over all cells and two seeds that is about 1300 differences, one of which
+# falls outside by chance in about 1 run of 13. So where exactly one is outside
 # and every fit is valid, the run fits that cell once more, at a new seed, and
 # passes if that fit is valid with every difference inside. Anything else
 # outside or not valid is a failure. The control runs first and must pass, or
@@ -113,11 +114,13 @@ SCALED_PRIORS <- modifyList(PRIORS, list(
   laplace = list(scale = 0.08),
   lasso = list(scale = 0.02),
   product_normal = list(df = 3, scale = 0.4)))
+# those on sigma, where a cell names one: multiples of the response's sd as well
+AUX <- list(exponential = list(rate = 40), normal = list(location = 0, scale = 0.1))
 COLUMN_UNITS <- c(0.1, 1, 10, 1, 1)
 RESPONSE_UNIT <- 50
 
-make_cell <- function(family, logit = FALSE, QR = FALSE, weighted = FALSE, scaled = FALSE)
-  list(family = family, logit = logit, QR = QR, weighted = weighted, scaled = scaled)
+make_cell <- function(family, logit = FALSE, QR = FALSE, weighted = FALSE, scaled = FALSE, aux = NULL)
+  list(family = family, logit = logit, QR = QR, weighted = weighted, scaled = scaled, aux = aux)
 
 CELLS <- c(
   sapply(FAMILIES, make_cell, simplify = FALSE),
@@ -128,7 +131,9 @@ CELLS <- c(
          simplify = FALSE),
   list("hs-QR-scaled" = make_cell("hs", QR = TRUE, scaled = TRUE),
        "hs-logit-scaled" = make_cell("hs", logit = TRUE, scaled = TRUE),
-       "laplace-logit-scaled" = make_cell("laplace", logit = TRUE, scaled = TRUE))
+       "laplace-logit-scaled" = make_cell("laplace", logit = TRUE, scaled = TRUE),
+       "sigma-exponential-scaled" = make_cell("normal", scaled = TRUE, aux = "exponential"),
+       "sigma-normal-scaled" = make_cell("normal", scaled = TRUE, aux = "normal"))
 )
 
 script <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
@@ -165,21 +170,23 @@ cell_data <- function(cell) {
   data
 }
 
-# The priors as the package named builds them, the coefficients' from the
-# arguments given and sigma's with its mean.
-make_priors <- function(family, package, arguments, sigma_mean = 1) {
+# The priors as the package named builds them, the coefficients' and sigma's
+# from the arguments given.
+make_priors <- function(family, package, arguments, aux = "exponential", aux_arguments = list(rate = 1)) {
   constructor <- function(name) getFromNamespace(name, package)
-  list(coefficient = do.call(constructor(family), arguments), aux = constructor("exponential")(1 / sigma_mean),
+  list(coefficient = do.call(constructor(family), arguments), aux = do.call(constructor(aux), aux_arguments),
        covariance = constructor("decov")(1, 1, 1, 1))
 }
 
-sigma_mean <- function(cell) if (cell$scaled && !cell$logit) RESPONSE_UNIT else 1
+# sigma's prior where a cell names none, in the response's units
+plain_aux <- function(cell) list(rate = if (cell$scaled && !cell$logit) 1 / RESPONSE_UNIT else 1)
 
 # The cell's priors as a call to stan4bart writes them.
-written_priors <- function(cell)
-  make_priors(cell$family, "stan4bart",
-              if (cell$scaled) c(SCALED_PRIORS[[cell$family]], autoscale = TRUE) else PRIORS[[cell$family]],
-              sigma_mean(cell))
+written_priors <- function(cell) {
+  arguments <- if (cell$scaled) c(SCALED_PRIORS[[cell$family]], autoscale = TRUE) else PRIORS[[cell$family]]
+  if (is.null(cell$aux)) make_priors(cell$family, "stan4bart", arguments, aux_arguments = plain_aux(cell))
+  else make_priors(cell$family, "stan4bart", arguments, cell$aux, c(AUX[[cell$aux]], autoscale = TRUE))
+}
 
 # The priors its reference is fit under, with every number written: in a scaled
 # cell those on the coefficients of basis()'s columns.
@@ -191,7 +198,10 @@ reference_priors <- function(cell, package, data) {
     power <- if (cell$family == "product_normal") 1 / arguments$df else 1
     arguments[[field]] <- arguments[[field]] * sd(data$y)^power
   }
-  make_priors(cell$family, package, arguments, sigma_mean(cell))
+  if (is.null(cell$aux)) return(make_priors(cell$family, package, arguments, aux_arguments = plain_aux(cell)))
+  aux <- AUX[[cell$aux]]
+  if (cell$aux == "exponential") aux$rate <- aux$rate / sd(data$y) else aux$scale <- aux$scale * sd(data$y)
+  make_priors(cell$family, package, arguments, cell$aux, aux)
 }
 
 # The matrix that takes the coefficients of a scaled cell's reference back to
@@ -349,15 +359,14 @@ record <- function(file, tarball, cells, iter) {
 
 # ---- run and summarize -----------------------------------------------------
 
-# rstanarm's lists of the five have no 'autoscale', nor its others a field that
-# says whether one was written
-without_autoscale <- function(prior) prior[setdiff(names(prior), c("autoscale", "autoscale_written"))]
+# rstanarm's lists of hs, hs_plus and product_normal have no 'autoscale'
+without_autoscale <- function(prior) prior[setdiff(names(prior), "autoscale")]
 
 check_reference <- function(name, reference) {
   if (is.null(reference)) stop("no reference is recorded for ", name)
   cell <- CELLS[[name]]
   priors <- reference_priors(cell, "stan4bart", reference$data)
-  if (isTRUE(priors$coefficient$autoscale) ||
+  if (isTRUE(priors$coefficient$autoscale) || isTRUE(priors$aux$autoscale) ||
       !isTRUE(all.equal(lapply(priors, without_autoscale), lapply(reference$priors, without_autoscale))))
     stop("stan4bart's priors for ", name, " are not those its reference was fit under")
   if (!isTRUE(all.equal(cell_data(cell), reference$data)))

@@ -105,9 +105,10 @@ Fits hs, hs_plus, laplace, lasso and product_normal, and normal as the
 control, with the forest's part fixed by `offset_type = "bart"`, so that
 stan4bart and rstanarm have one posterior. In 13 cells the scales are read as
 written: continuous and binary under logit, one with `QR = TRUE` and one with
-weights, some 0. In 9 more, named `-scaled`, they are scaled by the data, and
-rstanarm is given the scaled numbers by hand. The script's head states the
-references that are not a plain rstanarm fit, the rule and its size.
+weights, some 0. In 11 more, named `-scaled`, they are scaled by the data,
+sigma's prior too in 2 of them, and rstanarm is given the scaled numbers by
+hand. The script's head states the references that are not a plain rstanarm
+fit, the rule and its size.
 
     Rscript benchmarks/R/compare-rstanarm-shrinkage.R run <outdir>
     Rscript benchmarks/R/compare-rstanarm-shrinkage.R mixing <out.csv>
@@ -119,12 +120,13 @@ rstanarm, its CRAN source and, for hs_plus, a compiler for
 default is no reason to.
 
 Run of 2026-12-26 (the first build with the scale from the data, arm64 macOS,
-seeds 1 and 2): PASS. 44 fits, all valid; 0 of 1176 differences outside 4
+seeds 1 and 2): PASS. 48 fits, all valid; 0 of 1288 differences outside 4
 standard errors, the largest 3.6 (lasso) and 2.9 among the scaled cells, and no
 repeat was needed. Over the fits R-hat was at most 1.0006 and every effective
 size at least 5117 of 40000. With hs's global scale multiplied by the response's
 sd as well, and each factor of product_normal by the whole unit, 34 of the 56
-differences of hs-scaled and product_normal-scaled at one seed were outside.
+differences of hs-scaled and product_normal-scaled at one seed were outside; with
+sigma's prior left unscaled, 55 of the 56 of the two sigma cells.
 
 `mixing`, the same day: the constructors' default priors as rstanarm reads them,
 with `autoscale = FALSE` (the mode now runs them scaled by the data), 1000 rows, 5
