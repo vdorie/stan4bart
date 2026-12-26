@@ -245,12 +245,13 @@ stan4bart(formula,
     terms.
     \item \code{"parametric"} - both. The offset and the BART part are left.
     \item \code{"bart"} - the BART part. The offset, the fixed effects and
-    the random effects are left. The BART part is what carries the overall
-    level, so this model has no intercept, and the level has to be in the
-    offset. The fixed effects' predictors are used as given; in the other fits
-    their means come off them first, which only moves the level. Trees are
-    still drawn, and \code{extract} gives them as \code{"indiv.bart"}, but
-    nothing else depends on them.
+    the random effects are left. The offset stands for what \code{extract}
+    gives as \code{"indiv.bart"} in other fits: the BART part, with the overall
+    level at the means of the fixed effects' predictors. A function that goes
+    with the predictors as given has its level where they are zero; center
+    the predictors first, and use the function that goes with those. Trees are
+    still drawn, and \code{extract} gives them, but nothing else depends on
+    them.
   }
   The residual standard deviation of a continuous response is that of the model
   that is left. An offset that is zero on every row replaces the part as any

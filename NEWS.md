@@ -868,16 +868,14 @@
     effects have no draws, and asking for them stops. (The trees of a binary
     fit under `"parametric"` were right.)
   - Under `"bart"` a binary fit read latent values drawn from the trees, which
-    are not in the model, and its effects wandered or were far off. For every
-    response the coefficients were those of centered predictors, though no part
-    was left to take up the level; predictors are now used as given. (A
-    continuous fit whose predictors had mean zero was right.)
+    are not in the model, and its effects wandered or were far off. (A
+    continuous fit was right.)
   - An offset of zero on every row was dropped, and the whole model fitted. It
     now replaces the part.
   - `extract()`, for types `"ev"` and `"ppd"`, left the offset out under
-    `"fixef"` and `"ranef"`, and gave a result without dimensions under
-    `"bart"`. `predict()` added the offset to every part, the replaced one with
-    them. All now give the offset plus the parts that are left.
+    `"fixef"` and `"ranef"`. `predict()` left out the fit's own offset, and
+    added one given in the call to every part, the replaced one with them. All
+    now give the offset plus the parts that are left.
 
   None of this touches a fit with no `offset` or with `offset_type = "default"`.
 

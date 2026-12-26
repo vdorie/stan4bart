@@ -689,7 +689,7 @@ for (ot in c("bart", "fixef", "ranef", "parametric", "default")) {
   expected <- Reduce(`+`, lapply(kept, function(type) extract(fit.o, type))) + off
   expect_equal(unname(ev), unname(expected), info = paste("offset_type =", ot))
   for (type in setdiff(c("indiv.fixef", "indiv.ranef"), kept))
-    expect_error(extract(fit.o, type), "which its offset replaced", info = paste(ot, type))
+    expect_error(extract(fit.o, type), "its offset takes their place", info = paste(ot, type))
 }
 
 # offset_test supplies a separate offset applied only to test predictions

@@ -8,9 +8,9 @@
 #   rstanarm::stan_glmer(y ~ 0 + x1 + ... + x5 + (1 | g), offset = f,
 #                        prior = hs())
 # have one posterior, continuous or binary under the logit link. The columns
-# are centered in the data; with the forest replaced stan4bart takes them as
-# given, as stan_glmer does without an intercept. Three references are not a
-# plain rstanarm fit:
+# are centered in the data: stan4bart takes its own less their means, with the
+# forest replaced as without, and stan_glmer does so only with an intercept.
+# Three references are not a plain rstanarm fit:
 #   hs_plus   rstanarm's posterior is improper (benchmarks/stan/hs_plus.stan
 #             says why), so the reference is that program.
 #   weights   rstanarm's weighted Gaussian likelihood takes sigma to the power

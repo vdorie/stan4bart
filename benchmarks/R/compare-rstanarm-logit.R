@@ -12,8 +12,9 @@
 # autoscaled coefficients and decov(1, 1, 1, 1). The data are the
 # binary_multilevel tier's design (n 400, g of 20 levels with an intercept and
 # a slope, g2 of 10) under the logit link, o the tier's Friedman term scaled to
-# sd 1. The columns are centered in the data; with the forest replaced
-# stan4bart takes them as given, as stan_glmer does without an intercept.
+# sd 1. stan4bart takes its fixed-effect columns less their means, with the
+# forest replaced as without; stan_glmer does so only with an intercept, so
+# the columns are centered here, in both fits' data.
 #
 # Before any fit the script checks that the two priors agree: rstanarm's
 # autoscaled coefficient scales against stan4bart's, and rstanarm's

@@ -316,16 +316,17 @@ extract_sparse_parts <- function (A)
 
 
 
-center_x <- function(x, center) {
+center_x <- function(x, sparse) {
   x <- as.matrix(x)
   has_intercept <- if (ncol(x) == 0) 
     FALSE else grepl("(Intercept", colnames(x)[1L], fixed = TRUE)
   
   xtemp <- if (has_intercept) x[, -1L, drop=FALSE] else x
   
-  # stan4bart modification: the bart component stands in for an intercept, and
-  # 'center' says whether the model has one
-  if (center) {
+  # stan4bart modification: always has an implicit intercept thanks to having
+  # a bart component
+  #if (has_intercept && !sparse) {
+  if (!sparse) {
     xbar <- colMeans(xtemp)
     xtemp <- sweep(xtemp, 2, xbar, FUN = "-")
   }

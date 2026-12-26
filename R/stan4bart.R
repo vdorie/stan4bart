@@ -201,10 +201,7 @@ stan4bart <-
   }
   if (!is.null(glmod$X)) {
     result$X <- glmod$X
-    # what comes off the predictors before their coefficients apply: nothing
-    # where the offset replaces the BART part, which else takes up the level
     result$X_means <- apply(glmod$X, 2L, mean)
-    if (offset_replaces(result, "bart")) result$X_means[] <- 0
   }
   if (!is.null(glmod$reTrms)) {
     result$reTrms <- glmod$reTrms

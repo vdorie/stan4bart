@@ -371,8 +371,8 @@ model_parts <- function(object)
 refuse_replaced_part <- function(object, type, verb) {
   part <- switch(type, fixef = , indiv.fixef = "fixef", ranef = , indiv.ranef = , Sigma = "ranef")
   if (!is.null(part) && offset_replaces(object, part))
-    stop(verb, " with type '", type, "': the fit has no ", if (part == "fixef") "fixed" else "random",
-         " effects, which its offset replaced (offset_type = \"", object$offset_type, "\")", call. = FALSE)
+    stop(verb, " with type '", type, "': this fit has no ", if (part == "fixef") "fixed" else "random",
+         " effects: its offset takes their place (offset_type = \"", object$offset_type, "\")", call. = FALSE)
 }
 
 # Return the live dbarts sampler for `object`, rebuilding it from the retained

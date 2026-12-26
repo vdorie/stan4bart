@@ -42,6 +42,10 @@ for (link in names(links)) for (offset in c("o", "zero")) {
   forest <- fit_type(link, whole, offset, "parametric")
   expect_true(same_draws(forest, fit_type(link, "x + bart(u + v)", offset, "fixef")), info = info)
   expect_true(same_draws(forest, fit_type(link, "(1 | g) + bart(u + v)", offset, "ranef")), info = info)
+  # and so with a formula that has no fixed effects to take out
+  expect_true(same_draws(forest, fit_type(link, "(1 | g) + bart(u + v)", offset, "parametric")), info = info)
+  expect_true(same_draws(fit_type(link, "(1 | g) + bart(u + v)", offset, "fixef"),
+                         fit_type(link, "(1 | g) + bart(u + v)", offset)), info = info)
 }
 
 # In place of the BART part, no draw of the others depends on the forest.
@@ -62,12 +66,13 @@ for (link in names(links)) for (offset in c("o", "zero")) {
 # And their posterior is the one integration gives. With one coefficient, whose
 # prior is normal(0, 1), and for a continuous response a residual standard
 # deviation, whose prior is exponential(1), the integral is over a grid. The
-# predictor's mean is far from zero: no part is left to take up the level, so
-# the coefficient is the one of the predictor as given.
+# coefficient is that of the predictor less its mean, which is far from zero,
+# over all rows, those of weight zero too, as in every other fit.
+centered <- function(x) x - mean(x)
 posterior_beta <- function(link, offset) {
   rows <- d$w > 0
-  x <- d$x[rows]
-  beta <- seq(-4, 4, length.out = 1601L)
+  x <- centered(d$x)[rows]
+  beta <- seq(-6, 6, length.out = 2401L)
   mean_at <- outer(x, beta) + d[[offset]][rows]
   log_density <- if (link == "identity") {
     sigma <- exp(seq(-3, 3, length.out = 241L))
@@ -101,20 +106,50 @@ for (link in names(links)) for (offset in c("o", "zero")) {
                   truth[["mean"]], truth[["sd"]])
   expect_true(abs(mean(beta) - truth[["mean"]]) < 0.2 * truth[["sd"]], info = info)
   expect_true(abs(sd(beta) / truth[["sd"]] - 1) < 0.15, info = info)
-  # and the expected value is of the predictor as given
   expect_equal(unname(extract(fit, "ev")),
-               unname(links[[link]]$linkinv(outer(d$x, beta) + d[[offset]])), tolerance = 1e-8,
+               unname(links[[link]]$linkinv(outer(centered(d$x), beta) + d[[offset]])), tolerance = 1e-8,
                info = info)
 }
 
-# QR = TRUE rotates the predictors as given as well: under a flat prior the
-# coefficients' mean is least squares without an intercept.
+# The same under QR = TRUE: under a flat prior the coefficients' mean is least
+# squares of the predictors less their means, without an intercept.
 fit <- fit_type("identity", "x + s + bart(u)", "o", "bart", trees = 1L, warmup = 500L, iter = 3000L,
                 prior = NULL, QR = TRUE)
-truth <- summary(lm(y ~ 0 + x + s, d, subset = w > 0, offset = o))$coefficients
+truth <- summary(lm(y ~ 0 + centered(x) + centered(s), d, subset = w > 0, offset = o))$coefficients
 beta <- rowMeans(extract(fit, "fixef"))
 expect_true(all(abs(beta - truth[, "Estimate"]) < 0.2 * truth[, "Std. Error"]),
             info = paste(format(beta), "against", format(truth[, "Estimate"]), collapse = "; "))
+
+# The offset stands for what the BART part of another fit gives: with that of a
+# default fit in its place the effects are the default fit's, though a predictor
+# is far from zero, and whichever level of a factor comes first.
+set.seed(52L)
+m <- 300L
+e <- data.frame(x = rnorm(m, 5), t = rbinom(m, 1L, 0.5), f = gl(3L, 1L, m), u = runif(m), g = gl(10L, 1L, m))
+e$f_last <- factor(e$f, rev(levels(e$f)))
+eta <- 0.8 * (e$x - 5) + 0.5 * e$t + c(0, 1, 2)[e$f] + sin(5 * e$u) + rnorm(10L, 0, 0.7)[e$g]
+e$y <- eta + rnorm(m, 0, 0.5)
+e$z <- rbinom(m, 1L, plogis(eta - 1))
+for (link in c("identity", "logit"))
+  for (rhs in c("x + t", "x + t + (1 | g)", "0 + f + x", "0 + f_last + x")) {
+    # the formula is made in here for its environment, where the offset is found
+    fit_effects <- function(part, type) {
+      formula <- as.formula(paste(if (link == "identity") "y ~" else "z ~", rhs, "+ bart(u)"))
+      suppressMessages(stan4bart(formula, e, family = links[[link]], offset = part, offset_type = type,
+                                 bart_args = list(n.trees = 20L), chains = 2L, cores = 1L, warmup = 500L,
+                                 iter = 1500L, seed = 7L, verbose = -1L))
+    }
+    whole <- fit_effects(NULL, "default")
+    fed <- fit_effects(rowMeans(extract(whole, "indiv.bart")), "bart")
+    a <- extract(whole, "fixef")
+    b <- extract(fed, "fixef")
+    expect_identical(rownames(b), rownames(a), info = paste(link, rhs))
+    expect_true(all(abs(rowMeans(b) - rowMeans(a)) < 0.5 * apply(a, 1L, sd)),
+                info = paste(link, rhs, paste(format(c(rowMeans(a), rowMeans(b)), digits = 3), collapse = " ")))
+    if (grepl("g)", rhs, fixed = TRUE))
+      expect_true(abs(mean(sqrt(extract(fed, "Sigma")$g)) / mean(sqrt(extract(whole, "Sigma")$g)) - 1) < 0.25,
+                  info = paste(link, rhs))
+  }
 
 # What is reported: the expected value is the offset and the parts it does not
 # replace, from the fit as at newdata, where an 'offset' given adds to the fit's.
@@ -137,11 +172,20 @@ for (type in names(kept)) {
                  predict(fit, d[1:5, ], type = part))) + d$o[1:5] + 3), info = type)
   # a part that is replaced has no draws
   for (part in setdiff(c("indiv.fixef", "indiv.ranef"), kept[[type]])) {
-    words <- paste0("the fit has no ", if (part == "indiv.fixef") "fixed" else "random",
-                    " effects, which its offset replaced (offset_type = \"", type, "\")")
+    words <- paste0("this fit has no ", if (part == "indiv.fixef") "fixed" else "random",
+                    " effects: its offset takes their place (offset_type = \"", type, "\")")
     expect_error(extract(fit, part), words, fixed = TRUE, info = paste(type, part))
     expect_error(predict(fit, d, type = part), words, fixed = TRUE, info = paste(type, part))
   }
+}
+
+# So it is on test rows, with their own offset.
+rows <- d[1:6, ]
+rows$x <- rows$x + 1
+for (type in names(kept)) {
+  fit <- fit_type("identity", whole, "o", type, test = rows, offset_test = 1:6)
+  expect_equal(unname(extract(fit, "ev", "test")), unname(Reduce(`+`, lapply(kept[[type]], function(part)
+    extract(fit, part, "test"))) + 1:6), info = type)
 }
 
 # The mixing check, the callbacks and the draws a fit with keep_fits = FALSE
@@ -168,7 +212,7 @@ for (link in c("identity", "probit")) for (type in names(kept)) {
   for (part in setdiff(c("fixef", "indiv.fixef", "ranef", "indiv.ranef", "Sigma"),
                        c(kept[[type]], sub("indiv.", "", kept[[type]], fixed = TRUE),
                          if ("indiv.ranef" %in% kept[[type]]) "Sigma")))
-    expect_error(extract(bare, part), "which its offset replaced", info = paste(info, part))
+    expect_error(extract(bare, part), "its offset takes their place", info = paste(info, part))
 }
 
 # a prior given for effects the offset replaces is not used, and a warning says so
@@ -184,6 +228,10 @@ expect_identical(warned("parametric", prior = normal(0, 1), prior_covariance = d
                  c("'prior' is not used, as the offset replaces the fixed effects",
                    "'prior_covariance' is not used, as the offset replaces the random effects"))
 expect_identical(warned("fixef", prior_covariance = decov(2)), character())
+# nor does the fit say it has that prior
+for (type in names(kept))
+  expect_identical(is.null(fit_type("identity", whole, "o", type)$prior), !"indiv.fixef" %in% kept[[type]],
+                   info = type)
 expect_identical(warned("ranef", prior = normal(0, 1)), character())
 expect_identical(warned("parametric"), character())
 

@@ -43,8 +43,8 @@ offset_replaces <- function(object, part)
 # which is none where it is zero on every row.
 sampled_model <- function(object) {
   if (offset_replaces(object, "fixef")) {
-    object$X <- object$X[, FALSE, drop = FALSE]
-    object$X_means <- object$X_means[FALSE]
+    object$X <- object$X[, 0L, drop = FALSE]
+    object$X_means <- object$X_means[0L]
   }
   if (offset_replaces(object, "ranef")) object$reTrms <- list()
   if (!offset_replaces(object, "bart")) {
@@ -540,9 +540,8 @@ stan4bart_fit <-
   range_supplied <- identical(object$range.route, "supplied") && !is.null(range_bart)
 
   # The BART part carries the overall level, so the coefficients are of
-  # predictors less their means. Where the offset replaces that part the model
-  # has no level to move and takes the predictors as they are.
-  x_stuff <- center_x(x, center = !replaces_bart)
+  # predictors less their means, also where the offset stands for that part.
+  x_stuff <- center_x(x, FALSE)
   xtemp <- xbar <- has_intercept <- NULL # R CMD check
   for (i in names(x_stuff)) # xtemp, xbar, has_intercept
     assign(i, x_stuff[[i]])
