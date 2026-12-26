@@ -210,6 +210,16 @@ struct ParametricModel {
   Eigen::VectorXd tau_shape;      // t: gamma shape for tau
   std::vector<double> delta;      // len_concentration: gamma shape for zeta
   std::vector<double> regularization;  // per block with p_i > 1
+  /// \brief Each block's map A_i from effects of the columns the covariance
+  ///        prior reads to effects of the block's columns in Z (t, p_i x p_i):
+  ///        b_level = A_i T_i z_b_level.
+  ///
+  /// With r a row's entries in its level's columns, the prior is stated for
+  /// the effects of r' A_i. The caller centers and scales predictors by it, so
+  /// that the prior, which has one scale for a block, does not depend on a
+  /// predictor's unit or its zero; the identity states the prior for the
+  /// columns as they are. b and theta_L leave the model in the units of Z.
+  std::vector<Eigen::MatrixXd> effect_map;
 
   // --- sparse Z (CSR, 0-based; eta += Z b) ---
   Eigen::VectorXd Zw;             // num_non_zero nonzero values
@@ -217,7 +227,7 @@ struct ParametricModel {
   std::vector<int> Zu;            // N + 1 row pointers
 
   /// \brief Whether each block has a level direction (t): a v_g with
-  ///        r_gi' v_g = 1 on every row i, r_gi the row's entries in its
+  ///        r_gi' A_g v_g = 1 on every row i, r_gi the row's entries in its
   ///        level's columns of the block's part of Z.
   std::vector<int> has_level_direction;
   /// \brief The blocks' level directions, block after block, p_i values per
@@ -249,16 +259,16 @@ struct ParametricModel {
   ///        make_theta_L / make_b construction. Held across eval() calls so its
   ///        buffers are reused rather than reallocated (block geometry - nc,
   ///        level_count - is fixed by finalize(), so every buffer's size is
-  ///        call-invariant). g_T/g_sd/g_pi are the reverse-pass scratch (g_T was
-  ///        formerly a separate per-call std::vector<MatrixXd>).
+  ///        call-invariant). g_M/g_T/g_sd/g_pi are the reverse-pass scratch.
   struct Block {
     int nc, level_count, b_off, tau_idx, rho_off, zeta_off;
     double s, trace, Zsum;
     Eigen::VectorXd pi, sd;
     Eigen::MatrixXd T;
+    Eigen::MatrixXd M;               // effect_map * T, which takes z_b to b
     std::vector<double> sf, Dm;      // per onion row m (index m in 2..nc-1)
     std::vector<int> zT_row_start;   // per onion row m: start index into z_T
-    Eigen::MatrixXd g_T;             // reverse adjoint of T
+    Eigen::MatrixXd g_M, g_T;        // reverse adjoints of M and T
     Eigen::VectorXd g_sd, g_pi;      // reverse-pass per-block scratch
   };
 
@@ -268,8 +278,8 @@ struct ParametricModel {
   ///        along z_gj -> z_gj - d_g w for every level j.
   struct LevelBlock {
     int block;           ///< the block's index
-    Eigen::VectorXd w;   ///< T^-1 v, which moves the block's b by -d_g v
-    double omega;        ///< K |w|^2 = K v' Sigma^-1 v
+    Eigen::VectorXd w;   ///< T^-1 v, which moves the block's b by -d_g A v
+    double omega;        ///< K |w|^2 = K v' (T T')^-1 v
     double a;            ///< sum_j w' z_j / omega
   };
 
@@ -448,7 +458,7 @@ struct ParametricModel {
   ///        the standardized group effects z_b then centered over their
   ///        factor's levels.
   ///
-  /// b = T z_b level by level, so every column of b starts with mean zero
+  /// b = A T z_b level by level, so every column of b starts with mean zero
   /// over the levels at any drawn covariance factor T, while the effects keep
   /// their spread about it. Every coordinate is drawn from \p rng in order,
   /// so the start is a function of the rng's state alone.
@@ -563,9 +573,9 @@ struct ParametricModel {
 
   /// \brief Constrains the scale parameters of the unconstrained point \p par
   ///        into rho_, zeta_ and tau_ and builds every block's lower-triangular
-  ///        factor T into blocks_, with the intermediates eval()'s reverse pass
-  ///        reads. Block geometry is call-invariant, so every resize after the
-  ///        first call is a no-op.
+  ///        factor T, and M = A T, into blocks_, with the intermediates eval()'s
+  ///        reverse pass reads. Block geometry is call-invariant, so every
+  ///        resize after the first call is a no-op.
   /// \return the residual sd's transforms at \p par.
   AuxScale buildFactors(const Eigen::VectorXd& par) const {
     const double* z_T_p     = par.data() + off_z_T;
@@ -645,8 +655,22 @@ struct ParametricModel {
         }
         rho_mark += nc - 1;
       }
+      bl.M.noalias() = effect_map[i] * bl.T;
     }
     return result;
+  }
+
+  /// \brief The lower-triangular L with a non-negative diagonal and
+  ///        L L' = M M'. A block's M that is itself lower-triangular has a
+  ///        positive diagonal, as A's and T's are, and is returned bit for bit.
+  static Eigen::MatrixXd lowerFactor(const Eigen::MatrixXd& M) {
+    if (M.isLowerTriangular(0.0)) return M;
+    // M' = Q R gives M M' = R' R
+    Eigen::MatrixXd L = Eigen::HouseholderQR<Eigen::MatrixXd>(M.transpose())
+                          .matrixQR().triangularView<Eigen::Upper>().transpose();
+    for (Eigen::Index c = 0; c < L.cols(); ++c)
+      if (L(c, c) < 0.0) L.col(c) = -L.col(c);
+    return L;
   }
 
   /// \brief The number of blocks with a level direction.
@@ -693,7 +717,7 @@ struct ParametricModel {
 
   /// \brief Lowers each level-direction block's level by its \p d at the
   ///        unconstrained point \p par: z_j -= d_g w_g for every level j of
-  ///        block g, which moves the block's b_j by -d_g v_g, and so the
+  ///        block g, which moves the block's b_j by -d_g A_g v_g, and so the
   ///        linear predictor by -sum_g d_g on every row.
   /// \param factors levelFactors() at \p par, before the move.
   /// \param d one amount per entry of \p factors.
@@ -905,7 +929,7 @@ struct ParametricModel {
     const double* z_b_p     = par.data() + off_z_b;
     const double* z_T_p     = par.data() + off_z_T;
 
-    // --- constrain rho / zeta / tau / aux and build each block's T ---
+    // --- constrain rho / zeta / tau / aux and build each block's T and M ---
     const AuxScale aux_scale = buildFactors(par);
     const double au = aux_scale.au, aux = aux_scale.aux, daux_dau = aux_scale.daux_dau;
     const double dispersion = aux, actual_aux = aux;
@@ -918,7 +942,7 @@ struct ParametricModel {
     transformCoefficients(par, aux);
     const Eigen::VectorXd& beta = beta_;
 
-    // --- forward make_b: b_level = T_i * z_b_level ---
+    // --- forward make_b: b_level = M_i * z_b_level ---
     b_.resize(q);
     Eigen::VectorXd& b = b_;
     for (const Block& bl : blocks) {
@@ -927,7 +951,7 @@ struct ParametricModel {
         const int base = bl.b_off + lev * nc;
         for (int r = 0; r < nc; ++r) {
           double acc = 0.0;
-          for (int c = 0; c < nc; ++c) acc += bl.T(r, c) * z_b_p[base + c];
+          for (int c = 0; c < nc; ++c) acc += bl.M(r, c) * z_b_p[base + c];
           b[base + r] = acc;
         }
       }
@@ -935,8 +959,8 @@ struct ParametricModel {
 
     // --- constrained re-emission (constrainedParamNames order): only when the
     //     caller wants the stored draw, not on the leapfrog hot path. theta_L
-    //     is the column-major vech of each block's Cholesky factor T
-    //     (continuous.stan:51-55), so make_b reconstructs the same T. ---
+    //     is the column-major vech of the Cholesky factor of each block's
+    //     covariance of b, M M' (continuous.stan:51-55). ---
     if (constrained != nullptr) {
       int o = 0;
       if (save_raw) {
@@ -954,8 +978,9 @@ struct ParametricModel {
       for (int s = 0; s < q; ++s)                    constrained[o++] = b[s];
       for (const Block& bl : blocks) {
         const int nc = bl.nc;
+        const Eigen::MatrixXd L = lowerFactor(bl.M);
         for (int c = 0; c < nc; ++c)
-          for (int r = c; r < nc; ++r) constrained[o++] = bl.T(r, c);
+          for (int r = c; r < nc; ++r) constrained[o++] = L(r, c);
       }
     }
 
@@ -1041,23 +1066,24 @@ struct ParametricModel {
         for (int k = Zup[i]; k < Zup[i + 1]; ++k) gbp[Zvp[k]] += Zwp[k] * getap[i];
     }
 
-    // --- reverse make_b: g_T += g_b_level z_b_level^T (lower tri); g_z_b += T^T g_b_level ---
-    // g_T for each block is reused per-block scratch (bl.g_T); g_z_b is reused.
+    // --- reverse make_b: g_M += g_b_level z_b_level^T; g_z_b += M^T g_b_level;
+    //     g_T = A^T g_M, of which the lower triangle alone is read ---
     g_z_b_.setZero(q);
     Eigen::VectorXd& g_z_b = g_z_b_;
     for (size_t bi = 0; bi < blocks.size(); ++bi) {
       Block& bl = blocks[bi];
       const int nc = bl.nc;
-      bl.g_T.setZero(nc, nc);
-      Eigen::MatrixXd& gT = bl.g_T;
+      bl.g_M.setZero(nc, nc);
+      Eigen::MatrixXd& gM = bl.g_M;
       for (int lev = 0; lev < bl.level_count; ++lev) {
         const int base = bl.b_off + lev * nc;
         for (int r = 0; r < nc; ++r) {
           const double gbr = g_b[base + r];
-          for (int c = 0; c <= r; ++c) gT(r, c) += gbr * z_b_p[base + c];     // lower tri only
-          for (int c = 0; c < nc; ++c) g_z_b[base + c] += bl.T(r, c) * gbr;   // T^T g_b
+          for (int c = 0; c < nc; ++c) gM(r, c) += gbr * z_b_p[base + c];
+          for (int c = 0; c < nc; ++c) g_z_b[base + c] += bl.M(r, c) * gbr;
         }
       }
+      bl.g_T.noalias() = effect_map[bi].transpose() * gM;
     }
 
     // --- reverse make_theta_L: g_T -> {dispersion, tau, zeta, rho, z_T} ---

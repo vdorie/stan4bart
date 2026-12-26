@@ -26,13 +26,15 @@ product_normal <- function(df = 2, location = 0, scale = NULL, autoscale = is.nu
   nlist(dist = "product_normal", df, location, scale, autoscale)
 }
 
+# rstanarm's decov() has no 'autoscale' and reads every column as it is; the
+# argument and its default are those of its lkj().
 decov <- function(regularization = 1, concentration = 1, 
-                  shape = 1, scale = 1) {
+                  shape = 1, scale = 1, autoscale = TRUE) {
   validate_parameter_value(regularization)
   validate_parameter_value(concentration)
   validate_parameter_value(shape)
   validate_parameter_value(scale)
-  nlist(dist = "decov", regularization, concentration, shape, scale)
+  nlist(dist = "decov", regularization, concentration, shape, scale, autoscale)
 }
 
 lkj <- function(regularization = 1, scale = 10, df = 1, autoscale = TRUE) {

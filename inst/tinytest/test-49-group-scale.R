@@ -1,0 +1,262 @@
+# The columns of a group term as the covariance prior reads them: a numeric
+# predictor from its mean, beside an intercept, and over its standard
+# deviation, unless decov(autoscale = FALSE) says to read them as written.
+#   (1) the rule, column by column;
+#   (2) a fit does not depend on the unit or the zero of a group slope's
+#       predictor, and every reader gives its draws in the user's units;
+#   (3) terms of intercepts, 0/1 columns and factors read alike either way,
+#       and one term can be read as written beside another that is not;
+#   (4) lme4's first fit reads the same columns: a calendar year does not end
+#       its optimizer at a wrong optimum;
+#   (5) the argument's checks.
+# That autoscale = FALSE gives the draws from before the rule is pinned in
+# test-reproducibility.R, and the engine's half is tested in test-17.
+
+set.seed(49)
+n <- 240L
+df <- data.frame(g = factor(rep(1:12, each = 20)), h = factor(sample(5L, n, TRUE)),
+                 w1 = runif(n), w2 = runif(n), x = rnorm(n), tr = rep_len(c(0, 1, 1), n),
+                 f = factor(sample(c("a", "b", "c"), n, TRUE)))
+b <- matrix(rnorm(36L), 12L)
+df$y <- with(df, sin(3 * w1) + 0.5 * x + 0.5 * b[g, 1L] + 0.4 * b[g, 2L] * x + 0.3 * b[g, 3L] * tr +
+                   rnorm(n, sd = 0.5))
+df$yb <- as.integer(df$y > median(df$y))
+
+parsed <- function(terms, data = df)
+  suppressWarnings(stan4bart(as.formula(paste("y ~ bart(w1 + w2) +", terms)), data, iter = 0L,
+                             verbose = -1L))
+fit_it <- function(formula, data = df, ...)
+  suppressWarnings(stan4bart(formula, data, seed = 3L, cores = 1L, verbose = -1L, chains = 2L, iter = 60L,
+                             warmup = 30L, bart_args = list(n.trees = 10L, keepTrees = TRUE), ...))
+
+# (1) the rule --------------------------------------------------------------
+
+# each term's design as its prior reads it
+as_read <- function(terms, data = df, autoscale = TRUE) {
+  reTrms <- parsed(terms, data)$reTrms
+  designs <- stan4bart:::group_term_designs(Matrix::t(reTrms$Zt), lengths(reTrms$cnms),
+                                            stan4bart:::group_term_levels(reTrms))
+  maps <- stan4bart:::group_effect_maps(reTrms, designs, autoscale)
+  Map(function(design, map) unname(design %*% map), designs, maps)
+}
+
+local({
+  d <- df
+  d$year <- 2020 + 5 * d$x
+  d$two <- d$tr + 1
+  d$half <- d$tr - 0.5
+  d$k <- 3
+  d$nearly <- 3 + rep_len(c(0, 1, -1), n) * 4e-16
+  d$time <- rep(0:4, length.out = n)
+  d$grouped <- (1:12)[d$g]
+  d$`a b` <- 7 + 2 * d$x
+  d$o <- factor(d$f, ordered = TRUE)
+  d$s <- d$f
+  contrasts(d$s) <- contr.sum(3)
+  d$logical <- d$tr == 1
+  d$character <- as.character(d$f)
+  one <- rep(1, n)
+  z <- function(x) as.vector(scale(x))
+  over_sd <- function(x) x / sd(x)
+  is <- sapply(levels(d$f), function(level) (d$f == level) + 0)
+  expected <- list(
+    "(1 | g)" = cbind(one),
+    # a number beside an intercept
+    "(1 + x | g)" = cbind(one, z(d$x)),
+    "(1 + year | g)" = cbind(one, z(d$x)),
+    "(1 + time | g)" = cbind(one, z(d$time)),
+    "(1 + grouped | g)" = cbind(one, z(d$grouped)),
+    "(1 + `a b` | g)" = cbind(one, z(d$x)),
+    "(1 + exp(x) | g)" = cbind(one, z(exp(d$x))),
+    "(1 + poly(x, 2) | g)" = cbind(one, apply(poly(d$x, 2), 2L, z)),
+    # with no intercept it is divided alone
+    "(0 + year | g)" = cbind(over_sd(d$year)),
+    # a factor's indicators add up to the constant an intercept is
+    "(0 + f + year | g)" = cbind(is, z(d$x)),
+    # two values are read as 0 and 1, and one as 1
+    "(1 + tr | g)" = cbind(one, d$tr),
+    "(1 + two | g)" = cbind(one, d$tr),
+    "(1 + half | g)" = cbind(one, d$tr),
+    "(0 + two | g)" = cbind(d$two),
+    "(0 + k | g)" = cbind(one),
+    "(0 + k + x | g)" = cbind(one, z(d$x)),
+    "(0 + nearly | g)" = cbind(d$nearly / max(d$nearly)),
+    # a factor's columns stay as they are under any coding
+    "(1 + f | g)" = cbind(one, is[, -1L]),
+    "(0 + f | g)" = is,
+    "(1 + o | g)" = cbind(one, contr.poly(3)[d$f, ]),
+    "(1 + s | g)" = cbind(one, contr.sum(3)[d$f, ]),
+    "(1 + logical | g)" = cbind(one, d$tr),
+    "(1 + character | g)" = cbind(one, is[, -1L]),
+    # an interaction with a number is a number, each column by itself
+    "(1 + year * tr | g)" = cbind(one, z(d$x), d$tr, z(d$year * d$tr)),
+    "(1 + f:x | g)" = cbind(one, apply(is * d$x, 2L, z)),
+    "(1 + f:tr | g)" = cbind(one, is * d$tr))
+  for (terms in names(expected))
+    expect_equal(as_read(terms, d)[[1L]], unname(expected[[terms]]), tolerance = 1e-10, info = terms)
+  # || is two terms, and each is read by itself
+  expect_equal(as_read("(year || g)", d)[order(lengths(parsed("(year || g)", d)$reTrms$cnms))],
+               as_read("(1 | g) + (0 + year | g)", d), tolerance = 1e-10)
+  # as written, and only where it is asked
+  expect_equal(as_read("(1 + year | g) + (1 + x | h)", d, FALSE),
+               list(cbind(1, d$year), cbind(1, d$x)))
+  expect_equal(as_read("(1 + year | g) + (1 + x | h)", d, c(TRUE, FALSE)),
+               list(cbind(1, z(d$x)), cbind(1, d$x)), tolerance = 1e-10)
+})
+
+# (2) units -----------------------------------------------------------------
+
+# Everything a fit reports of the group effects, with those of x put back to its
+# own unit and zero from 'from' + 'unit' * x.
+readings <- function(fit, data, from = 0, unit = 1) {
+  # effects of (1, from + unit * x) to effects of (1, x)
+  back <- rbind(c(1, from), c(0, unit))
+  effects <- extract(fit, "ranef")$g
+  Sigma <- extract(fit, "Sigma")$g
+  list(fitted = extract(fit), linear = extract(fit, "indiv.ranef"),
+       effects = apply(effects, 3L, function(b) back %*% b),
+       Sigma = apply(Sigma, 3L, function(S) back %*% S %*% t(back)),
+       warmup = apply(extract(fit, "ranef", include_warmup = "only")$g, 3L, function(b) back %*% b),
+       callback = apply(fit$callback, 2:3, function(b) back %*% matrix(b, 2L)),
+       fixef = extract(fit, "fixef") * unit, sigma = fit$stan["aux.1", , ])
+}
+gap <- function(a, b) max(mapply(function(a, b) max(abs(a - b)) / max(1, abs(b)), a, b))
+
+form <- y ~ bart(w1 + w2) + x + (1 + x | g)
+group_effects <- function(draw) draw$parameters[grepl("^b\\.", names(draw$parameters))]
+local({
+  units <- function(from, unit, ...) {
+    d <- df
+    d$x <- from + unit * df$x
+    fit <- fit_it(form, d, save_warmup = TRUE, callback = group_effects, ...)
+    readings(fit, d, from, unit)
+  }
+  # 0.3 to 3 standard deviations from zero, a rate, dollars and a year
+  own <- units(0, 1)
+  for (to in list(c(0, 1000), c(0.02, 0.01), c(2020, 5)))
+    expect_true(gap(units(to[1L], to[2L]), own) < 1e-8, info = paste(to, collapse = " + x * "))
+  # PRECONDITION: as written, the two are different fits
+  expect_true(gap(units(2020, 5, prior_covariance = decov(autoscale = FALSE)),
+                  units(0, 1, prior_covariance = decov(autoscale = FALSE))) > 0.05)
+
+  # new rows: the fit's own give what the fit has, and groups it never held
+  # take effects of the covariance it reports, in the year's own units
+  d <- df
+  d$x <- 2020 + 5 * df$x
+  fit <- fit_it(form, d)
+  expect_equal(predict(fit, d[1:20, ], type = "indiv.ranef"), extract(fit, "indiv.ranef")[1:20, ], tolerance = 1e-10)
+  new_rows <- data.frame(d[rep(1L, 400L), c("w1", "w2")], x = 2025, g = factor(paste0("new", 1:400)))
+  set.seed(1)
+  drawn <- predict(fit, new_rows, type = "indiv.ranef")
+  at <- c(1, 2025)
+  expect_equal(mean(drawn^2), mean(apply(extract(fit, "Sigma")$g, 3L, function(S) at %*% S %*% at)), tolerance = 0.05)
+})
+
+# A power of two changes no digit, so a binary fit, whose start from lme4 is
+# iterated to a tolerance, is the same draws.
+local({
+  d <- df
+  d$x <- 1024 * df$x
+  for (link in c("probit", "logit")) {
+    a <- fit_it(yb ~ bart(w1 + w2) + x + (1 + x | g), family = binomial(link))
+    b <- fit_it(yb ~ bart(w1 + w2) + x + (1 + x | g), d, family = binomial(link))
+    expect_identical(b$bart_train, a$bart_train, info = link)
+    slopes <- extract(a, "ranef")$g["x", , ]
+    expect_identical(extract(b, "ranef")$g["x", , ] * 1024, slopes, info = link)
+    expect_equal(extract(b, "ranef")$g["(Intercept)", , ], extract(a, "ranef")$g["(Intercept)", , ], tolerance = 1e-12)
+  }
+})
+
+# the stored forms besides: variance parameters alone, the thinned warmup, QR
+local({
+  d <- df
+  d$x <- 2020 + 5 * df$x
+  whole <- fit_it(form, d)
+  brief <- suppressWarnings(stan4bart(form, d, seed = 3L, cores = 1L, verbose = -1L, chains = 2L, iter = 60L,
+                                      warmup = 30L, bart_args = list(n.trees = 10L), keep_fits = FALSE))
+  expect_equal(extract(brief, "Sigma"), extract(whole, "Sigma"), tolerance = 1e-12)
+  own <- fit_it(form)
+  rows <- startsWith(dimnames(own$stan)[[1L]], "b.")
+  back <- function(b) rbind(c(1, 2020), c(0, 5)) %*% matrix(b, 2L)
+  expect_true(gap(list(back(whole$adaptation$snapshot[rows, ]), back(whole$adaptation$trace$stan[rows, , ])),
+                  list(matrix(own$adaptation$snapshot[rows, ], 2L), matrix(own$adaptation$trace$stan[rows, , ], 2L))) < 1e-8)
+  qr_form <- y ~ bart(w1 + w2) + x + tr + (1 + x | g)
+  expect_true(gap(list(extract(fit_it(qr_form, d, QR = TRUE))), list(extract(fit_it(qr_form, QR = TRUE)))) < 1e-8)
+})
+
+# (3) as written ------------------------------------------------------------
+
+draws <- c("stan", "bart_train", "range.bart", "range.info", "adaptation")
+local({
+  for (terms in c("(1 | g)", "tr + (1 + tr | g)", "f + (1 + f | g)", "(0 + f | g)", "(1 | f/g)"))
+    for (response in c("y", "yb")) {
+      form <- as.formula(paste(response, "~ bart(w1 + w2) +", terms))
+      expect_identical(fit_it(form)[draws], fit_it(form, prior_covariance = decov(autoscale = FALSE))[draws],
+                       info = paste(response, terms))
+    }
+  # one term as written: the fit changes with the unit of its predictor, and
+  # not with that of the other term's
+  fitted_in <- function(unit_x, unit_u) {
+    d <- df
+    d$x <- unit_x * df$x
+    d$u <- unit_u * (df$w1 - df$w2)
+    list(extract(fit_it(y ~ bart(w1 + w2) + (1 + x | g) + (1 + u | h), d,
+                        prior_covariance = decov(autoscale = c(TRUE, FALSE)))))
+  }
+  own <- fitted_in(1, 1)
+  expect_true(gap(fitted_in(100, 1), own) < 1e-8)
+  expect_true(gap(fitted_in(1, 100), own) > 0.05)
+})
+
+# (4) lme4's first fit ------------------------------------------------------
+
+if (requireNamespace("lme4", quietly = TRUE)) local({
+  # data on which lme4 on the raw year ends at a wrong optimum
+  set.seed(3)
+  n <- 300L
+  g <- rep(1:12, each = 25)
+  x <- rnorm(n)
+  effects <- cbind(0.5 * rnorm(12), 0.3 * rnorm(12))
+  d <- data.frame(y = 1 + 0.5 * x + effects[g, 1L] + effects[g, 2L] * x + rnorm(n), w = runif(n), g = factor(g), x)
+  d$yb <- as.integer(d$y > 1)
+  d$year <- 2020 + 5 * x
+  start <- function(object, autoscale) {
+    object$reTrms <- stan4bart:::standard_reTrms(object$reTrms, autoscale)
+    if (object$family$family == "binomial") stan4bart:::binary_start(object)
+    else stan4bart:::bart_range_route(object, "mixed")$own
+  }
+  for (response in c("y", "yb")) {
+    parse_in <- function(name)
+      suppressWarnings(stan4bart(as.formula(sprintf("%s ~ bart(w) + %s + (1 + %s | g)", response, name, name)), d,
+                                 iter = 0L, verbose = -1L))
+    own <- start(parse_in("x"), TRUE)
+    expect_true(max(abs(start(parse_in("year"), TRUE) - own)) < 1e-3, info = response)
+    # PRECONDITION: on the year as written it ends elsewhere
+    expect_true(max(abs(suppressWarnings(start(parse_in("year"), FALSE)) - own)) > 0.02, info = response)
+  }
+  # terms read as written are left as they are, bit for bit
+  reTrms <- parse_in("year")$reTrms
+  expect_identical(stan4bart:::standard_reTrms(reTrms, FALSE), reTrms)
+})
+
+# (5) the argument ----------------------------------------------------------
+
+local({
+  form <- y ~ bart(w1 + w2) + (1 + x | g) + (1 | h)
+  for (bad in list(NA, "yes", 1, logical(0)))
+    expect_error(fit_it(form, prior_covariance = decov(autoscale = bad)), "'autoscale' of decov() must be TRUE or FALSE",
+                 fixed = TRUE)
+  for (field in c("shape", "scale", "autoscale")) {
+    prior <- stan4bart:::decov()
+    prior[[field]] <- rep(prior[[field]], 3L)
+    expect_error(fit_it(form, prior_covariance = prior),
+                 paste("decov() has 3 values of", field, "for 2 group terms (1 + x | g, 1 | h); give 1 or 2"),
+                 fixed = TRUE)
+  }
+  expect_error(fit_it(y ~ bart(w1 + w2) + (1 | g), prior_covariance = decov(scale = 1:2)),
+               "decov() has 2 values of scale for 1 group term (1 | g); give 1", fixed = TRUE)
+  # a list with no 'autoscale', as rstanarm's decov() makes, takes the default
+  prior <- stan4bart:::decov()
+  prior$autoscale <- NULL
+  expect_identical(fit_it(form, prior_covariance = prior)[draws], fit_it(form)[draws])
+})

@@ -617,6 +617,7 @@ mkReTrms <- function (bars, fr, drop.unused.levels=TRUE,
   attr(fl, "assign") <- asgn
   ll$flist <- fl
   ll$cnms <- cnms
+  ll$numeric <- lapply(blist, `[[`, "numeric")
   ll$Ztlist <- Ztlist
   ll$nl <- nl
   ll$ord <- ord
@@ -1137,7 +1138,19 @@ mkBlist <- function(x,frloc, drop.unused.levels=TRUE,
   dimnames(sm) <- list(
       rep(levels(ff),each=ncol(mm)),
       rownames(mm))
-  list(ff = ff, sm = sm, nl = nl, cnms = colnames(mm))
+  list(ff = ff, sm = sm, nl = nl, cnms = colnames(mm), numeric = numeric_columns(mm, x[[2]]))
+}
+
+# Which columns of 'mm', the model matrix of ~ expr, hold a number of the data,
+# alone or in an interaction. The others are the intercept and the coding of
+# factors, which logical and character variables are here too.
+numeric_columns <- function(mm, expr) {
+  tt <- terms(eval(substitute(~ foo, list(foo = expr))))
+  used <- attr(tt, "factors") > 0L
+  if (length(used) == 0L) return(logical(ncol(mm)))
+  is_number <- column_names(attr(tt, "variables")) %not_in% names(attr(mm, "contrasts"))
+  # the intercept belongs to term 0
+  c(FALSE, colSums(used[is_number, , drop = FALSE]) > 0)[attr(mm, "assign") + 1L]
 }
 
 `%i%` <- function(f1, f2, fix.order = TRUE) {

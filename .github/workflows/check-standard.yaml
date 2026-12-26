@@ -123,7 +123,7 @@ jobs:
       # The seeded-drift snapshot and the draw pins of test-38 and test-40 run
       # only on dbarts' reference build on arm64 macOS, so this row reinstalls
       # dbarts that way after the check and runs those files; the step fails
-      # unless every file's results all ran and passed (4, 42 and 50), so an
+      # unless every file's results all ran and passed (5, 42 and 50), so an
       # exit_file() or a skipped pin block cannot pass it silently. It installs
       # dbarts main, as the steps above do.
       - name: Seeded-drift snapshot on dbarts' reference build
@@ -135,7 +135,7 @@ jobs:
             library(stan4bart)
             if (!identical(dbarts:::buildInfo()$mode, "reference"))
               stop("dbarts reports mode ", dbarts:::buildInfo()$mode, ", not reference")
-            expected <- c("test-reproducibility.R" = 4L, "test-38-level-rank.R" = 42L,
+            expected <- c("test-reproducibility.R" = 5L, "test-38-level-rank.R" = 42L,
                           "test-40-level-rank-drop.R" = 50L)
             failed <- character()
             for (file in names(expected)) {

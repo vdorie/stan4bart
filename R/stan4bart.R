@@ -372,11 +372,14 @@ stan4bart <-
   range_bart <- NULL
   
   # The initial fit is built from what is parsed above, never by evaluating
-  # the call again.
+  # the call again, and reads the group terms' columns as their prior does.
+  refuse_covariance_prior_lengths(parametric$prior_covariance, names(result$reTrms$Ztlist))
+  start <- result
+  start$reTrms <- standard_reTrms(result$reTrms, parametric$prior_covariance$autoscale)
   if (!is_bernoulli) {
     # one range for the forest, fixed here and shared by every chain, with the
     # values the first sweep starts from
-    route <- bart_range_route(result, bart_range, verbose)
+    route <- bart_range_route(start, bart_range, verbose)
     bart_offset_init <- route$own
     sigma_init <- route$sigma
     range_bart <- route$range
@@ -385,7 +388,7 @@ stan4bart <-
     result$range.fallback <- route$fallback
     result$range.info <- route$info
   } else {
-    bart_offset_init <- binary_start(result, verbose)
+    bart_offset_init <- binary_start(start, verbose)
   }
    
   # bart_args as written, so calls like bart_args = list(k = chi(2, Inf)) work

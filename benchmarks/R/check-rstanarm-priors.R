@@ -15,14 +15,15 @@ constructors <- c("normal", "student_t", "cauchy", "hs", "hs_plus", "laplace",
                   "dirichlet", "R2")
 
 # The arguments that are stan4bart's own or have another default here, each
-# with what it is: a scale, or a rate, that is not written follows the data.
-# Any other difference fails, and so does one of these that is not there.
+# with what it is: a scale, or a rate, that is not written follows the data,
+# and decov() reads its predictors in standard deviations. Any other difference fails, and so does one of these that is not there.
 follows <- c(autoscale = "is.null(scale)")
 follows_slab <- c(slab_scale = "NULL", autoscale = "is.null(slab_scale) || isTRUE(is.infinite(slab_scale))")
 own_formals <- list(
   normal = follows, student_t = follows, cauchy = follows, laplace = follows, lasso = follows,
   hs = follows_slab, hs_plus = follows_slab, product_normal = c(scale = "NULL", follows),
-  exponential = c(rate = "NULL", autoscale = "is.null(rate)"))
+  exponential = c(rate = "NULL", autoscale = "is.null(rate)"),
+  decov = c(autoscale = "TRUE"))
 
 fail <- function(...) {
   cat(..., "\n", sep = "")

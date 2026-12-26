@@ -60,6 +60,10 @@ mixed <- y ~ x + (1 + s | g) + (1 | h) + bart(u + v + f + xcopy)
 plain <- y ~ x + bart(u + v + f + xcopy)
 mixed0 <- stan4bart(mixed, d, weights = w, offset = o, iter = 0L)
 plain0 <- stan4bart(plain, d, weights = w, offset = o, iter = 0L)
+# what the initial fit is given: the group terms' columns as their prior reads
+# them, which changes the unit and zero of the estimates and not the fit
+mixed_read <- mixed0
+mixed_read$reTrms <- stan4bart:::standard_reTrms(mixed0$reTrms, TRUE)
 
 # what "lm" is defined as, computed here: the weighted fit of the response
 # less the offset on the model's own column and the forest's, over the rows in
@@ -87,9 +91,11 @@ if (has_lme4) local({
   pair <- range((d$y - d$o - own)[rows_in])
   width <- diff(pair)
 
-  route <- route_of(mixed0, "mixed")
+  route <- route_of(mixed_read, "mixed")
   expect_true(all(abs(route$range - pair) < 1e-6 * width))
-  expect_true(max(abs(route$own - own)) < 1e-6 * width)
+  # the oracle's optimizer reads s in its own units and stops elsewhere within
+  # its tolerance, so a row's own part can differ by more than the range does
+  expect_true(max(abs(route$own - own)) < 1e-5 * width)
   expect_true(max(abs(route$coefficients - lme4::fixef(oracle))) < 1e-6 * width)
   expect_identical(route$info[c("n", "p", "fit", "dropped", "left.out")],
                    list(n = sum(rows_in), p = 6L, fit = "lme4", dropped = "xcopy",
@@ -97,8 +103,8 @@ if (has_lme4) local({
   expect_equal(route$sigma, sd((d$y - d$o - own)[rows_in]), tolerance = 1e-6)
   # lme4 is given copies of what it writes into: the parsed structure is as
   # it was, and a second estimate is the first
-  expect_identical(mixed0$reTrms$theta, c(1, 0, 1, 1))
-  expect_identical(route_of(mixed0, "mixed")[c("range", "own")], route[c("range", "own")])
+  expect_identical(mixed_read$reTrms$theta, c(1, 0, 1, 1))
+  expect_identical(route_of(mixed_read, "mixed")[c("range", "own")], route[c("range", "own")])
 
   # the fit records what the route gave
   fit <- fit_short(mixed, d, weights = w, offset = o)
@@ -719,7 +725,7 @@ local({
   # and an estimated one
   held(fit_short(mixed, d, weights = w, offset = o, bart_range = "lm"), route_of(mixed0, "lm")$range)
   if (has_lme4)
-    held(fit_short(mixed, d, weights = w, offset = o), route_of(mixed0, "mixed")$range)
+    held(fit_short(mixed, d, weights = w, offset = o), route_of(mixed_read, "mixed")$range)
   # on two workers each worker's sampler is put on the pair
   held(fit_short(mixed, d, weights = w, offset = o, bart_range = pair, cores = 2L), pair)
   if (at_home()) {
@@ -727,7 +733,7 @@ local({
          pair, 3L)
     if (has_lme4)
       held(fit_short(mixed, d, weights = w, offset = o, chains = 3L, cores = 2L),
-           route_of(mixed0, "mixed")$range, 3L)
+           route_of(mixed_read, "mixed")$range, 3L)
   }
 })
 

@@ -186,6 +186,19 @@ ParametricModel buildParametricModel(SEXP dataExpr) {
     pm.tau_shape = getEigenVec(dataExpr, "shape");
     vector_d reg = getEigenVec(dataExpr, "regularization");
     pm.regularization = std::vector<double>(reg.data(), reg.data() + reg.size());
+
+    // the blocks' p_i x p_i maps, column-major, one after another
+    const vector_d maps = getEigenVec(dataExpr, "effect_map");
+    Eigen::Index numMapped = 0;
+    for (int p_i : pm.p) numMapped += static_cast<Eigen::Index>(p_i) * p_i;
+    if (maps.size() != numMapped)
+      Rf_error("stan data field 'effect_map' must hold one square matrix per block");
+    pm.effect_map.reserve(pm.p.size());
+    const double* map = maps.data();
+    for (int p_i : pm.p) {
+      pm.effect_map.emplace_back(Eigen::Map<const matrix_d>(map, p_i, p_i));
+      map += static_cast<Eigen::Index>(p_i) * p_i;
+    }
   }
 
   // transformed-data derivations (init.cpp:157-182)
@@ -541,8 +554,8 @@ void WalnutsSampler::run(bool isWarmup) {
 /// s_i = tau_i * re_scale_i * dispersion, and every entry of T_i is a multiple
 /// of s_i: a scalar block is T = s_i; a correlated block has trace = nc s_i^2,
 /// so sd_c = sqrt(pi_c * trace) = s_i sqrt(nc pi_c), and each onion entry is a
-/// fixed function of rho, zeta and z_T times one sd. With b_level = T_i
-/// z_b_level, the map
+/// fixed function of rho, zeta and z_T times one sd. With b_level = A_i T_i
+/// z_b_level, A_i the block's constant effect_map, the map
 ///
 ///     tau_i -> tau_i e^u,   z_b(block i) -> z_b(block i) e^-u
 ///
@@ -593,7 +606,7 @@ void WalnutsSampler::ridgeMove() {
 
 #ifndef NDEBUG
   // The move's whole claim is that the linear predictor does not see it. Check
-  // it, at rounding: b = T_i z_b(i) and the curve scales T_i by exactly the
+  // it, at rounding: b = A_i T_i z_b(i) and the curve scales T_i by exactly the
   // factor it divides z_b(i) by, so the two products agree to a few ulps and
   // not bit for bit. NDEBUG-gated, so a shipped build pays nothing; a build
   // configured with -UNDEBUG runs it on every move of every fit.

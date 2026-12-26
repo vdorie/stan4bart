@@ -17,6 +17,10 @@
 #   (e) MOVES: under the same priors the ridge and level moves change the
 #       group effects' coordinates and no other, the coefficients' latents
 #       included.
+#   (f) EFFECT MAP: a group term with a map of its effects has the target, the
+#       moves and the linear predictor of the term whose design the map has
+#       been multiplied into, and stores its effects and their covariance in
+#       the units of its own design.
 #
 # A second proof used to live here - a cross-check of value(mine) against
 # Stan's own log_prob<false, true> at the same points (constant-difference
@@ -33,8 +37,9 @@ C_grad <- function(d, par) .Call(stan4bart:::C_stan4bart_logdensity_grad, d, par
 # ---- build a marshaled Stan data list -------------------------------------
 #
 # blocks: list of list(nc =, group = <int 1..n_levels>, slopes = N x (nc-1) or
-# NULL). Z columns follow make_b's convention: block bi, level j (0-based), coef
-# c -> col boff[bi] + j*nc + c, so the hand functor's make_b and this Z agree.
+# NULL, map = the nc x nc effect map, the identity by default). Z columns follow
+# make_b's convention: block bi, level j (0-based), coef c -> col boff[bi] + j*nc
+# + c, so the hand functor's make_b and this Z agree.
 build_stan_data <- function(N, X, y, blocks, is_binary,
                             weights = NULL, is_logit = FALSE, offset = numeric(N),
                             prior_dist = 1L, prior_scale = NULL, prior_df = NULL,
@@ -73,6 +78,7 @@ build_stan_data <- function(N, X, y, blocks, is_binary,
     len_theta_L <- sum(choose(p, 2) + p)
     len_concentration <- sum(p[p > 1])
     len_regularization <- sum(p > 1)
+    maps <- lapply(blocks, function(b) if (is.null(b$map)) diag(b$nc) else b$map)
     shape <- rep(1, t); scale <- rep(1, t)
     concentration <- rep(1, len_concentration)
     regularization <- rep(1, len_regularization)
@@ -80,6 +86,7 @@ build_stan_data <- function(N, X, y, blocks, is_binary,
     p <- integer(0); l <- integer(0); q <- 0L
     w <- numeric(0); v <- integer(0); u <- rep(0L, N + 1L)
     len_theta_L <- 0L; len_concentration <- 0L; len_regularization <- 0L
+    maps <- list()
     shape <- numeric(0); scale <- numeric(0)
     concentration <- numeric(0); regularization <- numeric(0)
   }
@@ -113,7 +120,8 @@ build_stan_data <- function(N, X, y, blocks, is_binary,
     regularization = as.numeric(regularization),
     num_non_zero = as.integer(length(w)),
     w = as.numeric(w), v = as.integer(v), u = as.integer(u),
-    # every block's design leads with its intercept
+    effect_map = as.numeric(unlist(maps)),
+    # every block's design leads with its intercept, as the prior reads it too
     has_level_direction = rep(1L, t),
     level_direction = as.numeric(unlist(lapply(p, function(nc) c(1, double(nc - 1L)))))
   )
@@ -767,4 +775,77 @@ local({
       expect_identical(level_move_check(d, par, pt, shift)$moved, level$moved, info = info)
     }
   }
+})
+
+# ---- (f) EFFECT MAP --------------------------------------------------------
+# A block (design R, map A) and the block (design R A, no map) have one
+# likelihood and one prior in the same coordinates. The maps are what centering
+# and scaling two slopes beside an intercept gives: the first slope far from
+# zero and of another scale than the second.
+local({
+  set.seed(20261227L)
+  N <- 60L
+  X <- matrix(rnorm(N * 2L), N, 2L)
+  slopes <- cbind(30 + 4 * rnorm(N), -2 + 0.05 * rnorm(N))
+  g <- sample.int(6L, N, replace = TRUE)
+  map_of <- function(from, unit) rbind(c(1, -from / unit), cbind(0, diag(1 / unit, length(unit))))
+  as_read <- function(slopes, from, unit) sweep(sweep(slopes, 2L, from), 2L, unit, "/")
+  from <- c(29, -2.1)
+  unit <- c(3.9, 0.06)
+  one <- 1L
+  mapped <- list(list(nc = 3L, group = g, slopes = slopes, map = map_of(from, unit)),
+                 list(nc = 1L, group = rep_len(1:4, N), slopes = NULL),
+                 list(nc = 2L, group = rep_len(1:5, N), slopes = slopes[, one, drop = FALSE],
+                      map = map_of(from[one], unit[one])))
+  read <- list(list(nc = 3L, group = g, slopes = as_read(slopes, from, unit)),
+               mapped[[2L]],
+               list(nc = 2L, group = rep_len(1:5, N),
+                    slopes = as_read(slopes[, one, drop = FALSE], from[one], unit[one])))
+  level_factor <- function(d, par, shift) .Call(stan4bart:::C_stan4bart_level_factor, d, par, shift)
+  covariance <- function(theta, nc) tcrossprod(replace(matrix(0, nc, nc), lower.tri(diag(nc), TRUE), theta))
+
+  for (link in c("identity", "probit", "logit")) {
+    y <- switch(link, identity = rnorm(N, 0, 2), probit = rnorm(N), logit = rbinom(N, 1L, 0.4))
+    data_of <- function(blocks) build_stan_data(N, X, y, blocks, link != "identity", is_logit = link == "logit")
+    d <- data_of(mapped)
+    reference <- data_of(read)
+    for (pt in 1:4) {
+      info <- paste(link, pt)
+      par <- gen_point(d, 300L + pt)
+      expect_true(fd_error(d, par) < fd_tol, info = info)
+      expect_equal(C_grad(d, par), C_grad(reference, par), tolerance = 1e-10, info = info)
+
+      row <- C_row(d, par, FALSE)$row
+      row_read <- C_row(reference, par, FALSE)$row
+      own <- !startsWith(names(row), "b.") & !startsWith(names(row), "theta_L.")
+      expect_identical(row[own], row_read[own], info = info)
+      b_end <- cumsum(d$p * d$l)
+      theta_end <- cumsum(choose(d$p + 1L, 2L))
+      for (i in seq_len(d$t)) {
+        nc <- d$p[i]
+        map <- if (is.null(mapped[[i]]$map)) diag(nc) else mapped[[i]]$map
+        effects <- function(row) matrix(row[paste0("b.", seq.int(to = b_end[i], length.out = nc * d$l[i]))], nc)
+        factor <- function(row) unname(row[paste0("theta_L.", seq.int(to = theta_end[i], length.out = choose(nc + 1L, 2L)))])
+        expect_equal(effects(row), map %*% effects(row_read), tolerance = 1e-12, info = paste(info, "block", i))
+        expect_equal(covariance(factor(row), nc), map %*% covariance(factor(row_read), nc) %*% t(map),
+                     tolerance = 1e-10, info = paste(info, "block", i))
+        expect_true(all(diag(replace(matrix(0, nc, nc), lower.tri(diag(nc), TRUE), factor(row))) > 0),
+                    info = paste(info, "block", i))
+      }
+
+      # the moves: one coordinate change under either form, and the linear
+      # predictor held or lowered by the shift under the mapped one
+      shift <- c(0.7, -0.2, 0.4)
+      level <- level_factor(d, par, shift)
+      expect_equal(level, level_factor(reference, par, shift), tolerance = 1e-10, info = info)
+      expect_equal(level$moved_mean, level$mean - sum(shift), tolerance = 1e-10, info = info)
+      ridge <- .Call(stan4bart:::C_stan4bart_ridge_move_check, d, par, pt)
+      expect_false(identical(ridge$after, par), info = info)
+      expect_equal(ridge$eta_after, ridge$eta_before, tolerance = 1e-10, info = info)
+    }
+  }
+
+  # a map that does not fit the blocks is refused
+  d$effect_map <- d$effect_map[-1L]
+  expect_error(C_grad(d, par), "'effect_map' must hold one square matrix per block")
 })

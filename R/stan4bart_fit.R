@@ -260,26 +260,92 @@ autoscale_coef_prior <- function(prior, ss, x, QR)
   prior
 }
 
-# Each random-effect block's level direction: the v with r_i' v = 1 on every
-# row i, r_i the row's entries in its level's columns of the block's part of
-# Z (n x sum(p * l), a level's p columns together), found by solving the
-# block's n x p design for the constant at lm's tolerance; NULL where no
-# solution exists. An intercept column gives its unit vector, (0 + f | g)
-# all ones and (0 + x | g) none, with no reading of column names. The
-# solution is taken rounded to that tolerance where the rounded one solves
-# the system no worse, which makes those three exact.
-level_directions <- function(Z, p, l) {
+# The levels of each group term's grouping factor, in the order of the terms.
+group_term_levels <- function(reTrms)
+  vapply(attr(reTrms$flist, "assign"), function(i) nlevels(reTrms$flist[[i]]), 0L)
+
+# Each group term's design, n x p: a row's entries in its level's columns of
+# the term's part of Z (n x sum(p * l), a level's p columns together).
+group_term_designs <- function(Z, p, l) {
   offsets <- c(0L, cumsum(p * l))
   lapply(seq_along(p), function(i) {
     columns <- offsets[i] + seq_len(p[i] * l[i])
-    design <- as.matrix(Z[, columns, drop = FALSE] %*% kronecker(rep(1, l[i]), diag(p[i])))
-    residual <- function(direction) max(abs(design %*% direction - 1))
-    direction <- qr.coef(qr(design, tol = 1e-7), rep(1, nrow(design)))
-    direction[is.na(direction)] <- 0
-    rounded <- round(direction, 7L)
-    if (residual(rounded) <= residual(direction)) direction <- rounded
-    if (residual(direction) > 1e-7) NULL else unname(direction)
+    as.matrix(Z[, columns, drop = FALSE] %*% kronecker(rep(1, l[i]), diag(p[i])))
   })
+}
+
+# A group term's level direction: the v for which 'design' %*% v is 1 on every
+# row, found by solving for the constant at lm's tolerance; NULL where no
+# solution exists. An intercept column gives its unit vector, (0 + f | g) all
+# ones and (0 + x | g) none, with no reading of column names. The solution is
+# taken rounded to that tolerance where the rounded one solves the system no
+# worse, which makes those three exact.
+level_direction <- function(design) {
+  residual <- function(direction) max(abs(design %*% direction - 1))
+  direction <- qr.coef(qr(design, tol = 1e-7), rep(1, nrow(design)))
+  direction[is.na(direction)] <- 0
+  rounded <- round(direction, 7L)
+  if (residual(rounded) <= residual(direction)) direction <- rounded
+  if (residual(direction) > 1e-7) NULL else unname(direction)
+}
+
+# The p x p matrix that takes a group term's design to the one its covariance
+# prior reads, 'design' %*% map, and so the effects the prior is stated for to
+# those of the design. A column that 'numeric' marks is read from its mean and
+# over its standard deviation, on every row; one of two values as 0 and 1; and
+# one of a single value, up to rounding, over that value. The intercept and a
+# factor's columns are read as they are. Reading a column from another value
+# than 0 takes a constant off it, which leaves the model as it is only where
+# the columns read from 0 hold one, as an intercept is and a factor's
+# indicators add up to; elsewhere the column is divided alone.
+group_effect_map <- function(design, numeric) {
+  p <- ncol(design)
+  from <- double(p)
+  unit <- rep(1, p)
+  for (j in which(numeric)) {
+    x <- design[, j]
+    ends <- range(x)
+    size <- max(abs(ends))
+    if (diff(ends) <= 1e-12 * size) {
+      if (size > 0) unit[j] <- size
+    } else if (all(x == ends[1L] | x == ends[2L])) {
+      from[j] <- ends[1L]
+      unit[j] <- diff(ends)
+    } else {
+      from[j] <- mean(x)
+      unit[j] <- sd(x)
+    }
+  }
+  map <- diag(1 / unit, p)
+  moved <- from != 0
+  constant <- if (any(moved) && !all(moved)) level_direction(design[, !moved, drop = FALSE])
+  if (!is.null(constant)) map[!moved, moved] <- -outer(constant, from[moved] / unit[moved])
+  map
+}
+
+# Each group term's group_effect_map(), and the identity for a term whose
+# 'autoscale' is FALSE, one value or one for each term: its prior reads the
+# columns as they are.
+group_effect_maps <- function(reTrms, designs, autoscale) {
+  autoscale <- rep_len(autoscale, length(designs))
+  lapply(seq_along(designs), function(i)
+    if (autoscale[i]) group_effect_map(designs[[i]], reTrms$numeric[[i]]) else diag(ncol(designs[[i]])))
+}
+
+# A model's random-effect structure with its design as the covariance prior
+# reads it, for the initial fits by lme4: a predictor far from zero in its own
+# units ends lme4's optimizer at a wrong optimum.
+standard_reTrms <- function(reTrms, autoscale) {
+  if (length(reTrms) == 0L) return(reTrms)
+  Z <- Matrix::t(reTrms$Zt)
+  l <- group_term_levels(reTrms)
+  maps <- group_effect_maps(reTrms, group_term_designs(Z, lengths(reTrms$cnms), l), autoscale)
+  if (all(vapply(maps, function(map) identical(map, diag(nrow(map))), NA))) return(reTrms)
+  by_level <- Matrix::bdiag(Map(function(map, levels) kronecker(diag(levels), map), maps, l))
+  Zt <- as(as(Matrix::crossprod(by_level, reTrms$Zt), "generalMatrix"), "CsparseMatrix")
+  dimnames(Zt) <- dimnames(reTrms$Zt)
+  reTrms$Zt <- Zt
+  reTrms
 }
 
 # The random-effect fields of the parametric data list, from lme4's reTrms
@@ -290,15 +356,17 @@ random_effect_data <- function(group, decov, n) {
                 num_non_zero = 0L, w = double(0), v = integer(0), u = rep.int(0L, n + 1L),
                 shape = double(0), scale = double(0), concentration = double(0),
                 regularization = double(0), len_concentration = 0L, len_regularization = 0L,
-                has_level_direction = integer(0), level_direction = double(0)))
+                effect_map = double(0), has_level_direction = integer(0), level_direction = double(0)))
   check_reTrms(group)
 
   Z <- t(group$Zt)
-  p <- sapply(group$cnms, FUN = length)
-  l <- sapply(attr(group$flist, "assign"), function(i) nlevels(group$flist[[i]]))
+  p <- lengths(group$cnms)
+  l <- group_term_levels(group)
   t <- length(l)
   parts <- extract_sparse_parts(Z)
-  directions <- level_directions(Z, p, l)
+  designs <- group_term_designs(Z, p, l)
+  maps <- group_effect_maps(group, designs, decov$autoscale)
+  directions <- Map(function(design, map) level_direction(design %*% map), designs, maps)
   list(t = t, p = as.array(p), l = as.array(l), q = ncol(Z),
        len_theta_L = sum(choose(p, 2), p),
        num_non_zero = length(parts$w), w = parts$w, v = parts$v - 1L, u = parts$u - 1L,
@@ -308,6 +376,7 @@ random_effect_data <- function(group, decov, n) {
        concentration = as.array(maybe_broadcast(decov$concentration, sum(p[p > 1]))),
        len_regularization = sum(p > 1),
        regularization = as.array(maybe_broadcast(decov$regularization, sum(p > 1))),
+       effect_map = unlist(maps),
        has_level_direction = as.integer(!vapply(directions, is.null, logical(1L))),
        level_direction = unlist(lapply(seq_len(t), function(i)
          if (is.null(directions[[i]])) double(p[i]) else directions[[i]])))

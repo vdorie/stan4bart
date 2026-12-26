@@ -23,14 +23,16 @@ rstanarm_formals <- list(
 )
 
 # What differs, constructor by constructor: a scale, or a rate, that is not
-# written follows the data, and 'autoscale' says so.
+# written follows the data, and 'autoscale' says so; decov() reads its
+# predictors in standard deviations.
 # benchmarks/R/check-rstanarm-priors.R holds the same table.
 follows <- c(autoscale = "is.null(scale)")
 follows_slab <- c(slab_scale = "NULL", autoscale = "is.null(slab_scale) || isTRUE(is.infinite(slab_scale))")
 own_formals <- list(
   normal = follows, student_t = follows, cauchy = follows, laplace = follows, lasso = follows,
   hs = follows_slab, hs_plus = follows_slab, product_normal = c(scale = "NULL", follows),
-  exponential = c(rate = "NULL", autoscale = "is.null(rate)"))
+  exponential = c(rate = "NULL", autoscale = "is.null(rate)"),
+  decov = c(autoscale = "TRUE"))
 
 formals_of <- function(f)
   vapply(formals(f), function(x) paste(deparse(x), collapse = ""), "")
@@ -43,8 +45,8 @@ for (nm in names(rstanarm_formals)) {
 }
 
 # a prior is autoscaled where its scale is not written, and where 'autoscale'
-# says so
-for (nm in names(own_formals)) {
+# says so; decov(), whose scale is a multiple of sigma, by 'autoscale' alone
+for (nm in setdiff(names(own_formals), "decov")) {
   f <- get(nm, envir = asNamespace("stan4bart"), inherits = FALSE)
   scale <- switch(nm, hs = , hs_plus = "slab_scale", exponential = "rate", "scale")
   prior <- function(...) do.call(f, list(...))
