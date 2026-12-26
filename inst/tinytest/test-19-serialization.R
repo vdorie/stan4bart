@@ -320,6 +320,10 @@ local({
     expect_error(predict(bare, type = type), unstored("predict", type), fixed = TRUE)
     expect_error(extract(bare, type), unstored("extract", type), fixed = TRUE)
   }
+  for (draws_of in list(as.array, as.matrix)) for (include_warmup in list(FALSE, TRUE, "only"))
+    expect_error(draws_of(bare, include_warmup = include_warmup),
+                 "as.array() and as.matrix() read the fit's draws, which keep_fits = FALSE does not store",
+                 fixed = TRUE)
   for (type in c("fixef", "ranef", "varcount", "stan"))
     expect_error(extract(bare, type), unstored("extract", type), fixed = TRUE)
   for (type in c("sigma", "Sigma"))

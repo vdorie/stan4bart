@@ -148,6 +148,19 @@ effects <- array(rnorm(2L * ncol(sds) * 2L), c(2L, ncol(sds), 2L)) * c(sds)
 expect_equal(unname(drawn[1:2, ]), t(effects[1L, , ]))
 expect_equal(unname(drawn[3:4, ] - drawn[1:2, ]), t(effects[2L, , ]))
 
+# beside a term of two predictors, which have that term's covariance
+fit <- fit_it("(1 + x | g) + (0 + z | g)", bart_args = list(n.trees = 3L, keepTrees = TRUE))
+Sigma <- extract(fit, "Sigma")
+groups <- data.frame(u = 0, x = c(0, 1, 0), z = c(0, 0, 1), g = factor("n1"))
+set.seed(4)
+drawn <- predict(fit, groups, "indiv.ranef")
+effects <- rbind(drawn[1L, ], drawn[2L, ] - drawn[1L, ], drawn[3L, ] - drawn[1L, ])
+set.seed(4)
+deviates <- matrix(rnorm(3L * ncol(drawn)), 3L)
+by_hand <- vapply(seq_len(ncol(drawn)), function(i)
+  c(t(chol(Sigma$g[, , i])) %*% deviates[1:2, i], sqrt(Sigma$g.1[, , i]) * deviates[3L, i]), double(3L))
+expect_equal(effects, by_hand)
+
 # under na.exclude, and where the forest's fits are recomputed in blocks
 with_na <- df
 with_na$x[3L] <- NA
@@ -179,3 +192,4 @@ drawn <- extract(fit_warm, "indiv.ranef", sample = "test", include_warmup = TRUE
 expect_true(all(abs(apply(drawn, 2L, sd) / sqrt(extract(fit_warm, "Sigma", include_warmup = TRUE)$g) - 1) < 0.12))
 
 expect_error(fit_it("(1 | g) + (0 + x | g) + (0 + x | g)"), "x is included multiple times")
+expect_error(fit_it("(x | g) + (x | g)"), "(Intercept), x are included multiple times", fixed = TRUE)

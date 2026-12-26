@@ -206,8 +206,9 @@
             from its kept trees, as \code{store = "trees"} does:
             \code{predict()}, \code{extract()} and \code{fitted()} with
             \code{type = "indiv.bart"}, at new rows and at the training rows.
-            The other types read the draws such a fit does not store, and each
-            call says so. 0.0-13 stopped with "argument must be coercible to
+            The other types read the draws such a fit does not store, as do
+            \code{as.matrix()} and \code{as.array()}, and each call says so.
+            0.0-13 stopped with "argument must be coercible to
             non-negative integer" or "non-character object(s)".
       \item A \code{callback} result whose length differs from the first
             stops the fit with an error naming the chain and iteration; 0.0-13
@@ -230,6 +231,12 @@
             of the later levels took another level's effect in 0.0-13. The
             level no fitted row holds is a new level, drawn or set to 0 by
             \code{sample_new_levels}.
+      \item With two terms on one grouping factor, as \code{(x || g)} makes,
+            asking for the \code{ranef} draws, calling \code{as.matrix()}, or
+            predicting at rows that have a new group or lack one of the fit's
+            stopped with "subscript out of bounds" in 0.0-13. All of them now
+            work. \code{ranef} has one array for the factor, with the
+            predictors of all of its terms.
       \item With two grouping factors, a new group in the test rows or in
             \code{predict()}'s new rows could take the effect of a group of the
             other factor in 0.0-13. This happened when the names of the groups in
@@ -240,9 +247,9 @@
       \item \code{extract(include_warmup = )} at test rows with new groups
             draws each warmup effect from that draw's own covariance. 0.0-13
             used the covariances of other draws.
-      \item A formula that has the same column twice for one grouping factor is
-            refused also when the first of its terms is not one of the two, as in
-            \code{(1 | g) + (0 + x | g) + (0 + x | g)}, which 0.0-13 fit.
+      \item A formula with one column in two terms of one grouping factor is now
+            always refused. 0.0-13 fit some, such as
+            \code{(1 | g) + (0 + x | g) + (0 + x | g)}.
       \item A \code{treatment} fit's counterfactual rows follow the fit's own: a
             row the fit dropped stayed in the counterfactual sample, and is now
             omitted under \code{na.omit} and missing otherwise.

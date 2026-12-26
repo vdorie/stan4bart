@@ -92,6 +92,9 @@ as.array.stan4bartFit <- function (x, include_warmup = FALSE, ...)
   } else {
     only_warmup <- FALSE
   }
+  if (is.null(x$stan))
+    stop("as.array() and as.matrix() read the fit's draws, which keep_fits = FALSE does not store",
+         call. = FALSE)
   check_warmup_stored(x, include_warmup_orig)
 
   result <- get_samples(object$stan[grep("^(?:gamma|beta|b|aux)\\.", dimnames(object$stan)[[1L]], perl = TRUE),,,drop = FALSE], include_warmup, only_warmup)

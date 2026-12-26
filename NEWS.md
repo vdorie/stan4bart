@@ -553,7 +553,8 @@
   gives its BART component from its kept trees, as `store = "trees"` does:
   `predict()`, `extract()` and `fitted()` with `type = "indiv.bart"`, at new
   rows and at the training rows. The other types read the draws such a fit
-  does not store, and each call says so. 0.0-13 stopped with "argument must be
+  does not store, as do `as.matrix()` and `as.array()`, and each call says so.
+  0.0-13 stopped with "argument must be
   coercible to non-negative integer" or "non-character object(s)".
 
 * A `callback` result whose length differs from the first stops the fit with
@@ -579,6 +580,12 @@
   level's effect in 0.0-13. The level no fitted row holds is a new level,
   drawn or set to 0 by `sample_new_levels`.
 
+* With two terms on one grouping factor, as `(x || g)` makes, asking for the
+  `ranef` draws, calling `as.matrix()`, or predicting at rows that have a new
+  group or lack one of the fit's stopped with "subscript out of bounds" in
+  0.0-13. All of them now work. `ranef` has one array for the factor, with the
+  predictors of all of its terms.
+
 * With two grouping factors, a new group in the test rows or in `predict()`'s
   new rows could take the effect of a group of the other factor in 0.0-13. This
   happened when the names of the groups in the new rows, listed factor by
@@ -590,9 +597,8 @@
   effect from that draw's own covariance. 0.0-13 used the covariances of other
   draws.
 
-* A formula that has the same column twice for one grouping factor is refused
-  also when the first of its terms is not one of the two, as in
-  `(1 | g) + (0 + x | g) + (0 + x | g)`, which 0.0-13 fit.
+* A formula with one column in two terms of one grouping factor is now always
+  refused. 0.0-13 fit some, such as `(1 | g) + (0 + x | g) + (0 + x | g)`.
 
 * `predict()` at new data no longer stops ("'length = 2' in coercion to
   'logical(1)'") on a fit whose weights were given as a value rather than a
