@@ -41,13 +41,15 @@
 #     neither a pass nor evidence of a wrong density.
 #   comparison: each quantity's mean, sd and 5% and 95% points within 4
 #     sqrt(mcse_stan4bart^2 + mcse_reference^2) of the reference's (posterior's
-#     mcse_mean, mcse_sd and mcse_quantile).
+#     mcse_mean, mcse_sd and mcse_quantile). A difference that is missing, as
+#     where a wrong density leaves a coefficient constant, counts as outside.
 # Over all cells and two seeds that is about 700 differences, one of which
-# falls outside by chance in about 1 run of 20. So a run with one outside is
-# repeated once, for that cell at a new seed, and fails if that falls outside
-# too; two outside is a failure. The control runs first and must pass, or the
-# harness is wrong. At effective sizes of 1000 and 4000 the rule sees a shift
-# of about 0.14 posterior sd in a mean.
+# falls outside by chance in about 1 run of 20. So where exactly one is outside
+# and every fit is valid, the run fits that cell once more, at a new seed, and
+# passes if that fit is valid with every difference inside. Anything else
+# outside or not valid is a failure. The control runs first and must pass, or
+# the harness is wrong. At effective sizes of 1000 and 4000 the rule sees a
+# shift of about 0.14 posterior sd in a mean.
 #
 # Usage:
 #   Rscript benchmarks/R/compare-rstanarm-shrinkage.R run <outdir> [iter [seeds [cells]]]
@@ -56,13 +58,16 @@
 #   Rscript benchmarks/R/compare-rstanarm-shrinkage.R record <reference.rds> <rstanarm tarball> [cells [iter]]
 # run fits stan4bart at each seed (4 chains, 1000 warmup, iter kept draws a
 # chain, default 10000; seeds an R expression, default 1:2; cells separated by
-# commas, default all), writes <outdir>/<cell>-<seed>.rds and prints the
-# verdict. mixing fits each family, at its constructor's defaults, to 1000 rows
-# at adapt_delta 0.8 and 0.95 and writes the steps per draw, effective sizes and times. record fits the named
-# cells' references (iter kept draws a chain, default 5000, after a fifth as
-# many of warmup) and adds them to the file; the tarball is the CRAN source of the installed rstanarm, whose
-# checksum is kept. Only record needs rstanarm and rstan. At most
-# STAN4BART_BENCH_CORES (default 2) chains run at once.
+# commas, default all), writes <outdir>/<cell>-<seed>.rds, makes the repeat the
+# rule asks for and prints the verdict. outdir may not hold runs already, so
+# that a verdict is on one build. summarize prints a finished run again. mixing
+# fits each family, at its constructor's defaults, to 1000 rows at adapt_delta
+# 0.8 and 0.95 and writes the steps per draw, effective sizes and times. record
+# fits the named cells' references (iter kept draws a chain, default 5000,
+# after a fifth as many of warmup) and adds them to the file; the tarball is
+# the CRAN source of the installed rstanarm, whose checksum is kept. Only
+# record needs rstanarm and rstan. At most STAN4BART_BENCH_CORES (default 2)
+# chains run at once.
 
 suppressMessages(library(posterior))
 
@@ -220,7 +225,7 @@ summarize_draws <- function(draws)
                ess_bulk = ess_bulk(x), ess_tail = ess_tail(x), rhat = rhat(x))
   }))
 
-# FALSE where a diagnostic is missing, as it is for draws that are not finite
+# FALSE where a diagnostic is missing, as it is for constant draws
 well_mixed <- function(summary)
   isTRUE(all(summary$rhat <= MAX_RHAT) && all(pmin(summary$ess_bulk, summary$ess_tail) >= MIN_ESS))
 
@@ -282,51 +287,92 @@ check_reference <- function(name, reference) {
     stop("the simulated data of ", name, " are not those its reference was fit to")
 }
 
+run_files <- function(outdir) list.files(outdir, "-[0-9]+\\.rds$", full.names = TRUE)
+
+# A fit's differences from its reference, how many are outside the band, a
+# missing one among them, and whether the fit is valid.
+check_fit <- function(fit, reference) {
+  z <- differences(fit$summary, reference[[fit$cell]]$summary)
+  list(z = z, outside = sum(is.na(z) | abs(z) > BAND), valid = well_mixed(fit$summary))
+}
+
+print_fit <- function(fit, reference) {
+  check <- check_fit(fit, reference)
+  expected <- reference[[fit$cell]]$summary
+  cat(sprintf("\n%s, seed %d%s: %d kept, %.0f s, %.0f steps a draw; %s%s\n", fit$cell, fit$seed,
+              if (fit$is_repeat) " (the repeat)" else "", CHAINS * fit$iter, fit$seconds, fit$steps,
+              describe_mixing(fit$summary), if (check$valid) "" else ": NOT VALID"))
+  print(round(cbind(stan4bart = fit$summary$mean, reference = expected$mean, sd = expected$sd, check$z), 3L))
+}
+
+# The rule: whether the fits pass, and the cell whose repeat would decide it,
+# or NULL. The result is FALSE while a repeat is due.
+judge <- function(fits, reference) {
+  checks <- lapply(fits, check_fit, reference)
+  is_repeat <- vapply(fits, `[[`, NA, "is_repeat")
+  outside <- vapply(checks, `[[`, 0L, "outside")
+  valid <- vapply(checks, `[[`, NA, "valid")
+  one_outside <- all(valid) && sum(outside[!is_repeat]) == 1L
+  list(passed = all(valid) && (sum(outside) == 0L || (one_outside && any(is_repeat) && sum(outside[is_repeat]) == 0L)),
+       repeat_cell = if (one_outside && !any(is_repeat)) fits[[which(outside == 1L)]]$cell,
+       counts = sprintf("%d fits, %d not valid; %d of %d differences outside %g%s", length(fits), sum(!valid),
+                        sum(outside), sum(lengths(lapply(checks, `[[`, "z"))), BAND,
+                        if (any(is_repeat)) sprintf(", %d of them in the repeat", sum(outside[is_repeat])) else ""))
+}
+
+# Prints the verdict on the fits; TRUE for a pass.
+print_verdict <- function(fits, reference) {
+  verdict <- judge(fits, reference)
+  cat(sprintf("\nVERDICT compare-rstanarm-shrinkage: %s (%s)\n", if (verdict$passed) "PASS" else "FAIL",
+              verdict$counts))
+  if (!is.null(verdict$repeat_cell)) cat("the run stopped before its repeat of ", verdict$repeat_cell, "\n", sep = "")
+  verdict$passed
+}
+
 run <- function(outdir, iter, seeds, cells) {
+  if (length(run_files(outdir)) > 0L) stop(outdir, " already holds runs: name a new directory")
   reference <- readRDS(REFERENCE_FILE)
   for (name in cells) check_reference(name, reference[[name]])
   cat(sprintf("priors and data agree with the references: %s\n", paste(cells, collapse = ", ")))
   dir.create(outdir, showWarnings = FALSE, recursive = TRUE)
-  # the control first
-  for (name in union(intersect("normal", cells), cells)) {
+
+  fit_cell <- function(name, seed, is_repeat = FALSE) {
     cell <- CELLS[[name]]
-    priors <- make_priors(cell$family, "stan4bart")
-    for (seed in seeds) {
-      seconds <- system.time(fit <- fit_stan4bart(reference[[name]]$data, cell, priors, iter, seed))[["elapsed"]]
-      saveRDS(list(cell = name, seed = seed, iter = iter, seconds = seconds,
-                   summary = summarize_draws(draws_stan4bart(fit)),
-                   steps = mean(fit$adaptation$mean_leapfrog)),
-              file.path(outdir, sprintf("%s-%d.rds", name, seed)))
-    }
-    if (name == "normal" && !summarize(outdir, "normal")) stop("the control failed, so the harness is wrong")
+    seconds <- system.time(fit <- fit_stan4bart(reference[[name]]$data, cell, make_priors(cell$family, "stan4bart"),
+                                                iter, seed))[["elapsed"]]
+    result <- list(cell = name, seed = seed, is_repeat = is_repeat, iter = iter, seconds = seconds,
+                   summary = summarize_draws(draws_stan4bart(fit)), steps = mean(fit$adaptation$mean_leapfrog))
+    saveRDS(result, file.path(outdir, sprintf("%s-%d.rds", name, seed)))
+    print_fit(result, reference)
+    result
   }
-  summarize(outdir)
+  # the fits and those of the named cells, with the repeat if one is due
+  extend <- function(fits, cells) {
+    for (name in cells) for (seed in seeds) fits <- c(fits, list(fit_cell(name, seed)))
+    name <- judge(fits, reference)$repeat_cell
+    if (is.null(name)) return(fits)
+    cat("\none difference is outside: ", name, " is fit once more\n", sep = "")
+    c(fits, list(fit_cell(name, max(seeds) + 1L, is_repeat = TRUE)))
+  }
+
+  control <- intersect("normal", cells)
+  fits <- extend(list(), control)
+  if (!judge(fits, reference)$passed) {
+    print_verdict(fits, reference)
+    stop("the control failed, so the harness is wrong")
+  }
+  print_verdict(extend(fits, setdiff(cells, control)), reference)
 }
 
-# Prints each run of outdir against its reference and the verdict; TRUE where
-# every run is valid and every difference is within the band.
-summarize <- function(outdir, cells = names(CELLS)) {
+# Prints each fit of a finished run against its reference and the verdict
+# again; TRUE for a pass.
+summarize <- function(outdir) {
   reference <- readRDS(REFERENCE_FILE)
-  runs <- lapply(list.files(outdir, "-[0-9]+\\.rds$", full.names = TRUE), readRDS)
-  runs <- Filter(function(run) run$cell %in% cells, runs)
-  if (length(runs) == 0L) stop("no runs in ", outdir)
-  runs <- runs[order(match(vapply(runs, `[[`, "", "cell"), names(CELLS)), vapply(runs, `[[`, 0, "seed"))]
-  outside <- compared <- invalid <- 0L
-  for (run in runs) {
-    z <- differences(run$summary, reference[[run$cell]]$summary)
-    valid <- well_mixed(run$summary)
-    cat(sprintf("\n%s, seed %d: %d kept, %.0f s, %.0f steps a draw; %s%s\n", run$cell, run$seed, CHAINS * run$iter,
-                run$seconds, run$steps, describe_mixing(run$summary), if (valid) "" else ": NOT VALID"))
-    print(round(cbind(stan4bart = run$summary$mean, reference = reference[[run$cell]]$summary$mean,
-                      sd = reference[[run$cell]]$summary$sd, z), 3L))
-    invalid <- invalid + !valid
-    outside <- outside + sum(!(abs(z) <= BAND))
-    compared <- compared + length(z)
-  }
-  cat(sprintf("\nVERDICT compare-rstanarm-shrinkage: %s (%d runs, %d not valid; %d of %d differences outside %g)\n",
-              if (invalid + outside == 0L) "PASS" else "FAIL", length(runs), invalid, outside, compared, BAND))
-  if (invalid == 0L && outside == 1L) cat("one outside: repeat that cell once at a new seed\n")
-  invalid + outside == 0L
+  fits <- lapply(run_files(outdir), readRDS)
+  if (length(fits) == 0L) stop("no runs in ", outdir)
+  fits <- fits[order(match(vapply(fits, `[[`, "", "cell"), names(CELLS)), vapply(fits, `[[`, 0L, "seed"))]
+  for (fit in fits) print_fit(fit, reference)
+  print_verdict(fits, reference)
 }
 
 # ---- mixing ----------------------------------------------------------------
