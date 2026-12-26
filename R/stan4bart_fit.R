@@ -636,6 +636,8 @@ stan4bart_fit <-
   stan_args$prior_scale_for_intercept <- 
     min(.Machine$double.xmax, stan_args$prior_scale_for_intercept)
   
+  # takes coefficients on the rotated columns to those on X's; NULL without QR
+  R_inv <- NULL
   if (stan_args$QR && ncol(xtemp) > 0L) {
     if (ncol(xtemp) <= 1)
       stop("'QR' can only be specified when there are multiple predictors.")
@@ -963,7 +965,8 @@ stan4bart_fit <-
                           offset, offset_type, response = as.double(object$y),
                           weights = as.double(weights),
                           bart_offset_init, sigma_init, range_bart,
-                          keep_fits, save_warmup, callback = callback$r,
+                          keep_fits, save_warmup, coef_map = R_inv,
+                          callback = callback$r,
                           callbackEnv, callback_three,
                           compiled_callback = callback$compiled,
                           callback_length = callback$length,
@@ -984,24 +987,6 @@ stan4bart_fit <-
   }
   chainResults <- stan4bart_fit_chains(control.bart, data.bart, model.bart, data.stan,
                                        control.stan, control.common)
-  
-  if (stan_args$QR) {
-    fixef_rows <- dimnames(chainResults[[1L]]$sample$stan)[[1L]]
-    fixef_rows <- startsWith(fixef_rows, "beta.")
-    if (any(fixef_rows) && exists("R_inv")) for (chainNum in seq_len(chains)) {
-      if (!is.null(chainResults[[chainNum]][["warmup"]]))
-        chainResults[[chainNum]]$warmup$stan[fixef_rows,] <-
-          R_inv %*% chainResults[[chainNum]]$warmup$stan[fixef_rows,]
-      if (!is.null(chainResults[[chainNum]]$trace))
-        chainResults[[chainNum]]$trace$stan[fixef_rows,] <-
-          R_inv %*% chainResults[[chainNum]]$trace$stan[fixef_rows,]
-      if (!is.null(chainResults[[chainNum]]$snapshot))
-        chainResults[[chainNum]]$snapshot[fixef_rows] <-
-          as.vector(R_inv %*% chainResults[[chainNum]]$snapshot[fixef_rows])
-      chainResults[[chainNum]]$sample$stan[fixef_rows,] <-
-        R_inv %*% chainResults[[chainNum]]$sample$stan[fixef_rows,]
-    }
-  }
   
   state <- attr(chainResults, "bart.state")
   if (!is.null(state)) {

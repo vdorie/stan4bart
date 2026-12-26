@@ -869,6 +869,11 @@
   against the internally-checked spellings `"fixed"` and `"random"`, so
   neither ever matched and the offset was dropped from the composition.
 
+* With `QR = TRUE`, a `callback` is given the coefficients of your
+  predictors, as `extract()` gives them. 0.0-13 gave it those of the rotated
+  predictors. `QR = TRUE` with `keep_fits = FALSE`, which stopped with
+  "non-character object(s)", now fits.
+
 * Fixed three defects in drawing random effects for brand-new grouping
   levels under `sample_new_levels = TRUE`, all of which required a grouping
   factor with more than one predictor (a random slope); intercept-only

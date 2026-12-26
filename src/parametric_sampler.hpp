@@ -16,7 +16,6 @@
 ///    energy__)] + [constrained params, at sample_writer_offset].
 
 #include <cstddef>  // size_t
-#include <cstring>  // memcpy
 #include <string>
 #include <vector>
 
@@ -134,11 +133,6 @@ struct ParametricSampler {
   /// \brief The full num_pars row \p row of the draw buffer.
   const double* parameterRow(std::size_t row) const {
     return sample_writer.x_base + row * sample_writer.num_pars;
-  }
-
-  /// \brief Copy out the full num_pars row \p row of the draw buffer.
-  void copyOutParameters(double* result, std::size_t row) const {
-    std::memcpy(result, parameterRow(row), sample_writer.num_pars * sizeof(double));
   }
 };
 

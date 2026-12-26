@@ -160,6 +160,8 @@ namespace {
     /// Sampler::keptRows values of its row, by the phase's
     /// iteration: written as fitRmse is. Empty where the draws are kept.
     std::vector<double> keptParameters;
+    /// Under QR = TRUE, the latest draw's row on the user's scale.
+    std::vector<double> userRow;
     /// Where the compiled callback writes its results for the phase in
     /// progress, a result per iteration: set for the phase's runs and NULL
     /// outside them.
@@ -219,6 +221,13 @@ namespace {
     /// deviation, the fixed coefficients and the covariance factor, in row order:
     /// what a fit that keeps no draws keeps of them.
     std::vector<std::size_t> keptRows;
+    /// Under QR = TRUE the parametric draw holds the coefficients of a rotated
+    /// design, which it reads itself; everything handed to the user holds those
+    /// of the user's columns. The square matrix, column by column, that takes
+    /// the one to the other, empty without QR, and the row its coefficients
+    /// start at.
+    std::vector<double> coefficientMap;
+    std::size_t coefficientRow, numCoefficients;
     SEXP callback;
     SEXP callbackEnv;
     /// Whether the callback takes 0.0-13's three arguments, the training
@@ -265,6 +274,7 @@ namespace {
       bartSampler(NULL),
       numObservations(0), numTestObservations(0), numPredictors(0),
       bartThin(1), kIsSampled(false), keepTrees(false), keepFits(true),
+      coefficientRow(0), numCoefficients(0),
       callback(R_NilValue), callbackEnv(R_NilValue), callbackTakesThree(false),
       callbackLength(SIZE_MAX), compiledCallback(),
       chunkLength(0),
@@ -595,6 +605,30 @@ namespace {
     return std::sqrt(sum / sampler.weightTotal);
   }
 
+  /// Writes the parametric draw \p row to \p out with its coefficients taken
+  /// to the user's columns. \p out is not \p row.
+  void copyOnUserScale(const Sampler& sampler, const double* row, double* out) noexcept
+  {
+    std::memcpy(out, row, sampler.parameterNames.size() * sizeof(double));
+    if (sampler.coefficientMap.empty()) return;
+    const std::size_t first = sampler.coefficientRow;
+    const std::size_t numCoefficients = sampler.numCoefficients;
+    for (std::size_t k = 0; k < numCoefficients; ++k) out[first + k] = 0.0;
+    for (std::size_t l = 0; l < numCoefficients; ++l)
+      for (std::size_t k = 0; k < numCoefficients; ++k)
+        out[first + k] += row[first + l] * sampler.coefficientMap[k + l * numCoefficients];
+  }
+
+  /// The chain's parametric row \p slot on the user's scale: the stored row
+  /// itself without QR.
+  const double* userParameters(const Sampler& sampler, ParametricChain& chain, std::size_t slot) noexcept
+  {
+    const double* row = chain.sampler->parameterRow(slot);
+    if (sampler.coefficientMap.empty()) return row;
+    copyOnUserScale(sampler, row, chain.userRow.data());
+    return chain.userRow.data();
+  }
+
   /// Calls the user's compiled callback on the draw of chain \p chainIndex at
   /// the phase's iteration \p iter, read from the chain's buffers at \p slot
   /// as the R callback reads it, its result going to the iteration's place in
@@ -604,7 +638,6 @@ namespace {
   int callCompiledCallback(const Sampler& sampler, ParametricChain& chain, std::size_t chainIndex,
                            std::size_t iter, std::size_t slot) noexcept
   {
-    const stan4bart::ParametricSampler& parametric(*chain.sampler);
     stan4bart_draw draw;
     draw.structSize = sizeof(stan4bart_draw);
     // counted from 0 here, as C and C++ count; R and the messages count from 1
@@ -617,7 +650,7 @@ namespace {
     draw.yhatTrain = chain.results.train + slot * sampler.numObservations;
     draw.yhatTest = chain.results.test == NULL ? NULL :
       chain.results.test + slot * sampler.numTestObservations;
-    draw.parameters = parametric.parameterRow(slot);
+    draw.parameters = userParameters(sampler, chain, slot);
     draw.parameterNames = sampler.parameterNames.data();
     draw.isWarmup = sampler.isWarmup;
 
@@ -674,7 +707,7 @@ namespace {
       chain.fitRmse[iter] = inSampleRmse(sampler, chain, draw->train);
       if (!chain.keptParameters.empty()) {
         const std::size_t numRows = sampler.keptRows.size();
-        const double* row = chain.sampler->parameterRow(slot);
+        const double* row = userParameters(sampler, chain, slot);
         double* kept = chain.keptParameters.data() + iter * numRows;
         for (std::size_t i = 0; i < numRows; ++i) kept[i] = row[sampler.keptRows[i]];
       }
@@ -934,6 +967,17 @@ extern "C" {
           std::strncmp(name, "beta.", 5) == 0 || std::strncmp(name, "gamma.", 6) == 0 ||
           std::strncmp(name, thetaPrefix, sizeof thetaPrefix - 1) == 0)
         sampler.keptRows.push_back(i);
+    }
+    if (!sampler.coefficientMap.empty()) {
+      for (std::size_t i = sampler.parameterNames.size(); i > 0; --i)
+        if (std::strncmp(sampler.parameterNames[i - 1], "beta.", 5) == 0) {
+          sampler.coefficientRow = i - 1;
+          ++sampler.numCoefficients;
+        }
+      if (sampler.numCoefficients * sampler.numCoefficients != sampler.coefficientMap.size())
+        Rf_error("internal error: the coefficient map does not match the coefficients");
+      for (ParametricChain& chain : sampler.chains)
+        chain.userRow.resize(sampler.parameterNames.size());
     }
     // only now that nothing above can refuse does the fit take the engine
     sampler.bartSampler = bartSampler;
@@ -1218,7 +1262,13 @@ extern "C" {
       SEXP namesExpr = PROTECT(rc_newCharacter(length));
       std::size_t i = 0;
       if (sampler.keepFits) {
-        SET_VECTOR_ELT(chainExpr, i, createStanResultsExpr(chain.sampler->sample_writer));
+        SEXP stanExpr = createStanResultsExpr(chain.sampler->sample_writer);
+        SET_VECTOR_ELT(chainExpr, i, stanExpr);
+        // the sampler's own rows stay as it reads them
+        if (!sampler.coefficientMap.empty())
+          for (std::size_t j = 0; j < chain.sampler->sample_writer.num_samples; ++j)
+            copyOnUserScale(sampler, chain.sampler->parameterRow(j),
+                            REAL(stanExpr) + j * sampler.parameterNames.size());
         SET_STRING_ELT(namesExpr, i++, Rf_mkChar("stan"));
         SET_VECTOR_ELT(chainExpr, i, VECTOR_ELT(bartResultsExpr, c));
         SET_STRING_ELT(namesExpr, i++, Rf_mkChar("bart"));
@@ -1426,6 +1476,12 @@ void initializeSamplerFromExpression(Sampler& sampler, SEXP commonControlExpr)
 
   sampler.keepFits = rc_getBool(rc_getListElement(commonControlExpr, "keep_fits"), "keepFits",
     RC_NA | RC_NO, RC_END);
+  SEXP coefficientMapExpr = rc_getListElement(commonControlExpr, "coef_map");
+  if (coefficientMapExpr != R_NilValue) {
+    if (!Rf_isReal(coefficientMapExpr)) Rf_error("internal error: the coefficient map is not a real matrix");
+    const double* map = REAL(coefficientMapExpr);
+    sampler.coefficientMap.assign(map, map + Rf_xlength(coefficientMapExpr));
+  }
   sampler.callback = rc_getListElement(commonControlExpr, "callback");
   if (sampler.callback != R_NilValue && !Rf_isFunction(sampler.callback))
     Rf_error("callback must be a function or NULL");
@@ -1684,7 +1740,7 @@ void evaluateCallback(Sampler& sampler, const CallbackCall& call, std::size_t ch
   }
   SEXP parameters = rc_newReal(Rf_xlength(call.parameterNames));
   SET_VECTOR_ELT(values, DRAW_PARAMETERS, parameters);
-  chain.sampler->copyOutParameters(REAL(parameters), slot);
+  copyOnUserScale(sampler, chain.sampler->parameterRow(slot), REAL(parameters));
   rc_setNames(parameters, call.parameterNames);
 
   if (sampler.callbackTakesThree) {

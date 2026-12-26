@@ -196,3 +196,25 @@ if (at_home() && requireNamespace("RcppXPtrUtils", quietly = TRUE)) {
     expect_identical(unname(compiled$warmup$callback), unname(in_r$warmup$callback))
   }
 }
+
+# Under QR = TRUE the sampler draws the coefficients of a rotated design; both
+# callbacks are given those of the fit's columns, as extract() is, with and
+# without stored draws
+parameters <- function(draw) unname(draw$parameters)
+for (keep_fits in c(TRUE, FALSE)) {
+  in_r <- fit_continuous(QR = TRUE, callback = copy_draw, keep_fits = keep_fits, save_warmup = TRUE)
+  compiled <- fit_continuous(QR = TRUE, callback = test_callback("copy"), keep_fits = keep_fits,
+                             n.callback.values = dim(in_r$callback)[1L], save_warmup = TRUE)
+  compiled$callback[1:2, , ] <- compiled$callback[1:2, , ] + 1
+  compiled$warmup$callback[1:2, , ] <- compiled$warmup$callback[1:2, , ] + 1
+  expect_identical(compiled$callback, in_r$callback, info = keep_fits)
+  expect_identical(compiled$warmup$callback, in_r$warmup$callback, info = keep_fits)
+}
+kept <- fit_continuous(QR = TRUE, callback = parameters, save_warmup = TRUE)
+expect_identical(unname(kept$callback[, , ]), unname(kept$stan))
+expect_identical(unname(kept$warmup$callback[, , ]), unname(kept$warmup$stan))
+rows <- grep("^beta\\.", rownames(kept$stan))
+expect_identical(unname(kept$callback[rows, , ]), unname(extract(kept, "fixef", combine_chains = FALSE)))
+bare <- fit_continuous(QR = TRUE, keep_fits = FALSE)
+expect_identical(bare$kept_pars, kept$stan[rownames(bare$kept_pars), , , drop = FALSE])
+expect_identical(bare$mixing, kept$mixing)

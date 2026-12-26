@@ -465,7 +465,8 @@ stan4bart(formula,
   from 0, or whose standard deviation is far from 1, can give wrong slopes with
   no message.}
   \item{QR}{logical, default \code{FALSE}: whether to fit the fixed effects on
-  a QR decomposition of their design matrix, mapped back after sampling. It
+  a QR decomposition of their design matrix, with the coefficients given
+  back for your predictors, in the fit and to a \code{callback}. It
   needs two or more fixed predictors. As in \code{rstanarm}, the \code{prior}
   then applies to the coefficients of the rotated predictors. Where the prior
   follows the data, each of these predictors has a standard deviation of 1. The
@@ -824,7 +825,9 @@ stan4bart(formula,
       \item \code{yhatTest} - when applicable, the same values as above but
       for the test data; \code{NULL} otherwise
       \item \code{parameters} - named vector of parametric-component samples,
-      including fixed and random effects and variance parameters
+      including fixed and random effects and variance parameters; the fixed
+      effects are those of your predictors, as \code{extract} gives them, also
+      with \code{QR = TRUE}
       \item \code{chain} - the draw's chain number
       \item \code{iteration} - the draw's iteration, counted from 1 at the
       first warmup draw to \code{iter}
