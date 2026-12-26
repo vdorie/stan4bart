@@ -103,9 +103,11 @@ priors on `z_beta` (under a normal or student_t prior)/`z_b`/`z_T`; Beta(a1,a2) 
 Gamma priors on `zeta`/`tau`; the matching logit/log constraint Jacobians added by
 hand exactly where Stan's `transformed parameters` block would add them
 automatically. **The weighted-normalizer quirk**: the likelihood's normalizing term
-is `-N*log(actual_aux)`, using `N` (the observation count), NOT `sum(w)` (the
-summed weight) even in the weighted case - continuous.stan:365's deliberate choice,
-reproduced verbatim at parametric_model.hpp:392. Getting this wrong shifts the
+is `-n*log(actual_aux)`, `n` the number of rows of positive weight, NOT `sum(w)` (the
+summed weight) even in the weighted case - continuous.stan:365's deliberate choice.
+continuous.stan counted every row, those of weight 0 among them, which drew sigma too
+small; `num_rows_in` leaves them out, as dbarts leaves them out of its residual degrees
+of freedom (2026-12-25). With no weight of 0 the two agree. Getting this wrong shifts the
 posterior on sigma under weighting; the C1 Stan `log_prob` cross-check (below)
 pinned this term to the two implementations agreeing to ~1e-13 on the weighted
 tier specifically. Binary responses reduce to the same Gaussian model with

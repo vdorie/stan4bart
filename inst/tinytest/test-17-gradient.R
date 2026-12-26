@@ -292,6 +292,43 @@ local({
   expect_error(C_grad(d, par), "'link' must be 0, 1 or 2")
 })
 
+# A row of weight 0 leaves the Gaussian target too, its count in the residual
+# sd's normalizer with it: the value and the gradient are those of the data
+# without the row, and its y reaches neither. A row of positive weight counts
+# once whatever its weight: at n more rows whose response is their fitted
+# value, the value falls by n log(sigma) at any weights.
+local({
+  set.seed(17L)
+  N <- 60L
+  X <- matrix(rnorm(N * 2L), N, 2L)
+  y <- rnorm(N, 0, 2)
+  g <- rep_len(1:6, N)
+  s <- matrix(rnorm(N), N, 1L)
+  weights <- ifelse(seq_len(N) %% 4L == 0L, 0, runif(N, 0.4, 2.5))
+  target <- function(rows, y, weights)
+    build_stan_data(length(rows), X[rows, , drop = FALSE], y[rows],
+                    list(list(nc = 2L, group = g[rows], slopes = s[rows, , drop = FALSE])), FALSE,
+                    weights = weights[rows])
+  all_rows <- target(seq_len(N), y, weights)
+  held <- which(weights == 0)
+  rows_in <- target(which(weights > 0), y, weights)
+  y_far <- replace(y, held, 1e6)
+  for (pt in 1:3) {
+    par <- gen_point(all_rows, 13L * pt)
+    at <- C_grad(all_rows, par)
+    expect_equal(at, C_grad(rows_in, par), tolerance = 1e-12, info = pt)
+    expect_identical(C_grad(target(seq_len(N), y_far, weights), par), at, info = pt)
+
+    # the exponential prior at scale 1 puts sigma at exp of its coordinate
+    eta <- .Call(stan4bart:::C_stan4bart_level_factor, all_rows, par, double(1L))$mean
+    y_fitted <- replace(y, held, eta[held])
+    for (weight in c(0.5, 3)) {
+      counted <- C_grad(target(seq_len(N), y_fitted, replace(weights, held, weight)), par)
+      expect_equal(counted$value - at$value, -length(held) * par[length(par)], tolerance = 1e-10, info = pt)
+    }
+  }
+})
+
 # Far in the tail, y - plogis(eta) is the smaller of plogis(eta) and its
 # complement, without cancellation: with every y 1, eta near 40 and a flat
 # prior, the coefficients' gradient is X' plogis(-eta) times their coordinate

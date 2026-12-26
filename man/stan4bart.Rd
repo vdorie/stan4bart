@@ -130,7 +130,7 @@ stan4bart(formula,
   \code{weights} and \code{offset} are used as double precision numbers
   whatever type they are given in. A continuous row of weight \eqn{w} has
   residual variance \eqn{\sigma^2 / w}{sigma^2 / w}. A row of weight 0 is left
-  out of the likelihood, so its
+  out of the likelihood and does not count toward \eqn{\sigma}{sigma}, so its
   response changes no other row's draws and no parameter's; its predictors still
   help set the splits and the scales of the priors, and it still receives
   a fitted value. Where the rows of positive weight hold fewer than two

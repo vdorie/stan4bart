@@ -498,6 +498,11 @@
   now read the rows of positive weight, as `dbarts` does. Such fits change;
   fits without weights of 0 draw as before.
 
+* A row of weight 0 no longer counts as an observation in a continuous fit's
+  residual standard deviation, which was too small: with half the rows at
+  weight 0 it came out about 0.7 times its value on the other rows alone. Such
+  fits change; `dbarts` leaves the rows out in the same way.
+
 * A formula given as a string is fit; 0.0-13.1 stopped with "bart model
   requires a response variable".
 

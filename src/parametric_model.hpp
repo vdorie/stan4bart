@@ -13,12 +13,14 @@
 ///
 /// This is the WALNUTS target that replaces the autodiff'd continuous.stan
 /// model. It reproduces continuous.stan's log-density (including its quirks:
-/// the weighted normalizer's N-not-sum(w), the decov "onion" prior on the RE
-/// covariance, and the aux->dispersion->RE-scale coupling) for the reachable
-/// prior scope: Gaussian likelihood + {none, normal, student_t/cauchy} beta +
-/// {none, normal, student_t, exponential} aux + decov random effects. The
-/// shrinkage families (hs, hs_plus, laplace, lasso, product_normal) are NOT
-/// implemented; construction throws on their prior_dist codes.
+/// the weighted normalizer's row count, not sum(w), the decov "onion" prior on
+/// the RE covariance, and the aux->dispersion->RE-scale coupling) for the
+/// reachable prior scope: Gaussian likelihood + {none, normal,
+/// student_t/cauchy} beta + {none, normal, student_t, exponential} aux + decov
+/// random effects. It departs from it in one place: the normalizer does not
+/// count a row of weight 0 (num_rows_in). The shrinkage families (hs, hs_plus,
+/// laplace, lasso, product_normal) are NOT implemented; construction throws on
+/// their prior_dist codes.
 ///
 /// The gradient is a hand-written reverse-mode adjoint mirroring the forward
 /// loops (NOT a general autodiff), gated by finite differences and by a
@@ -123,6 +125,11 @@ struct ParametricModel {
   Eigen::VectorXd y_;       // N
   Eigen::VectorXd offset_;  // N
   Eigen::VectorXd weights;  // N (empty when !has_weights)
+  /// \brief The rows the Gaussian likelihood holds, its power of
+  ///        1 / actual_aux: a row of positive weight w, of variance
+  ///        actual_aux^2 / w, gives one power whatever w is, and a row of
+  ///        weight 0 none (filled by finalize()).
+  int num_rows_in = 0;
 
   // --- fixed-effect coefficient prior ---
   int prior_dist = 1;             // 0 none, 1 normal, 2 student_t/cauchy
@@ -258,6 +265,8 @@ struct ParametricModel {
   /// \brief Validate the reachable scope and precompute segment offsets and
   ///        the rho Beta shapes. Call once after populating the data members.
   void finalize() {
+    num_rows_in = has_weights ? static_cast<int>((weights.array() > 0.0).count()) : N;
+
     if (prior_dist != 0 && prior_dist != 1 && prior_dist != 2)
       throw std::invalid_argument(
           "parametric_model: unsupported beta prior_dist (only none/normal/"
@@ -772,7 +781,7 @@ struct ParametricModel {
         S += w * r * r;
         getap[i] = lambda * w * r;
       }
-      logp += -N * std::log(actual_aux) - 0.5 * lambda * S;
+      logp += -num_rows_in * std::log(actual_aux) - 0.5 * lambda * S;
     }
 
     // --- backprop eta -> beta, b ---
@@ -943,7 +952,7 @@ struct ParametricModel {
     // aux_unscaled (continuous): likelihood-direct + dispersion coupling +
     // prior on aux_unscaled + log Jacobian
     if (!is_binary()) {
-      double g_aux = (-N / aux + S / (aux * aux * aux)) + g_disp;
+      double g_aux = (-num_rows_in / aux + S / (aux * aux * aux)) + g_disp;
       double g_au = g_aux * daux_dau;
       if (prior_dist_for_aux > 0 && prior_scale_for_aux > 0.0) {
         if (prior_dist_for_aux == 1) { g_au += -au; logp += -0.5 * au * au; }
