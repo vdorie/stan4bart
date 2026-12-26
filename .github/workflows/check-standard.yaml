@@ -18,6 +18,12 @@ on:
     branches: [main, master]
     paths-ignore: *ignored
   workflow_dispatch:
+  # nightly.yaml runs one of the jobs below on a schedule
+  workflow_call:
+    inputs:
+      configs:
+        description: JSON list of matrix entries to run; empty runs them all
+        type: string
 
 # On main each commit is its own group, so a push never cancels the
 # previous commit's run; elsewhere a newer push supersedes an older one.
@@ -38,11 +44,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        config:
-          - {os: macos-latest,   r: 'release'}
-          - {os: windows-latest, r: 'release'}
-          - {os: ubuntu-latest,  r: 'devel', http-user-agent: 'release'}
-          - {os: ubuntu-latest,  r: 'release'}
+        # a pull request does not wait for the Mac: nightly.yaml runs it, and a
+        # dispatch runs every row
+        config: >-
+          ${{ fromJSON(inputs.configs || github.event_name == 'pull_request' && '[
+            {"os": "windows-latest", "r": "release"},
+            {"os": "ubuntu-latest",  "r": "devel", "http-user-agent": "release"},
+            {"os": "ubuntu-latest",  "r": "release"}
+          ]' || '[
+            {"os": "macos-latest",   "r": "release"},
+            {"os": "windows-latest", "r": "release"},
+            {"os": "ubuntu-latest",  "r": "devel", "http-user-agent": "release"},
+            {"os": "ubuntu-latest",  "r": "release"}
+          ]') }}
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
