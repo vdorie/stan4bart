@@ -144,21 +144,30 @@ local({
     }
   }
 
-  # a name in the expression that is not a column of the data is read at the
-  # fit, so a test column of that name is not read: the test rows take the
+  # a name in the expression that is not a column of the data is read from the
+  # test rows where they have it, else from the fit: the test rows take the
   # weights predict takes at them
   k <- 2
   with.k <- cbind(df, wt = 3 - wt.fit, k = 100)
-  res <- fit_with_test(quote(wt * k), with.k)
-  expect_equal(res$caught, character())
-  expect_equal(res$fit$test$frame[["(weights)"]], with.k$wt * 2)
-  expect_equal(res$fit$test$frame[["(weights)"]], stan4bart:::newdata_weights(res$fit, with.k, nrow(with.k)))
+  for (test in list(with.k, with.k[names(with.k) != "k"])) {
+    res <- fit_with_test(quote(wt * k), test)
+    expect_equal(res$caught, character())
+    expect_equal(res$fit$test$frame[["(weights)"]], test$wt * if (is.null(test$k)) 2 else 100)
+    expect_equal(res$fit$test$frame[["(weights)"]], stan4bart:::newdata_weights(res$fit, test, nrow(test)))
+  }
   rm(k)
 
-  # an expression naming a column and a vector of the training rows' length
-  # gives the test rows no weight of their own: refused, as predict refuses it
-  expect_error(fit_with_test(quote(wt * w.outside), cbind(df, wt = 3 - wt.fit)[1:10, ]),
-               "the test weights (wt * w.outside) must be one number or one per test row (10)", fixed = TRUE)
+  # an expression that reads a column and an outside vector of a value for each
+  # training row needs both of the test rows, however many there are
+  for (rows in list(1:10, seq_len(nrow(df)))) {
+    test <- cbind(df, wt = 3 - wt.fit)[rows, ]
+    res <- fit_with_test(quote(wt * w.outside), test)
+    expect_true(is.null(res$fit$test$frame[["(weights)"]]))
+    expect_equal(with_warnings(extract(res$fit, "ppd", sample = "test"))$caught, no_weights_warning("test", "w.outside"))
+    test$w.outside <- 2
+    res <- fit_with_test(quote(wt * w.outside), test)
+    expect_equal(res$fit$test$frame[["(weights)"]], test$wt * 2)
+  }
 
   # a missing test weight stops the fit, naming the rows, where it left NaN
   # predictive draws; a row dropped for a missing fixed predictor does not count
@@ -870,17 +879,6 @@ local({
   same(tryCatch(suppressWarnings(short(binary, d, weights = ai, offset = oi)),
                 error = conditionMessage),
        suppressWarnings(short(binary, d, weights = ad, offset = od)), "binary")
-})
-
-# the offset argument as written, d$o: the object d is read at the fit, and the
-# name after $ is a member's, whatever else is called o
-local({
-  env <- new.env()
-  env$src <- data.frame(o = 1:3)
-  env$o <- 100
-  frozen <- stan4bart:::freeze_weights_expression(quote(src$o + z), "z", env)
-  expect_identical(frozen, call("+", call("$", env$src, quote(o)), quote(z)))
-  expect_equal(eval(frozen, list(z = 1)), c(2, 3, 4))
 })
 
 # a binary fit's weights are 0 or 1, row membership and no precision: its

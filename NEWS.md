@@ -206,9 +206,10 @@
   refused, naming its rows. Test weights that are negative, infinite or, for a
   binary response, other than 0 or 1 now stop the fit. The form of `weights`
   (numbers or logicals, read as 1 and 0 as `predict.lm()` reads them; one
-  value or one per row) is checked at every `type`. Names in the
-  fit's weights expression that are not columns are read at the fit, not at
-  `predict()`.
+  value or one per row) is checked at every `type`. A
+  variable in the fit's `weights` that is not a column of the data is read as
+  one in the formula is, but new rows that lack its values draw at weight 1,
+  with a warning that names it.
 
 * A weighted continuous fit's predictive draws (`type = "ppd"`) at a fixed
   seed differ from 0.0-13's: every continuous fit now draws its noise in one
@@ -633,9 +634,26 @@
   asking for `offset_test`. `predict()` reads them on `newdata` the same way,
   and an `offset` given adds to them.
 
+* A formula may use a variable that is not a column of the data, as `v` in
+  `y ~ x + v + bart(z)`. If it has a value for each training row and the new
+  rows have no column of its name, `predict()` and `test` now stop and name it,
+  however many new rows there are, in `bart()`, fixed effects, group terms and
+  `offset()` terms. 0.0-13 gave as many new rows as training
+  rows the training rows' values, with no message. A variable with one value
+  for all rows, such as `k` in `I(x * k)`, and a table that a column indexes
+  keep their values from the fit, where 0.0-13 read them again; a column of the
+  new rows with the name is read first.
+
+* `predict()` of a type that is one part of the model, such as `"indiv.bart"`,
+  needs the variables of that part alone in `newdata`.
+
+* A term with a function written out in it, such as `sapply(x, function(u)
+  u^2)`, can now be fitted; it stopped with "comparison (==) is possible only
+  for atomic and list types".
+
 * `predict()` with `newdata` now stops, naming `offset`, when the fit's
-  `offset` argument was a plain vector it cannot evaluate on `newdata`, unless
-  `offset` is given; 0.0-13 left the fit's offset out of such predictions.
+  `offset` argument was a vector of the training rows' values and `newdata` has
+  no column of that variable's name, unless `offset` is given; 0.0-13 left the fit's offset out of such predictions.
 
 * `predict()` with a missing value in `offset` now stops, naming the rows,
   where its draws were missing silently; `predict()` without `newdata` given
@@ -850,8 +868,8 @@
   draws at rows with no weights assume weight 1", naming the column to add
   when the weights were a column of the data. The other types, an unweighted
   fit, the training rows and a treatment fit's counterfactual rows, which draw
-  at the fit's weights, do not warn. Names in the weights expression that are
-  not columns of the data are read at the fit for the test rows too, as for
+  at the fit's weights, do not warn. A variable in the weights
+  expression that is not a column of the data is read for the test rows as for
   `predict()`.
 
 * `extract(type = "ppd", sample = "test")` on a weighted fit with

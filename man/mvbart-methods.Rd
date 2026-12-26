@@ -43,7 +43,14 @@
   into one dimension, the first chain's first; if \code{FALSE}, draws and
   chains are the last two dimensions.}
   \item{newdata}{a data frame of predictors at which to predict. It is framed as
-  the training rows were, with the fit's factor levels.}
+  the training rows were, with the fit's factor levels. A variable of the formula
+  that is not a column of the fit's data is read from the new rows if they have
+  a column of its name. If they do not, a variable with one value for all rows,
+  as \code{k} in \code{I(x * k)}, and a table that a column indexes, as in
+  \code{tab[g]}, keep their values from the fit. A variable with one value for
+  each training row has none for new rows, however many there are, so
+  \code{predict} stops and names it: add it to \code{newdata} as a column, or
+  use \code{fitted} for the training rows.}
   \item{na.action}{a function handling missing values in \code{newdata}. The
   default, \code{\link[dbarts]{na.keepPredictors}}, keeps every row: a missing
   value is predicted in a column that had missing values in the training rows,

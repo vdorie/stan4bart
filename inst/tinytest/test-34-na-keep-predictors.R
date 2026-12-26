@@ -379,12 +379,12 @@ expect_equal(predict(f_vec, d_same, type = "ev", offset = 3), parts_at(f_vec, d_
 f_vec_test <- fit_it(dof, y ~ bart(x1 + x2) + z, offset = quote(ov), test = d_same, offset_test = ov[n:1])
 expect_equal(extract(f_vec_test, sample = "test"), extract(f_vec, sample = "train")[n:1, ],
              check.attributes = FALSE, tolerance = 1e-10)
-# the values alone, a vector within an expression of the columns, and one
-# indexed by a column are the training rows' as well
-d_same$i <- seq_len(n)
+# the values alone and a vector within an expression of the columns are the
+# training rows' as well
+d_same$i <- rev(seq_len(n))
 dof$i <- seq_len(n)
 lookup <- c(a = 1, b = 2, c = 3)
-for (offset_arg in list(ov, quote(ov + z), quote(dof$o5), quote(dof[, "o5"]), quote(ov[i]))) {
+for (offset_arg in list(ov, quote(ov + z), quote(dof$o5), quote(dof[, "o5"]))) {
   f_own <- fit_it(dof, y ~ bart(x1 + x2) + z, offset = offset_arg)
   label <- if (is.numeric(offset_arg)) "given as a numeric vector, which has" else
     paste0("given as '", deparse(offset_arg), "', which has")
@@ -392,9 +392,10 @@ for (offset_arg in list(ov, quote(ov + z), quote(dof$o5), quote(dof[, "o5"]), qu
   expect_equal(predict(f_own, d_same, type = "ev", offset = 1), parts_at(f_own, d_same) + 1, tolerance = 1e-10)
 }
 # an expression of the columns is read on the new rows, and an offset given
-# adds to it; so is one with a number or a table from outside the data
+# adds to it; so is one with a number or a table from outside the data, which
+# may have as many values as the data have rows
 two <- 2
-for (offset_arg in list(quote(o5), quote(o5 / two), quote(lookup[as.character(f)]))) {
+for (offset_arg in list(quote(o5), quote(o5 / two), quote(lookup[as.character(f)]), quote(ov[i]))) {
   f_read <- fit_it(dof, y ~ bart(x1 + x2) + z, offset = offset_arg)
   at_new <- as.vector(eval(offset_arg, d_same))
   expect_equal(predict(f_read, d_same, type = "ev"), parts_at(f_read, d_same) + at_new, tolerance = 1e-10)
@@ -409,7 +410,7 @@ expect_equal(as.vector(f_vec_trt$test$offset), ov)
 # reading what kind of offset it is leaves the random number stream alone
 set.seed(11)
 before <- .Random.seed
-expect_true(stan4bart:::holds_training_rows(quote(z + rnorm(n)), dof, environment()))
+invisible(stan4bart:::row_requirements(list(quote(z + ov + rnorm(n))), dof, environment()))
 expect_identical(.Random.seed, before)
 f_trt <- fit_it(dof, y ~ bart(x1 + x2) + tr + (1 | g) + offset(o5), treatment = quote(tr))
 f_trt0 <- fit_it(dof, y ~ bart(x1 + x2) + tr + (1 | g) + offset(o5), treatment = quote(tr), offset_test = 0)

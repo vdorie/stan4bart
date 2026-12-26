@@ -57,7 +57,13 @@ mvbart(formula,
   missing value. The same function frames \code{test}; a test row
   \code{na.exclude} drops is returned as a row of \code{NA}.}
   \item{test}{an optional data frame of predictors at which each outcome's
-  trees are evaluated for every kept draw. A missing value is predicted in a
+  trees are evaluated for every kept draw. A variable of the formula
+  that is not a column of the fit's data is read from the new rows if they have
+  a column of its name. If they do not, a variable with one value for all rows,
+  as \code{k} in \code{I(x * k)}, and a table that a column indexes, as in
+  \code{tab[g]}, keep their values from the fit. A variable with one value for
+  each training row has none for new rows, however many there are, so
+  the fit stops and names it: add it to \code{test} as a column. A missing value is predicted in a
   column that had missing values in the training rows, and refused, naming
   the column, in one that had none, unless \code{na.action} drops the row.}
   \item{n.samples}{positive integer; the number of kept draws per chain.}

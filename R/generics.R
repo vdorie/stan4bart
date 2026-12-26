@@ -1209,18 +1209,18 @@ warn_ppd_without_weights <- function(columns, to) {
           call. = FALSE)
 }
 
-# The fit's weights read from new data that hold every column of the fit's
-# data the weights expression names: the expression evaluated on the new data,
-# so a variable of that name elsewhere is never read, as a test frame's
-# weights are. NULL where the fit's weights named no column or the new data
-# lack one.
+# The fit's weights read from new data that hold every column the weights
+# expression needs: the expression evaluated on the new data, so a variable of
+# that name elsewhere is never read, as a test frame's weights are. NULL where
+# the fit's weights read no column of its data or the new data lack one.
 newdata_weights <- function(object, newdata, n) {
   columns <- object$weights_columns
   frame <- if (is.matrix(newdata)) as.data.frame(newdata) else newdata
   if (length(columns) == 0L || !all(columns %in% names(frame)))
     return(NULL)
   what <- paste0("the weights read from 'newdata' (", deparse1(object$call$weights), ")")
-  value <- tryCatch(eval(object$weights_expr, frame, environment(object$formula)), error = function(e)
+  env <- requirements_env(object$weights_requirements, environment(object$formula))
+  value <- tryCatch(eval(object$weights_expr, frame, env), error = function(e)
     stop(what, " could not be evaluated: ", conditionMessage(e),
          "; state the weights in 'weights'", call. = FALSE))
   predictive_weights(object, value, n, what, "newdata row",

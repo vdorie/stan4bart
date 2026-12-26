@@ -1,13 +1,30 @@
 getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NULL,
                               type = c("all", "random", "fixed", "bart"), fit_dropped = NULL,
-                              from_frame = FALSE)
+                              from_frame = FALSE, rows = "newdata")
 {
   type <- match.arg(type)
   
   # The fit's own frame holds a transformed variable, log(z) or offset(o), as
   # a column of that name and not the variable it is made from, so its terms
-  # and formula read those columns as they stand. New data hold the variables.
-  read_columns <- if (from_frame) function(x) frame_columns_as_names(x, object) else identity
+  # and formula read those columns as they stand. New data hold the variables,
+  # which are read there and then as the fit found them; one that holds the
+  # training rows' values, rates$v, can only be a column of its own name.
+  formula_env <- environment(formula(object))
+  if (is.null(formula_env)) formula_env <- baseenv()
+  if (from_frame) {
+    read_columns <- function(x) frame_columns_as_names(x, object, names(object$frame))
+  } else {
+    refuse_missing_columns(object$requirements,
+                           column_names(if (type == "all") attr(terms(object), "variables")
+                                        else part_variables(terms(object), type)),
+                           newdata, rows)
+    formula_env <- requirements_env(object$requirements, formula_env)
+    read_columns <- function(x) {
+      x <- frame_columns_as_names(x, object, object$requirements$held)
+      environment(x) <- formula_env
+      x
+    }
+  }
   
   # As for the fit, na.keepPredictors keeps a row missing only a value the
   # forest reads, and the other parts drop any incomplete row as na.exclude
@@ -17,29 +34,15 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
   # Create a single frame that has data for the whole formula
   # in the formula's own environment, where an offset or a transformation finds
   # the variables the user's formula named, as the fit read them
-  formula_env <- environment(formula(object))
-  if (is.null(formula_env)) formula_env <- baseenv()
   formula <- read_columns(subbart(subbars(formula(object))))
   environment(formula) <- formula_env
   
-  delete_weights <- FALSE
-  weights_name <- NULL
   # terms() reads which variables the right-hand side has, so that a response
   # the formula also subtracts there, as in y ~ . - y, is not one of them
   mf_call <- quote(stats::model.frame(formula = rows_terms, data = newdata, na.action = "na.pass"))
-  # weights given as a value, as do.call writes them, name no variable
-  if (is.name(object$call$weights)) {
-    weights_name <- as.character(object$call$weights)
-    if (weights_name %in% names(object$frame) && weights_name %not_in% names(newdata)) {
-      delete_weights <- TRUE
-
-      formula <- strip_extra_terms_from_language(formula, weights_name)
-      environment(formula) <- formula_env
-    }
-  }
-  
   rows_terms <- delete.response(terms(formula))
-  result <- list(frame = eval(mf_call))
+  # one part needs the variables of the others for nothing
+  result <- list(frame = if (type == "all") eval(mf_call) else as.data.frame(newdata))
   
   # A row the fit dropped is dropped here whatever it holds: its factor values,
   # which may be a level no row the fit kept holds, are not read.
@@ -62,8 +65,6 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
     }
 
     terms.fixed <- delete.response(read_columns(terms(object, type = "fixed")))
-    if (delete_weights)
-      terms.fixed <- delete.weights(terms.fixed, weights_name)
     
     mf.fixed <- suppressWarnings(
       model.frame(terms.fixed, newdata,
@@ -78,8 +79,6 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
     orig.bart.levs <- attr(terms(object), "levels.bart")
 
     terms <- delete.response(read_columns(terms(object, type = "bart")))
-    if (delete_weights)
-      terms <- delete.weights(terms, weights_name)
     
     mf.bart <- suppressWarnings(
       model.frame(terms, newdata,
@@ -107,8 +106,6 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
     form.random <- formula(object, type = "random")
     
     tt <- delete.response(terms.random)
-    if (delete_weights)
-      tt <- delete.weights(tt, weights_name)
     
     frame.random <- model.frame(object, type = "random")
     orig.random.levs <- get.orig.levs(object, newdata = newdata, type = "random")
@@ -121,7 +118,7 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
     
     pv <- attr(tt, "predvars")
     if (length(pv) > 1L) for (i in seq.int(2L, length(pv))) {
-      missvars <- setdiff(all.vars(pv[[i]]), all.vars(re.form))
+      missvars <- setdiff(all.vars(pv[[i]]), c(all.vars(re.form), names(newdata)))
       for (mv in missvars)
         newdata.random[[mv]] <- NA
     }
@@ -209,14 +206,13 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
 
 
 
-# A formula or terms object with each variable that the fit's frame holds as a
-# column, log(z) or offset(o), written as the symbol of that column. A terms
+# A formula or terms object with each variable that is one of 'columns', as the
+# fit's frame has log(z) or offset(o), written as the symbol of that column. A terms
 # object is read by position: its predvars are what a frame evaluates, and a
 # variable's predvar can differ from its name (poly(x, 2) carries its
 # coefficients), where the frame holds the fitted basis under the name.
-frame_columns_as_names <- function(x, object)
+frame_columns_as_names <- function(x, object, columns)
 {
-  columns <- names(object$frame)
   variables <- as.list(attr(terms(object), "variables"))[-1L]
   labels <- column_names(attr(terms(object), "variables"))
   held <- vapply(variables, is.call, TRUE) & labels %in% columns

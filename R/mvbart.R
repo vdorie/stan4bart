@@ -140,8 +140,11 @@ mvbart <-
   hasTest <- !is.null(test)
   Xtest <- NULL
   nTest <- 0L
+  variables <- as.list(attr(mt, "predvars"))[-1L]
+  names(variables) <- column_names(attr(mt, "variables"))
+  requirements <- row_requirements(variables[-attr(mt, "response")], data, environment(formula))
   if (hasTest) {
-    Xtest <- mvbart_frame_new(mt, xlevels, test, na.action)
+    Xtest <- mvbart_frame_new(mt, xlevels, test, na.action, requirements, "test")
     nTest <- nrow(Xtest)
   }
 
@@ -399,7 +402,7 @@ mvbart <-
                  n.samples = n.samples, n.burn = n.burn, n.chains = n.chains,
                  prior = prior,
                  mixing = mvbart_mixing(Sigma, train, Y, outcome.names),
-                 call = call, formula = formula, terms = mt)
+                 call = call, formula = formula, terms = mt, requirements = requirements)
   class(result) <- "mvbartFit"
   result
 }
@@ -512,12 +515,18 @@ mvbart_draw_covariance <- function(E, state, prior)
 }
 
 ## New or test rows framed as the fit's training rows: its terms with the
-## response deleted, its factor levels, and 'na.action' applied to the
+## response deleted, what they need of other rows (row_requirements), its factor
+## levels, and 'na.action' applied to the
 ## predictors. A missing value is left for each sampler to take or refuse
 ## under dbarts's rule (taken in a column that had missing values in training).
-mvbart_frame_new <- function(terms, xlevels, newdata, na.action)
+mvbart_frame_new <- function(terms, xlevels, newdata, na.action, requirements, rows)
 {
   terms <- delete.response(terms)
+  labels <- column_names(attr(terms, "variables"))
+  refuse_missing_columns(requirements, labels, newdata, rows)
+  held <- which(labels %in% requirements$held)
+  attr(terms, "predvars")[held + 1L] <- lapply(labels[held], as.name)
+  environment(terms) <- requirements_env(requirements, environment(terms))
   mvbart_predictor_columns(terms, model.frame(terms, as.data.frame(newdata),
                                               na.action = na.action, xlev = xlevels))
 }
@@ -707,7 +716,7 @@ predict.mvbartFit <-
     return(extract(object, type = type, combine_chains = combine_chains))
   if (is.null(object$samplers)) no_kept_trees("predicting at new data")
 
-  X <- mvbart_frame_new(object$terms, object$xlevels, newdata, na.action)
+  X <- mvbart_frame_new(object$terms, object$xlevels, newdata, na.action, object$requirements, "newdata")
   d <- dim(object$train)
   ev <- array(0.0, c(nrow(X), d[2L:4L]), dimnames = c(list(observation = NULL),
                                                         dimnames(object$train)[2L:4L]))

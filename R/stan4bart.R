@@ -172,27 +172,29 @@ stan4bart <-
   # print() shows the formula as it was written, its '.' with it, where
   # formula() has it written out, as lm's does
   result$formula_written <- stats::as.formula(formula)
-  # The columns of 'data' the weights expression names: test data and new data
-  # are read for weights only where they hold every one.
+  # What test and new rows need for the variables of the formula, for the
+  # weights and for the offset argument, with the fit's values of what these
+  # find outside the data, whatever has become of it since.
+  frame_terms <- attr(glmod$fr, "terms")
+  variables <- as.list(attr(frame_terms, "predvars"))[-1L]
+  names(variables) <- column_names(attr(frame_terms, "variables"))
+  written_env <- environment(formula)
+  if (is.null(written_env)) written_env <- parent.frame()
+  result$requirements <- row_requirements(variables[-attr(frame_terms, "response")], data, written_env)
+  # Test and new rows are read for weights only where they hold every column
+  # these need, one of the data's at least.
   # d$w and d@w read a vector from an object, not a column of the data
-  weights_columns <- if (length(weights) > 0L && !any(c("$", "@") %in% all.names(mc$weights)))
-    intersect(all.vars(mc$weights), names(data))
-  if (length(weights_columns) > 0L) {
-    result$weights_columns <- weights_columns
-    # every other name is read now, as it stands at the fit: new data are read
-    # for the columns alone, whatever has become of the other names
-    weights_env <- environment(formula)
-    if (is.null(weights_env)) weights_env <- parent.frame()
-    result$weights_expr <- freeze_weights_expression(mc$weights, names(data), weights_env)
+  if (length(weights) > 0L && !any(c("$", "@") %in% all.names(mc$weights))) {
+    requirements <- row_requirements(list(weights = mc$weights), data, written_env)
+    if (length(requirements$held) == 0L && any(requirements$columns$weights %in% names(data))) {
+      result$weights_columns <- requirements$columns$weights
+      result$weights_expr <- mc$weights
+      result$weights_requirements <- requirements
+    }
   }
-  # The offset argument as written, each name that is not a column of the data
-  # read now: test and new rows are read for it by the expression, as for the
-  # weights.
   if (!is.null(mc[["offset"]])) {
-    offset_env <- environment(formula)
-    if (is.null(offset_env)) offset_env <- parent.frame()
-    result$offset_expr <- freeze_weights_expression(mc[["offset"]], names(data), offset_env)
-    result$offset_training_rows <- holds_training_rows(result$offset_expr, data, offset_env)
+    result$offset_expr <- mc[["offset"]]
+    result$offset_requirements <- row_requirements(list(offset = mc[["offset"]]), data, written_env)
     if (is.language(mc[["offset"]]))
       result$offset_label <- paste(deparse(mc[["offset"]], width.cutoff = 500L), collapse = "")
   }
@@ -223,7 +225,7 @@ stan4bart <-
     is_treatment <- !is.null(mc$treatment)
     fit_dropped <- if (is_treatment) attr(result$frame, "na.action.all")
     testDataFrames <- getTestDataFrames(result, test, na.action, weights, fit_dropped = fit_dropped,
-                                        from_frame = is_treatment)
+                                        from_frame = is_treatment, rows = "test")
     
     n_test <- nrow(testDataFrames$frame)
     # Test rows missing a weight or an offset. Under na.omit and na.exclude
@@ -297,18 +299,15 @@ stan4bart <-
         # evaluated again against a frame that holds only the formula's variables
         test_weights <- result$frame[["(weights)"]]
       }
-      # only weights that name columns of the data are read on the test rows:
-      # a vector or a variable outside the data are the training rows' alone,
-      # and the test rows draw at weight 1, as predict's new rows do
+      # only weights that read columns of the data are read on the test rows: a
+      # vector, or a variable outside the data alone, says nothing of them, and
+      # the test rows draw at weight 1, as predict's new rows do
       else if (length(result$weights_columns) > 0L) {
-        # read by the fit's expression, in the formula's environment, its names
-        # that are not columns of the data read at the fit: the test rows read
-        # the weights predict reads at the same rows
-        weights_env <- environment(formula)
-        if (is.null(weights_env)) weights_env <- parent.frame()
-        # a column of the fit's data that the expression names has to be in the
-        # test frame: a variable of that name elsewhere is not the column, so
-        # the test rows would read weights the fit never meant for them
+        # read by the fit's expression as predict reads it at the same rows
+        weights_env <- requirements_env(result$weights_requirements, written_env)
+        # a column that the expression needs has to be in the test frame: a
+        # variable of that name elsewhere is not the column, so the test rows
+        # would read weights the fit never meant for them
         test_names <- if (is.data.frame(test)) names(test) else colnames(test)
         absent <- setdiff(result$weights_columns, test_names)
         try_result <- if (length(absent) > 0L) {
@@ -327,8 +326,6 @@ stan4bart <-
           # missing, as predict reads such an offset, not of another type
           if (is.logical(test_weights) && all(is.na(test_weights)))
             test_weights <- as.double(test_weights)
-          # an expression that also reads a vector of the training rows'
-          # length gives the test rows no weight of their own
           refuse_weights_form(test_weights, n_test,
                               paste0("the test weights (", deparse1(mc$weights), ")"), "test row")
           # a missing weight leaves its row's predictive draws NaN, so it is
@@ -347,7 +344,7 @@ stan4bart <-
       # the rows join the ones the test frames dropped, under the same action
       class(dropped_more) <- drops_kind
       testDataFrames <- getTestDataFrames(result, test, na.action, weights, fit_dropped = dropped_more,
-                                          from_frame = is_treatment)
+                                          from_frame = is_treatment, rows = "test")
     }
     result$test <- testDataFrames
     if (!is.null(test_weights_columns))
@@ -748,38 +745,6 @@ getTreatmentData <- function(object, treatment) {
   nlist(fr.test, treatment)
 }
 
-# A weights or offset expression with each name that is not a column of the
-# data replaced by its value in 'env' now; function names stay, found again
-# where the expression is evaluated. A name 'env' does not hold is left as it
-# is.
-freeze_weights_expression <- function(expr, data_names, env) {
-  freeze <- function(e) {
-    if (is.symbol(e)) {
-      name <- as.character(e)
-      if (!nzchar(name) || name %in% data_names || !exists(name, envir = env))
-        return(e)
-      value <- get(name, envir = env)
-      return(if (is.function(value)) e else value)
-    }
-    if (!is.call(e))
-      return(e)
-    if (is.symbol(e[[1L]]) && as.character(e[[1L]]) %in% c("::", ":::", "function"))
-      return(e)
-    positions <- seq_along(e)[-1L]
-    # the name after $ or @ is a member's, not a variable to read: the offset
-    # argument reaches this as offset = d$o, with an o that may also exist
-    if (is.symbol(e[[1L]]) && as.character(e[[1L]]) %in% c("$", "@"))
-      positions <- 2L
-    if (!is.symbol(e[[1L]]))
-      e[1L] <- list(freeze(e[[1L]]))
-    for (i in positions)
-      if (!identical(e[[i]], quote(expr = )))
-        e[i] <- list(freeze(e[[i]]))
-    e
-  }
-  freeze(expr)
-}
-
 # "the weight of test row 3 is missing; ..." or "the weights of the test rows
 # 2, 5 are missing; ...", naming up to five rows; 'row' names what a row is
 # of, and 'from', where there is one, what to drop the rows from.
@@ -807,58 +772,13 @@ refuse_weight_values <- function(weights, is_bernoulli, what) {
   invisible(NULL)
 }
 
-# Whether an offset expression, its names outside the columns of 'data' read
-# (freeze_weights_expression), holds one value for each training row that was
-# not read from those columns: a plain vector, d$o, or such a vector beside a
-# column in o + z. Its values are then those rows' own, however many rows it
-# meets. One number belongs to every row, as does what reads only columns, or a
-# constant that is not one value per training row; a vector of another length
-# that a column indexes is a table, and one of the training rows' length,
-# indexed by anything, is theirs. The rule is dbarts' for its own fits.
-holds_training_rows <- function(expr, data, env) {
-  # a part that draws random numbers leaves the stream as it was
-  seed <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
-  on.exit(if (!is.null(seed)) assign(".Random.seed", seed, envir = globalenv())
-          else if (exists(".Random.seed", envir = globalenv(), inherits = FALSE))
-            rm(".Random.seed", envir = globalenv()))
-  # the count of values of a part that reads no column, 0 where it has none
-  count <- function(e)
-    tryCatch(suppressWarnings(NROW(eval(e, NULL, env))), error = function(e) 0L)
-  reads_column <- function(e) {
-    if (is.symbol(e))
-      return(as.character(e) %in% names(data))
-    if (!is.call(e))
-      return(FALSE)
-    head <- if (is.symbol(e[[1L]])) as.character(e[[1L]]) else ""
-    if (head %in% c("::", ":::", "function"))
-      return(FALSE)
-    # the name after $ or @ is a member's
-    parts <- if (head %in% c("$", "@")) as.list(e)[2L] else as.list(e)[-1L]
-    any(vapply(parts, reads_column, NA))
-  }
-  if (!reads_column(expr))
-    return(count(expr) != 1L)
-  n <- NROW(data[[1L]])
-  holds <- function(e) {
-    if (is.symbol(e))
-      return(FALSE)
-    if (!reads_column(e))
-      return(count(e) == n)
-    parts <- as.list(e)[-1L]
-    if (is.symbol(e[[1L]]) && as.character(e[[1L]]) %in% c("[", "[[") && !reads_column(parts[[1L]]))
-      return(count(parts[[1L]]) == n || any(vapply(parts[-1L], holds, NA)))
-    any(vapply(parts, holds, NA))
-  }
-  n > 1L && holds(expr)
-}
-
 # Stops where the fit's offset argument has no value on the rows of the
 # argument named 'rows' (offset_argument_value): what it is, why not, and what
 # to give, in dbarts' words for its own fits. 'same_rows' ends the message where
 # the offset belongs to the training rows, saying how those are asked for.
 refuse_offset_elsewhere <- function(object, rows, ..., same_rows) {
   label <- object$offset_label
-  of_training <- isTRUE(object$offset_training_rows)
+  of_training <- length(object$offset_requirements$held) + length(object$offset_requirements$outside) > 0L
   stop(errorCondition(paste0(
     "the fit's 'offset' was given as ",
     if (is.null(label)) "a numeric vector"
@@ -869,22 +789,23 @@ refuse_offset_elsewhere <- function(object, rows, ..., same_rows) {
     class = "stan4bartOffsetRowsError"))
 }
 
-# The fit's offset argument evaluated on new rows: its expression, with each
-# name that is not a column of the fit's data read as it stood at the fit,
-# evaluated on the rows given. NULL where the fit had no offset argument,
-# FALSE where it has no value there (it belongs to the training rows, as many
-# as the new ones or not; a column is missing; or the value is not one number
-# or one per row), else one number per row.
+# The fit's offset argument evaluated on new rows, as they and then the fit have
+# its variables. NULL where the fit had no offset argument, FALSE where it has no
+# value there (it belongs to the training rows, as many as the new ones or not; a
+# column is missing; or the value is not one number or one per row), else one
+# number per row.
 offset_argument_value <- function(object, data, n) {
   if (is.null(object$offset_expr))
     return(NULL)
-  if (isTRUE(object$offset_training_rows))
-    return(FALSE)
   if (is.matrix(data))
     data <- as.data.frame(data)
+  requirements <- object$offset_requirements
+  if (length(requirements$held) > 0L || !all(requirements$columns$offset %in% names(data)))
+    return(FALSE)
   env <- environment(object$formula)
   if (is.null(env))
     env <- baseenv()
+  env <- requirements_env(requirements, env)
   value <- tryCatch(eval(object$offset_expr, data, env), error = function(e) NULL)
   if (!is.numeric(value) && !is.logical(value) || !is.null(dim(value)) || !length(value) %in% c(1L, n))
     return(FALSE)
@@ -904,9 +825,8 @@ flipped_offset <- function(object, data, env) {
   positions <- attr(tt, "offset")
   argument <- object$offset_expr
   scope <- rows <- NULL
-  # 'label' is the offset as the user wrote it: the argument's expression holds
-  # the data it was frozen with
-  read <- function(expr, label = paste(deparse(expr, width.cutoff = 500L), collapse = "")) {
+  read <- function(expr) {
+    label <- paste(deparse(expr, width.cutoff = 500L), collapse = "")
     if (is.null(scope)) {
       flip <- function(x) if (is.logical(x)) !x else 1 - x
       scope <<- as.list(data)
@@ -935,7 +855,7 @@ flipped_offset <- function(object, data, env) {
     Reduce(`+`, lapply(positions, function(i)
       read(variables[[i]])))
   argument <- if (!is.null(argument)) {
-    if (is.language(argument)) read(argument, object$offset_label) else frame[["(offset)"]]
+    if (is.language(argument)) read(argument) else frame[["(offset)"]]
   }
   list(terms = terms, argument = argument)
 }

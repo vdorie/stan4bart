@@ -117,9 +117,10 @@ stan4bart(formula,
   missing predictor drops the row; under \code{na.omit} and \code{na.exclude}
   the row drops from the test sample, as in training. Test rows read the
   weights by the fit's \code{weights} expression where it names columns of
-  \code{data}; weights that name none, a vector or a variable outside
-  \code{data}, are the training rows' alone, and the test rows draw at weight
-  1. The fit does not warn of this; \code{extract} and \code{fitted} of
+  \code{data}, and also need a column for any other variable in it that has a
+  value for each training row; weights that name none, a vector or a variable
+  outside \code{data}, are the training rows' alone. Without weights of their
+  own the test rows draw at weight 1. The fit does not warn of this; \code{extract} and \code{fitted} of
   \code{type = "ppd"} at such test rows, and \code{predict} at new data given
   no weights, warn once per call that the draws assume weight 1, naming the
   column to add where the weights were one of \code{data}. A treatment fit's
@@ -144,7 +145,13 @@ stan4bart(formula,
   refused.}
   \item{test}{an optional data frame to be used as test data. If present, the
   test predictions will be stored as the sampler runs and can be extracted
-  later.}
+  later. A variable of the formula
+  that is not a column of the fit's data is read from the new rows if they have
+  a column of its name. If they do not, a variable with one value for all rows,
+  as \code{k} in \code{I(x * k)}, and a table that a column indexes, as in
+  \code{tab[g]}, keep their values from the fit. A variable with one value for
+  each training row has none for new rows, however many there are, so
+  the fit stops and names it: add it to \code{test} as a column.}
   \item{treatment}{an optional symbol, that when present and refers to a binary
   variable, will be used to create a test data frame with the treatment variable
   set to its counterfactual. The counterfactual rows follow the fit's own,
@@ -168,10 +175,10 @@ stan4bart(formula,
   \code{treatment} fit; under \code{na.omit} and \code{na.exclude} the row is
   dropped from the test sample. Without it, the formula's \code{offset()}
   terms and the \code{offset} argument are evaluated on the test rows, as
-  \code{\link[dbarts]{bart}} reads them. An \code{offset} given as a plain
+  \code{\link[dbarts]{bart}} reads them. An \code{offset} given as a
   vector has values for the training rows only and is never copied onto the
-  test rows, however many there are: the fit stops and asks for
-  \code{offset_test}, as it does for an \code{offset} that names a column
+  test rows, however many there are: unless \code{test} has a column of the
+  variable's name, the fit stops and asks for \code{offset_test}, as it does for an \code{offset} that names a column
   \code{test} lacks. If the test rows are the training rows, give the same
   vector as \code{offset_test}. Given, it adds to the formula's
   \code{offset()} terms at the test rows, as \code{predict}'s \code{offset}

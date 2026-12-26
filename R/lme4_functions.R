@@ -762,7 +762,7 @@ findbars_x <- function(term,
   }
   
   fbx <- function(term) {
-    if (is.name(term) || !is.language(term)) return(NULL)
+    if (is.name(term) || !is.language(term) || is_function_code(term)) return(NULL)
     if (list(term[[1]]) %in% lapply(specials,as.name)) {
       if (debug) cat("special: ",deparse(term),"\n")
       return(term)
@@ -958,7 +958,7 @@ sub_frame_columns <- function(term, vars, names)
 
 subbart <- function(term)
 {
-  if (is.name(term) || !is.language(term)) return(term)
+  if (is.name(term) || !is.language(term) || is_function_code(term)) return(term)
   
   if (length(term) == 2) {
     if (term[[1]] == as.name("bart"))
@@ -974,7 +974,7 @@ subbart <- function(term)
 sub_specials <- function (term,
                           specials = c("|", "||", "s"),
                         keep_args = c(2L, 2L, NA_integer_)) {
-  if (is.name(term) || !is.language(term)) 
+  if (is.name(term) || !is.language(term) || is_function_code(term)) 
     return(term)
   for (i in seq_along(specials)) {
     if (is.call(term) && term[[1]] == as.name(specials[i])) {
@@ -1218,6 +1218,7 @@ isBar <- function(term)
 
 nobart_ <- function(term) 
 {
+  if (is_function_code(term)) return(term)
   if (length(term) == 1L)
     return(if (term == as.name("bart")) NULL else term)
   
@@ -1257,6 +1258,7 @@ nobart <- function(term)
 
 allbart_ <- function(term, inbart)
 {
+  if (is_function_code(term)) return(if (inbart) term)
   if (length(term) == 1L)
     return(if (term == as.name("bart") || !inbart) NULL else term)
   

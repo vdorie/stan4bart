@@ -60,16 +60,25 @@
   \item{include_warmup}{logical or \code{"only"}; when \code{TRUE}/\code{FALSE},
   warmup samples will or will not be included in the result respectively. When
   \code{"only"}, only the warmup samples will be returned.}
-  \item{newdata}{data frame for making out of sample predictions.}
+  \item{newdata}{data frame for making out of sample predictions. A variable of the formula
+  that is not a column of the fit's data is read from the new rows if they have
+  a column of its name. If they do not, a variable with one value for all rows,
+  as \code{k} in \code{I(x * k)}, and a table that a column indexes, as in
+  \code{tab[g]}, keep their values from the fit. A variable with one value for
+  each training row has none for new rows, however many there are, so
+  \code{predict} stops and names it: add it to \code{newdata} as a column, or
+  use \code{fitted} for the training rows. A type that is one part of the
+  model needs the variables of that part alone.}
   \item{offset}{optional vector added to the predictions at \code{newdata}:
   one number, or one per row of \code{newdata}, none missing. The fit's
   \code{offset()} terms and \code{offset} argument are evaluated on
   \code{newdata} as well, and this adds to them. Only \code{"ev"} and
   \code{"ppd"} add it: the other types are one part of the model, and warn that
   it is not used. An \code{offset} argument
-  given as a plain vector has values for the training rows only: it is never
-  copied onto \code{newdata}, however many rows that has, so this must be
-  given, and it is used in place of the fit's vector. The same holds for an
+  given as a vector has values for the training rows only: unless
+  \code{newdata} has a column of the variable's name, this must be given,
+  however many rows \code{newdata} has, and it is used in place of the fit's
+  vector. The same holds for an
   \code{offset} argument that cannot be evaluated on \code{newdata}. This is
   refused without \code{newdata}, where the draws are at the training rows and
   the fit's offset.}
@@ -84,9 +93,10 @@
   from a variable of the same name elsewhere; otherwise new rows draw at weight
   1, and \code{type = "ppd"} warns once per call that they do, naming the
   column to add where the weights were one of the fit's data. A missing weight is refused, naming its rows. Other types read no
-  weights, but the form of \code{weights} is checked at every type. Names in
-  the fit's weights expression that are not columns of its data are read at the
-  fit.}
+  weights, but the form of \code{weights} is checked at every type. Where the
+  fit's \code{weights} also use a variable that is not a column of its data, it
+  is read as one in the formula is, but new rows that lack its values draw at
+  weight 1, with the warning.}
   \item{\dots}{not currently in use, but provided to match signatures of
   other generics.}
 }

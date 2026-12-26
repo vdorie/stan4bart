@@ -231,12 +231,30 @@
             for \code{offset_test}. \code{predict()} reads them on
             \code{newdata} the same way, and an \code{offset} given adds to
             them.
-      \item An \code{offset} given as a plain vector has values for the
-            training rows only and is never copied onto other rows, however
-            many there are: a \code{test} fit stops and asks for
-            \code{offset_test}, and \code{predict()} with \code{newdata} for
-            \code{offset}, which is used in place of the fit's vector. 0.0-13
-            left the fit's offset out of such predictions.
+      \item A formula may use a variable that is not a column of the data, as
+            \code{v} in \code{y ~ x + v + bart(z)}. If it has a value for each
+            training row and the new rows have no column of its name,
+            \code{predict()} and \code{test} now stop and name it, however
+            many new rows there are, in \code{bart()}, fixed effects, group
+            terms and \code{offset()} terms. 0.0-13
+            gave as many new rows as training rows the training rows' values,
+            with no message. A variable with one value for all rows, such as
+            \code{k} in \code{I(x * k)}, and a table that a column indexes keep
+            their values from the fit, where 0.0-13 read them again; a column of
+            the new rows with the name is read first.
+      \item \code{predict()} of a type that is one part of the model, such as
+            \code{"indiv.bart"}, needs the variables of that part alone in
+            \code{newdata}.
+      \item A term with a function written out in it, such as
+            \code{sapply(x, function(u) u^2)}, can now be fitted; it stopped
+            with "comparison (==) is possible only for atomic and list types".
+      \item An \code{offset} given as a vector has values for the training rows
+            only and is never copied onto other rows, however many there are:
+            unless the new rows have a column of the variable's name, a
+            \code{test} fit stops and asks for \code{offset_test}, and
+            \code{predict()} with \code{newdata} for \code{offset}, which is
+            used in place of the fit's vector. 0.0-13 left the fit's offset out
+            of such predictions.
       \item \code{predict()} stops where \code{offset} is neither one number
             nor one per row of \code{newdata}. Another length was recycled to
             the rows. 0.0-13 also took an array with a value for each row,
