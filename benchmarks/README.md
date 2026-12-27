@@ -161,6 +161,21 @@ of each and the control were run again against rstanarm, seeds 1 and 2: PASS twi
 0 of 264 and 0 of 272 differences outside 4 standard errors, the largest 2.9 and
 2.8.
 
+## R/compare-rstanarm-logit.R - the logit fit's parametric part against rstanarm
+
+Fits the binary_multilevel tier's design under the logit link with the forest
+replaced by an offset, by stan4bart at four seeds and by rstanarm once, which must
+be installed. rstanarm is given each column as stan4bart's default priors read it,
+so this is also the check of `decov()`'s reading of a group slope's predictor
+against another package. No workflow runs it.
+
+    Rscript benchmarks/R/compare-rstanarm-logit.R run <outdir>
+
+Run of 2026-12-27 (stan4bart 0abe3d1, dbarts 34b0aa0ac, rstanarm 2.32.2, arm64
+macOS, seeds 1 to 4): PASS, 8 of 8 summaries at each seed, the largest |z| 2.64.
+With stan4bart's `decov(autoscale = FALSE)` against the same rstanarm fit, 5 or 6
+of the 8 fail at each seed, the largest |z| 99.
+
 ## R/bench-perf.R - the C0(a) perf baselines (written, not yet run)
 
 Measures wall-clock `R CMD INSTALL --preclean` time, peak sampling RSS, and
@@ -196,8 +211,10 @@ in well under a minute.
 
     Rscript benchmarks/mixing-group-sd.R
 
-The result is written up in `docs/mixing-group-sd.md`: the bar is met in none
-of the four designs.
+The result is written up in `docs/mixing-group-sd.md`: the bar is met on every
+seed in three of the four designs, the one it was set on among them. The fourth,
+`weak_signal`, misses the effective sample size on about half of all seeds, so a
+FAIL there is no news by itself; judge a change by many seeds of it.
 
 ## R/mvbart-prior-study.R - the study of mvbart's covariance prior
 

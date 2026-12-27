@@ -77,4 +77,6 @@ default, where lme4's optimizer ends about 1e-7 apart from one unit to another a
 chains grow it; `1024 x` to the bit for a binary response; unmoved terms; the first fit
 on a year. test-17-gradient.R, part (f): finite differences,
 the moves and the stored row under centering maps. test-reproducibility.R pins the draws
-under `autoscale = FALSE` that were there before the change.
+under `autoscale = FALSE` that were there before the change. By hand,
+benchmarks/R/compare-rstanarm-logit.R: a logit fit with the forest known, against
+rstanarm given the column less its mean and over its sd.
