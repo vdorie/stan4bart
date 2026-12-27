@@ -7,7 +7,7 @@
       \item Requires \pkg{dbarts} (>= 1.0-0) and a C++20 compiler. Results
             differ from earlier versions, including under a fixed seed.
       \item \code{library(stan4bart)} no longer attaches \pkg{dbarts}. A
-            script that calls its functions, as \code{bart2()} or
+            script that calls \pkg{dbarts}' functions, as \code{bart2()} or
             \code{bart()}, needs \code{library(dbarts)} as well, or
             \code{dbarts::bart2()}. \code{extract()} is still there with
             \pkg{stan4bart} alone.
