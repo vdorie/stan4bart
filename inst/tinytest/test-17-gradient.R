@@ -945,3 +945,31 @@ local({
     expect_equal(raw, (sigmas - location) / scale, tolerance = 1e-12, info = info)
   }
 })
+
+# Without group effects the target in sigma is closed: n rows of positive
+# weight, S the weighted sum of squared residuals at the coefficients,
+# -n log(sigma) - S / (2 sigma^2), the log of the prior's density and
+# log(sigma), sigma's derivative in a coordinate linear in log(sigma). The
+# comparison above, with a flat prior in the same build, cannot see that last
+# term missing.
+local({
+  priors <- list(
+    flat = list(0L, 0, 0, 0, function(sigma) 0 * sigma),
+    exponential = list(3L, 0, 2, 0, function(sigma) dexp(sigma, 1 / 2, log = TRUE)),
+    normal = list(1L, 1, 0.5, 0, function(sigma) dnorm(sigma, 1, 0.5, log = TRUE)),
+    "normal below 0" = list(1L, -1, 2, 0, function(sigma) dnorm(sigma, -1, 2, log = TRUE)),
+    student_t = list(2L, 1, 0.5, 3, function(sigma) dt((sigma - 1) / 0.5, 3, log = TRUE)))
+  for (nm in names(priors)) {
+    d <- fixtures$fe$data
+    d[paste0("prior_", c("dist", "mean", "scale", "df"), "_for_aux")] <- priors[[nm]][1:4]
+    par <- gen_point(d, 19L)
+    rest <- vapply(seq(-2, 2, by = 0.5), function(u) {
+      par[length(par)] <- u
+      stored <- C_row(d, par, FALSE)
+      sigma <- stored$aux
+      S <- sum((d$y - d$offset_ - stored$fixed)^2)
+      C_grad(d, par)$value - (-d$N * log(sigma) - S / (2 * sigma^2) + priors[[nm]][[5L]](sigma) + log(sigma))
+    }, 0)
+    expect_equal(rest, rep(rest[1L], length(rest)), tolerance = 1e-10, info = nm)
+  }
+})
