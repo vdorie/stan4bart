@@ -265,18 +265,20 @@ struct ParametricModel {
   Eigen::VectorXd dz_beta_du_, z_beta_shift_;
 
   /// \brief The map from the residual sd's coordinate u, precomputed:
-  ///        aux = aux_scale_ * exp(aux_rate_ * u) / aux_rate_, where the prior
-  ///        is a density of z_aux = aux / aux_scale_ - aux_shift_ for aux > 0.
+  ///        aux = aux_prior_scale_ * exp(aux_rate_ * u) / aux_rate_, where the
+  ///        prior is a density of z = aux / aux_prior_scale_ - aux_prior_shift_
+  ///        for aux > 0.
   ///
-  /// aux_scale_ and aux_shift_ are the prior's scale and its location in
-  /// scales; 1 and 0 where it has none. log(aux) is linear in u, so aux takes
-  /// every positive value on either side of the location. At u = 0 aux is one
-  /// scale above a positive location and moves by one scale per unit of u, so
-  /// that the start, within init_radius of 0, is near the prior where that is
-  /// narrow beside its location; a unit of log(aux) would put it up to
-  /// thousands of scales out, where a chain can stay. At a location of zero or
-  /// below aux_rate_ is 1 and u is log(aux / aux_scale_).
-  double aux_scale_ = 1.0, aux_shift_ = 0.0, aux_rate_ = 1.0;
+  /// aux_prior_scale_ and aux_prior_shift_ are the prior's scale and its
+  /// location in scales; 1 and 0 where it has none. log(aux) is linear in
+  /// u, so aux takes every positive value on either side of the location.
+  /// At u = 0 aux is one scale above a positive location and moves by one
+  /// scale per unit of u, so that the start, within init_radius of 0, is
+  /// near the prior where that is narrow beside its location; a unit of
+  /// log(aux) would put it up to thousands of scales out, where a chain can
+  /// stay. At a location of zero or below aux_rate_ is 1 and u is log(aux /
+  /// aux_prior_scale_).
+  double aux_prior_scale_ = 1.0, aux_prior_shift_ = 0.0, aux_rate_ = 1.0;
 
   /// \brief Per-grouping-factor forward cache + reverse-pass adjoints for the
   ///        make_theta_L / make_b construction. Held across eval() calls so its
@@ -426,13 +428,13 @@ struct ParametricModel {
     }
   }
 
-  /// \brief Fills aux_scale_, aux_shift_ and aux_rate_ from the residual sd's
-  ///        prior.
+  /// \brief Fills aux_prior_scale_, aux_prior_shift_ and aux_rate_ from the
+  ///        residual sd's prior.
   void mapAuxCoordinate() {
-    aux_scale_ = prior_dist_for_aux == 0 ? 1.0 : prior_scale_for_aux;
+    aux_prior_scale_ = prior_dist_for_aux == 0 ? 1.0 : prior_scale_for_aux;
     const bool has_location = prior_dist_for_aux == 1 || prior_dist_for_aux == 2;
-    aux_shift_ = has_location ? prior_mean_for_aux / prior_scale_for_aux : 0.0;
-    aux_rate_ = 1.0 / (1.0 + std::max(aux_shift_, 0.0));
+    aux_prior_shift_ = has_location ? prior_mean_for_aux / prior_scale_for_aux : 0.0;
+    aux_rate_ = 1.0 / (1.0 + std::max(aux_prior_shift_, 0.0));
   }
 
   /// \brief Validate the reachable scope and precompute segment offsets and
@@ -625,8 +627,8 @@ struct ParametricModel {
     if (!is_binary()) {
       result.dz_du = std::exp(aux_rate_ * par[off_aux]);
       const double in_scales = result.dz_du / aux_rate_;
-      result.aux = aux_scale_ * in_scales;
-      result.z = in_scales - aux_shift_;
+      result.aux = aux_prior_scale_ * in_scales;
+      result.z = in_scales - aux_prior_shift_;
     }
     const double dispersion = result.aux;
 
@@ -1236,7 +1238,7 @@ struct ParametricModel {
     if (!is_binary()) {
       const double g_aux = (-num_rows_in / aux + S / (aux * aux * aux)) + g_disp + g_log_aux_coef / aux;
       const double z = aux_scale.z;
-      double g_z = g_aux * aux_scale_;
+      double g_z = g_aux * aux_prior_scale_;
       if (prior_dist_for_aux == 1) { g_z += -z; logp += -0.5 * z * z; }
       else if (prior_dist_for_aux == 2) {
         const double nu = prior_df_for_aux;
