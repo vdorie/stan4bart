@@ -40,7 +40,7 @@ CoefficientDraw::CoefficientDraw(const ParametricModel& model)
     : model_(model), num_local_scales_(model.num_local / 2), z_(model.K), log_sd_(model.K),
       mean_(model.isHorseshoe() ? Eigen::VectorXd(Eigen::VectorXd::Zero(model.K)) : model.prior_mean),
       log_prior_scale_(model.prior_scale.array().log()), log_local_(model.K, num_local_scales_),
-      log_local_sum_(model.K), by_rows_(model.K > model.N) {
+      log_local_sum_(model.K) {
   if (model.link == ResponseLink::logit) return;
   partial_.resize(model.N);
   x_partial_.resize(model.K);
@@ -51,13 +51,8 @@ CoefficientDraw::CoefficientDraw(const ParametricModel& model)
     beta_.resize(model.K);
     residual_.resize(model.N);
   }
-  if (by_rows_) {
-    row_draw_.resize(model.N);
-    scaled_x_.resize(model.N, model.K);
-  }
-  const int size = by_rows_ ? model.N : model.K;
-  precision_.resize(size, size);
-  factor_ = Eigen::LLT<Eigen::MatrixXd>(size);
+  precision_.resize(model.K, model.K);
+  factor_ = Eigen::LLT<Eigen::MatrixXd>(model.K);
 }
 
 void CoefficientDraw::operator()(Eigen::VectorXd& position, std::mt19937_64& rng) {
@@ -144,7 +139,16 @@ void CoefficientDraw::store(Eigen::VectorXd& position, std::mt19937_64& rng) con
 void CoefficientDraw::drawCoefficients(std::mt19937_64& rng) {
   if (!model_.isHorseshoe()) drawVariances(rng);
   scale_ = root_v_.array() * (log_sd_.array() - std::log(sigma_)).exp();
-  if (by_rows_ ? drawByRows(rng) : drawByColumns(rng)) z_ = root_v_.cwiseProduct(draw_);
+  precision_.noalias() = scale_.asDiagonal() * model_.crossProduct() * scale_.asDiagonal();
+  precision_.diagonal().array() += 1.0;
+  if (!factorPrecision()) return;
+
+  // Q = L L': L'^-1 (L^-1 a + e) has mean Q^-1 a and variance Q^-1
+  draw_ = scale_.cwiseProduct(x_partial_) / sigma_;
+  factor_.matrixL().solveInPlace(draw_);
+  for (int k = 0; k < model_.K; ++k) draw_[k] += normal_(rng);
+  factor_.matrixU().solveInPlace(draw_);
+  if (draw_.allFinite()) z_ = root_v_.cwiseProduct(draw_);
 }
 
 /// \brief Draws V_k given z_k where z_k, of density exp(-|z|) / 2, is
@@ -163,44 +167,7 @@ void CoefficientDraw::drawVariances(std::mt19937_64& rng) {
   }
 }
 
-/// \brief The draw of (a) by Q itself (K x K), into draw_.
-/// \return false, with draw_ of no use, where Q's factor fails.
-bool CoefficientDraw::drawByColumns(std::mt19937_64& rng) {
-  precision_.noalias() = scale_.asDiagonal() * model_.crossProduct() * scale_.asDiagonal();
-  precision_.diagonal().array() += 1.0;
-  if (!factorPrecision()) return false;
-
-  // Q = L L': L'^-1 (L^-1 a + e) has mean Q^-1 a and variance Q^-1
-  draw_ = scale_.cwiseProduct(x_partial_) / sigma_;
-  factor_.matrixL().solveInPlace(draw_);
-  for (int k = 0; k < model_.K; ++k) draw_[k] += normal_(rng);
-  factor_.matrixU().solveInPlace(draw_);
-  return draw_.allFinite();
-}
-
-/// \brief The same draw where there are more coefficients than rows, by a matrix
-///        of N x N (Bhattacharya, Chakraborty and Mallick 2016, Algorithm 1): with
-///        A = W^(1/2) X S, u ~ N(0, I) and d ~ N(0, I), it is
-///        u + A' (A A' + I)^-1 (W^(1/2) r / sigma - A u - d).
-bool CoefficientDraw::drawByRows(std::mt19937_64& rng) {
-  const ParametricModel& m = model_;
-  scaled_x_.noalias() = m.X * scale_.asDiagonal();
-  if (m.has_weights) scaled_x_.array().colwise() *= m.weights.array().sqrt();
-  precision_.setIdentity();
-  precision_.selfadjointView<Eigen::Lower>().rankUpdate(scaled_x_);
-  if (!factorPrecision()) return false;
-
-  for (int k = 0; k < m.K; ++k) draw_[k] = normal_(rng);
-  row_draw_ = partial_ / sigma_;
-  if (m.has_weights) row_draw_.array() *= m.weights.array().sqrt();
-  row_draw_.noalias() -= scaled_x_ * draw_;
-  for (int i = 0; i < m.N; ++i) row_draw_[i] -= normal_(rng);
-  factor_.solveInPlace(row_draw_);
-  draw_.noalias() += scaled_x_.transpose() * row_draw_;
-  return draw_.allFinite();
-}
-
-/// \brief Factors precision_, the identity plus a matrix with no negative
+/// \brief Factors precision_, Q of drawCoefficients(): the identity plus a matrix with no negative
 ///        eigenvalue, by its lower triangle.
 ///
 /// Each pivot is then at least 1, and rounding puts an error of the order of

@@ -231,14 +231,12 @@ for (nm in c("hs, weights, sigma's prior above 0", "lasso, more coefficients tha
   expect_false(identical(coef_move_check(d, par, 3L)$moved, from_new), info = nm)
 }
 
-# (4) Two equal columns, or two equal rows of a design with more columns than
-# rows, at sds near 1e10 times sigma's: the coefficients stay where they are. At
-# 1e6 they move. The lasso's own scale is held near its degrees of freedom, by
+# (4) Two equal columns, and more columns than rows, at sds near 1e10 times
+# sigma's: the coefficients stay where they are. At 1e6 they move. The lasso's own scale is held near its degrees of freedom, by
 # their number.
 for (K in c(3L, 9L)) for (scale in c(1e6, 1e10)) {
   d <- model_data(LASSO, N = 6L, K = K, groups = FALSE, twin = TRUE, scale = rep(scale / 1e6, K), lasso_df = 1e6,
                   aux = exponential_aux(1))
-  d$X[2L, ] <- d$X[1L, ]
   d$coef_coordinate_scale <- d$prior_scale
   beta <- function(par) par[seq_len(K)] * exp(par[K + 1L]) * scale / 1e6
   par <- c(rep_len(c(0.5, -1, 0.3), K) / scale, log(1e6), 0)

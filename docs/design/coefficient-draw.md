@@ -107,9 +107,6 @@ V/(V + c) y^(-1/2) e^(-y/2) to y's density, and V1/(V1 + c) + V2/(V2 + c) = 1. S
 standard normal, and given y, V is V1 with probability V1/(V1 + c) and V2 else. At c = 0 this is
 V = y.
 
-With more coefficients than rows the same distribution is drawn by a matrix of N x N
-(Bhattacharya, Chakraborty and Mallick 2016, Algorithm 1).
-
 ### (b) The scales
 
 No likelihood enters: given beta, b and sigma it holds no scale. With x the log of the scale
@@ -256,8 +253,9 @@ ridge and level moves this is assumed, and checked by comparing runs with the dr
   which takes a value past the largest double, the position goes back to the one before the
   draw. That is not exact, and is the alternative to stopping the fit.
 
-**Cost.** K^3/3 a cycle, or N^2 K/2 + N^3/3 with more coefficients than rows, and N K for the
-residuals. A leapfrog step costs a few N K, so with K far below N the draw is a small part of a
+**Cost.** K^3/3 a cycle and N K for the residuals. K is below the number of rows, since a
+design's dependent columns are dropped before the fit, so no form for many more coefficients than
+rows is needed. A leapfrog step costs a few N K, so with K far below N the draw is a small part of a
 sweep.
 
 ## 7. What holds it
@@ -294,8 +292,7 @@ exact draw between its transitions takes away.
 
 ## References
 
-Bhattacharya, Chakraborty and Mallick (2016), Fast sampling with Gaussian scale mixture priors in
-high-dimensional regression. Bou-Rabee, Carpenter, Kleppe and Liu (2025), The within-orbit
+Bou-Rabee, Carpenter, Kleppe and Liu (2025), The within-orbit
 adaptive leapfrog no-U-turn sampler. Makalic and Schmidt (2016), A simple sampler for the
 horseshoe estimator. Neal (2003), Slice sampling. Park and Casella (2008), The
 Bayesian lasso. Piironen and Vehtari (2017), Sparsity information and regularization in the

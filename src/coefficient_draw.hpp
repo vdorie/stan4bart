@@ -86,15 +86,12 @@ private:
   Eigen::VectorXd log_local_sum_; ///< the sums of its rows, log(L_k) (K)
 
   // (a)
-  bool by_rows_;                  ///< whether the N x N form is the smaller
   Eigen::VectorXd partial_;       ///< y - offset - Z b - X mean (N)
   Eigen::VectorXd x_partial_;     ///< X'W partial_ (K)
   Eigen::VectorXd scale_;         ///< the sd (a) draws under, over sigma_ (K)
   Eigen::VectorXd root_v_;        ///< lasso: sqrt(V), 1 for a horseshoe (K)
   Eigen::VectorXd draw_;          ///< the draw, in units of its prior sd (K)
-  Eigen::VectorXd row_draw_;      ///< its counterpart in the rows (N)
-  Eigen::MatrixXd scaled_x_;      ///< W^(1/2) X diag(scale_) (N x K)
-  Eigen::MatrixXd precision_;     ///< the matrix factor_ is of
+  Eigen::MatrixXd precision_;     ///< the matrix factor_ is of (K x K)
   Eigen::LLT<Eigen::MatrixXd> factor_;
 
   // (c)
@@ -109,8 +106,6 @@ private:
 
   void drawCoefficients(std::mt19937_64& rng);
   void drawVariances(std::mt19937_64& rng);
-  bool drawByColumns(std::mt19937_64& rng);
-  bool drawByRows(std::mt19937_64& rng);
   bool factorPrecision();
 
   void drawHorseshoeScales(std::mt19937_64& rng);
