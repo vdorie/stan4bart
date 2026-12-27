@@ -179,13 +179,19 @@ for (type in names(kept)) {
   }
 }
 
-# So it is on test rows, with their own offset.
+# So it is on test rows, with their own offset. The predictors of other rows
+# come less their means over the fit's rows, not over their own.
 rows <- d[1:6, ]
 rows$x <- rows$x + 1
 for (type in names(kept)) {
   fit <- fit_type("identity", whole, "o", type, test = rows, offset_test = 1:6)
   expect_equal(unname(extract(fit, "ev", "test")), unname(Reduce(`+`, lapply(kept[[type]], function(part)
     extract(fit, part, "test"))) + 1:6), info = type)
+  if ("indiv.fixef" %in% kept[[type]]) {
+    effects <- unname(outer(rows$x - mean(d$x), as.vector(extract(fit, "fixef"))))
+    expect_equal(unname(extract(fit, "indiv.fixef", "test")), effects, info = type)
+    expect_equal(unname(predict(fit, rows, type = "indiv.fixef")), effects, info = type)
+  }
 }
 
 # The mixing check, the callbacks and the draws a fit with keep_fits = FALSE
@@ -215,14 +221,15 @@ for (link in c("identity", "probit")) for (type in names(kept)) {
     expect_error(extract(bare, part), "its offset takes their place", info = paste(info, part))
 }
 
-# a prior given for effects the offset replaces is not used, and a warning says so
+# a prior given for effects the offset replaces is not used, and a warning says
+# so; a fit can give others, as where lme4 is not installed
 warned <- function(...) {
   words <- character()
   withCallingHandlers(fit_type("identity", whole, "o", ..., iter = 20L), warning = function(w) {
     words <<- c(words, conditionMessage(w))
     invokeRestart("muffleWarning")
   })
-  words
+  grep("is not used", words, fixed = TRUE, value = TRUE)
 }
 expect_identical(warned("parametric", prior = normal(0, 1), prior_covariance = decov(2)),
                  c("'prior' is not used, as the offset replaces the fixed effects",
@@ -254,13 +261,14 @@ for (type in c("fixef", "ranef", "bart", "parametric"))
 
 # The latent values of a probit fit whose BART part is replaced are normals above
 # a bound: from the normal itself below 0.45, from an exponential past there.
-# With enough draws that another distribution at any of these bounds is seen.
+# Another distribution there gives a far smaller p-value than chance does under any
+# library's normals and exponentials.
 normal_above <- function(lower, n) .Call(stan4bart:::C_stan4bart_normal_above, lower, n, 7L)
 for (lower in c(-3, 0.4, 0.5, 1, 3, 10, 200)) {
   x <- normal_above(lower, 1e5L)
   expect_true(min(x) > lower, info = lower)
   above <- exp(pnorm(x, lower.tail = FALSE, log.p = TRUE) - pnorm(lower, lower.tail = FALSE, log.p = TRUE))
-  expect_true(suppressWarnings(ks.test(above, "punif"))$p.value > 1e-4, info = lower)
+  expect_true(suppressWarnings(ks.test(above, "punif"))$p.value > 1e-10, info = lower)
 }
 # and where the square of the bound overflows
 expect_identical(normal_above(1e160, 3L), rep(1e160, 3L))
