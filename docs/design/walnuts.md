@@ -469,8 +469,13 @@ much wider than the posterior the normal is a hundred times larger where `mix_k`
 than where it is near 1. The sampler's one step suits the second, so in the first the
 normal stands still on one side of 0. The coefficient then keeps its sign, too far from
 its location, for hundreds of draws. Under a prior much narrower than the likelihood the
-corner costs effective draws, about two in five at a third of its width. lasso still
-mixes slowly where one effect is large, `one_over_lambda` and the `z_k` trading.
+corner costs effective draws, about two in five at a third of its width.
+
+**The draw beside the sampler.** Under hs, hs_plus and lasso a trajectory crosses slowly
+between a coefficient's small and large scales, and `one_over_lambda` trades with the
+`z_k`. Once a sampling iteration `CoefficientDraw` draws the coefficients given their
+scales, the scales given the coefficients, and sigma: coefficient-draw.md has the
+statement and its proof.
 
 **The scale from the data.** A coefficient's prior written without a scale, or without
 `slab_scale` under hs and hs_plus, has `autoscale = TRUE`: it is the prior written, on

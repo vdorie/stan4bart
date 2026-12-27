@@ -28,7 +28,7 @@ namespace stan4bart {
 /// One call takes NUM_CYCLES cycles of
 ///   (a) all coefficients beta = mean + sd z from their joint normal
 ///       distribution given their sds, the group effects and the residual sd;
-///       under laplace and lasso given, too, the variance V_k that makes z_k
+///       under lasso given, too, the variance V_k that makes z_k
 ///       normal, drawn just before and dropped after;
 ///   (b) under hs, hs_plus and lasso each scale in turn, given beta;
 ///   (c) for a continuous response the residual sd, given beta and the scales,
@@ -49,8 +49,10 @@ public:
   ///        the draws would change the distribution kept.
   static constexpr int NUM_CYCLES = 3;
 
-  /// \brief Whether \p model has anything to draw: coefficients whose prior is
-  ///        normal given scales that can be drawn.
+  /// \brief Whether \p model has coefficients under hs, hs_plus or lasso.
+  ///
+  /// normal and laplace, whose scales are constants, could take (a) and (c)
+  /// too, and are left out: measured, they gain nothing by it.
   static bool applies(const ParametricModel& model);
 
   /// \param model the target, for which applies() is true; it must outlive the
@@ -88,7 +90,7 @@ private:
   Eigen::VectorXd partial_;       ///< y - offset - Z b - X mean (N)
   Eigen::VectorXd x_partial_;     ///< X'W partial_ (K)
   Eigen::VectorXd scale_;         ///< the sd (a) draws under, over sigma_ (K)
-  Eigen::VectorXd root_v_;        ///< laplace, lasso: sqrt(V) (K)
+  Eigen::VectorXd root_v_;        ///< lasso: sqrt(V), 1 for a horseshoe (K)
   Eigen::VectorXd draw_;          ///< the draw, in units of its prior sd (K)
   Eigen::VectorXd row_draw_;      ///< its counterpart in the rows (N)
   Eigen::MatrixXd scaled_x_;      ///< W^(1/2) X diag(scale_) (N x K)

@@ -400,6 +400,10 @@ stan4bart(formula,
     \code{scale}, so the coefficient's is \code{scale^df}, and each is one
     more parameter to sample
   }
+  Under \code{hs}, \code{hs_plus} and \code{lasso} the coefficients and their
+  scales are also drawn directly, once an iteration, so these priors do not by
+  themselves ask for a higher \code{adapt_delta}.
+
   \code{NULL} is a flat (improper) prior, as in \code{rstanarm}. An argument
   that applies to each coefficient,
   \code{location}, \code{scale}, \code{df}, \code{df1} or \code{df2}, takes one
@@ -738,7 +742,7 @@ stan4bart(formula,
     \code{stan4bart} builds the BART control and data itself, so give the
     control's settings as \code{bart_args} entries.
 
-    Three settings of the sampler are for measurement and debugging and are not
+    Four settings of the sampler are for measurement and debugging and are not
     arguments. The option \code{stan4bart.ridge_move} (default \code{TRUE})
     switches the exact slice move that draws the random-effect scale once per
     sweep along the curve that rescales a grouping factor's standard
@@ -747,6 +751,10 @@ stan4bart(formula,
     the BART component shares with the intercepts of every random-effect term
     whose design holds a constant, moving the BART component by an amount and
     those intercepts, together, by the same amount in the opposite direction;
+    the option \code{stan4bart.coef_move} (default \code{TRUE}) switches the
+    exact draws, once per sampling iteration, of the coefficients under
+    \code{hs}, \code{hs_plus} and \code{lasso}, of their scales and of the
+    residual standard deviation, each given the others;
     the option \code{stan4bart.save_raw_parameters} (default \code{FALSE}),
     when \code{TRUE}, keeps the raw rows of the stored
     parametric draw and its placeholder diagnostic rows. The raw rows of the
@@ -1025,9 +1033,8 @@ stan4bart(formula,
     with many trees, and more with many group effects. It does not help what waits
     for the trees, as \code{sigma} can.
     \item \emph{A higher \code{adapt_delta}}, 0.95, where the R-hat of a
-    coefficient or a group standard deviation is still high. With the priors
-    \code{hs()}, \code{hs_plus()}, \code{lasso()} and \code{product_normal()}
-    try this first. The parametric sampler takes smaller steps, and more of them,
+    coefficient or a group standard deviation is still high. With the prior
+    \code{product_normal()} try this first. The parametric sampler takes smaller steps, and more of them,
     so a draw takes longer. Values nearer 1 can make a fit worse, since a path
     has a limited number of steps.
     \item \emph{More for the trees}, when fitted values are slow, which no setting

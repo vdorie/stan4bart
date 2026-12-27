@@ -46,8 +46,8 @@
   fits with many random-effect levels, or has a posterior that takes small
   steps. No message is issued for a fit with no adaptation record, e.g. one run
   with \code{warmup = 0}, nor under the priors \code{hs}, \code{hs_plus},
-  \code{lasso} and \code{product_normal}, where 40 steps and
-  more go with good mixing.
+  \code{lasso} and \code{product_normal}, where more than 30 steps can go
+  with good mixing.
 
   \code{summary} additionally returns an object of class
   \code{summary.stan4bartFit}, printed by \code{print.summary.stan4bartFit},

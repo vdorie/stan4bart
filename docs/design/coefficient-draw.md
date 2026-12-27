@@ -5,7 +5,8 @@ coefficient's scale is small and those where it is large: one step size has to s
 Given the scales the coefficients are jointly normal, however unlike their sds, and given the
 coefficients each scale is one number. `CoefficientDraw` (src/coefficient_draw.hpp) draws both
 once a sampling iteration, between WALNUTS transitions, with the residual sd, under `hs`,
-`hs_plus`, `lasso` and `laplace`.
+`hs_plus` and `lasso`. The statement and the proof hold for `normal` and `laplace` too, whose
+rows are kept below; section 8 says why these two do not take it.
 
 Each conditional is standard or elementary. Taking them in turn with a frozen WALNUTS
 transition, inside a sweep with a BART forest, is ours, so the proof below is owed and is all
@@ -267,6 +268,29 @@ sweep.
   locations of sigma's prior, designs with more coefficients than rows and with equal columns.
   New weights are the ones used. Factors that fail and sds that overflow.
 - `benchmarks/R/compare-rstanarm-shrinkage.R`: the posterior against rstanarm's, for each prior.
+
+## 8. Why `normal` and `laplace` go without
+
+Their scales are constants, so what the draw adds is (a) and (c) alone. Eleven designs of grouped
+data, 24 data sets each, the same data and seeds with the draw and without, defaults throughout
+but the prior (4 chains of 1000 kept; dbarts-bench, 2026-12-27); sigma's prior was the default,
+`exponential()`, or none for a probit response. The rule, set first: a prior takes the draw if the
+worst settled quantity of a fit has more effective draws a second, by two standard errors, and no
+kind of quantity loses more than 5 percent. Ratios of effective draws a second, with the draw to
+without, geometric means over the designs, with the standard error of the log:
+
+| quantity | normal | laplace |
+|---|---|---|
+| the worst of a fit | 1.04 (0.03) | 1.03 (0.03) |
+| fitted values | 1.04 (0.03) | 1.02 (0.03) |
+| group levels | 0.97 (0.02) | 0.95 (0.03) |
+| group slopes | 0.96 (0.02) | 1.01 (0.02) |
+| coefficients and contrasts | 0.96 (0.02) | 1.01 (0.02) |
+| group sds and sigma | 0.94 (0.03) | 1.00 (0.02) |
+
+Neither gains by the rule. In two designs sigma or the coefficients lose an eighth to a quarter.
+There WALNUTS alone gives more effective draws than it makes, as 4965 of 4000 for sigma, which an
+exact draw between its transitions takes away.
 
 ## References
 

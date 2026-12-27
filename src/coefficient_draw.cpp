@@ -33,17 +33,7 @@ void splitHalfT(double x, double df, double& log_g1, double& log_g2, std::mt1993
 }  // namespace
 
 bool CoefficientDraw::applies(const ParametricModel& model) {
-  if (model.K == 0) return false;
-  switch (model.prior_dist) {
-    case CoefPrior::hs:
-    case CoefPrior::hs_plus:
-    case CoefPrior::lasso:
-      return true;
-    case CoefPrior::laplace:
-      return model.link != ResponseLink::logit;
-    default:
-      return false;
-  }
+  return model.K > 0 && (model.isHorseshoe() || model.prior_dist == CoefPrior::lasso);
 }
 
 CoefficientDraw::CoefficientDraw(const ParametricModel& model)
@@ -76,7 +66,7 @@ void CoefficientDraw::operator()(Eigen::VectorXd& position, std::mt19937_64& rng
   for (int cycle = 0; cycle < NUM_CYCLES; ++cycle) {
     if (model_.link != ResponseLink::logit) drawCoefficients(rng);
     if (model_.isHorseshoe()) drawHorseshoeScales(rng);
-    else if (model_.prior_dist == CoefPrior::lasso) drawOneOverLambda(rng);
+    else                      drawOneOverLambda(rng);
     if (!model_.is_binary()) drawSigma(rng);
   }
   store(position, rng);
@@ -102,7 +92,7 @@ void CoefficientDraw::load(const Eigen::VectorXd& position) {
     const double log_common = logCommon(), log_c2 = logSlab();
     for (int k = 0; k < m.K; ++k) log_sd_[k] = logSd(k, log_common + log_local_.row(k).sum(), log_c2);
   } else {
-    log_one_over_lambda_ = m.prior_dist == CoefPrior::lasso ? position[m.off_one_over_lambda] : 0.0;
+    log_one_over_lambda_ = position[m.off_one_over_lambda];
     log_sd_ = log_prior_scale_.array() + log_one_over_lambda_;
   }
 
@@ -131,7 +121,7 @@ void CoefficientDraw::store(Eigen::VectorXd& position, std::mt19937_64& rng) con
       for (int k = 0; k < m.K; ++k)
         splitHalfT(log_local_(k, j), localDf(k, j), local[2 * j * m.K + k], local[(2 * j + 1) * m.K + k], rng);
     position[m.off_caux] = log_caux_;
-  } else if (m.prior_dist == CoefPrior::lasso) {
+  } else {
     position[m.off_one_over_lambda] = log_one_over_lambda_;
   }
 
@@ -141,8 +131,8 @@ void CoefficientDraw::store(Eigen::VectorXd& position, std::mt19937_64& rng) con
   }
 }
 
-/// \brief (a). With S = diag(sd_k / sigma), times sqrt(V_k) under laplace and
-///        lasso, r = y - offset - Z b - X mean and W the weights, the
+/// \brief (a). With S = diag(sd_k / sigma), times sqrt(V_k) under lasso,
+///        r = y - offset - Z b - X mean and W the weights, the
 ///        coefficients in units of those sds are
 ///        N(Q^-1 S X'W r / sigma, Q^-1), Q = I + S X'WX S.
 ///
@@ -152,7 +142,7 @@ void CoefficientDraw::store(Eigen::VectorXd& position, std::mt19937_64& rng) con
 /// whether it fails depends only on what this draw holds, so that keeps the
 /// distribution too.
 void CoefficientDraw::drawCoefficients(std::mt19937_64& rng) {
-  if (model_.isDoubleExponential()) drawVariances(rng);
+  if (!model_.isHorseshoe()) drawVariances(rng);
   scale_ = root_v_.array() * (log_sd_.array() - std::log(sigma_)).exp();
   if (by_rows_ ? drawByRows(rng) : drawByColumns(rng)) z_ = root_v_.cwiseProduct(draw_);
 }

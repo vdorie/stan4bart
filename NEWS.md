@@ -531,6 +531,9 @@
   for a binary response all but `product_normal` ended the session. A call that
   used `hs` or `hs_plus` should be run again. An argument that does not fit its
   prior is refused, as in "hs() needs slab_df to be one positive number".
+  Under `hs`, `hs_plus` and `lasso` the coefficients and their scales are also
+  drawn directly, once an iteration, so these priors do not by themselves ask
+  for a higher `adapt_delta`.
   `hs(slab_scale = Inf)` is the horseshoe without a slab. An infinite scale in
   another prior, which stopped with an internal message, is refused in words
   that name the flat prior, `prior = NULL`.

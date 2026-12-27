@@ -1,6 +1,6 @@
 # The draw of the coefficients given the scales of their prior, and of the
-# scales and the residual sd given the coefficients, which hs, hs_plus, laplace
-# and lasso take beside the parametric sampler.
+# scales and the residual sd given the coefficients, which hs, hs_plus and
+# lasso take beside the parametric sampler.
 #   (1) the sampler continues from the drawn position: its next transition is
 #       that of a sampler built there;
 #   (2) parameters drawn from their priors, data drawn given them, and then one
@@ -14,12 +14,12 @@
 source(system.file("common", "parametricData.R", package = "stan4bart"), local = TRUE)
 coef_move_check <- function(d, par, seed, weights = NULL)
   .Call(stan4bart:::C_stan4bart_coef_move_check, d, par, seed, weights)
-HS <- 3L; HS_PLUS <- 4L; LAPLACE <- 5L; LASSO <- 6L
+HS <- 3L; HS_PLUS <- 4L; LASSO <- 6L
 
 # N rows, K coefficients that differ in every argument of their prior, a
 # correlated pair of group effects and one of a scalar term
 model_data <- function(prior, link = 0L, N = 12L, K = 3L, groups = TRUE, weights = NULL, twin = FALSE, aux = NULL,
-                       slab_scale = 2, global_scale = 0.5, scale = rep_len(c(1, 0.5, 2), K)) {
+                       slab_scale = 2, global_scale = 0.5, lasso_df = 3, scale = rep_len(c(1, 0.5, 2), K)) {
   X <- scale(matrix(rnorm(N * K), N, K), scale = FALSE)
   if (twin) X[, K] <- X[, 1L]
   horseshoe <- prior %in% c(HS, HS_PLUS)
@@ -27,7 +27,7 @@ model_data <- function(prior, link = 0L, N = 12L, K = 3L, groups = TRUE, weights
                                   map = matrix(c(1, 0, -0.7, 0.6), 2L)),
                              list(nc = 1L, group = rep_len(rep(1:2, each = 3L), N))) else list()
   args <- list(N, X, double(N), blocks, link != 0L, weights = weights, is_logit = link == 2L, offset = rnorm(N),
-               prior_dist = prior, prior_df = if (prior == LASSO) rep(3, K) else rep_len(c(3, 1, 2), K),
+               prior_dist = prior, prior_df = if (prior == LASSO) rep(lasso_df, K) else rep_len(c(3, 1, 2), K),
                prior_scale = scale, prior_mean = if (horseshoe) double(K) else rep_len(c(0, 0.5, -1), K),
                coef_coordinate_scale = scale * rep_len(c(1, 0.4, 1.5), K), global_prior_df = 1.5,
                global_prior_scale = global_scale, slab_df = 4, slab_scale = slab_scale, prior_df2 = rep_len(c(2, 1), K))
@@ -68,7 +68,7 @@ draw_from_priors <- function(d, n) {
   P <- matrix(0, n, model_dim(d))
   fill <- function(draw, columns, par = NULL) matrix(draw(n * length(columns), par), n, byrow = TRUE)
   z <- matrix(rnorm(n * d$K), n)
-  if (d$prior_dist %in% c(LAPLACE, LASSO)) z <- sign(z) * rexp(n * d$K)
+  if (d$prior_dist == LASSO) z <- sign(z) * rexp(n * d$K)
   P[, at$z] <- sweep(sweep(z, 2L, map$shift, "+"), 2L, map$slope, "/")
   if (d$prior_dist %in% c(HS, HS_PLUS)) {
     df <- rep(latent_df(d), each = n)
@@ -94,7 +94,7 @@ score <- function(log_upper) qnorm(log_upper, lower.tail = FALSE, log.p = TRUE)
 prior_scores <- function(d, P) {
   at <- layout_of(d); map <- coordinate_map(d); n <- nrow(P)
   z <- sweep(sweep(P[, at$z, drop = FALSE], 2L, map$slope, "*"), 2L, map$shift)
-  if (d$prior_dist %in% c(LAPLACE, LASSO)) z <- sign(z) * score(-abs(z) - log(2))
+  if (d$prior_dist == LASSO) z <- sign(z) * score(-abs(z) - log(2))
   U <- list(z = z)
   latents <- P[, at$latents, drop = FALSE]
   if (d$prior_dist %in% c(HS, HS_PLUS)) {
@@ -192,9 +192,9 @@ models <- list(
   "hs, wide" = model_data(HS, N = 20L, global_scale = 5, slab_scale = 5, aux = exponential_aux(1)),
   "hs, logit" = model_data(HS, 2L),
   "hs_plus, probit, weights" = model_data(HS_PLUS, 1L, weights = as.numeric(row_weights > 0)),
-  "laplace, weights" = model_data(LAPLACE, weights = row_weights, aux = exponential_aux(0.8)),
-  "laplace, more coefficients than rows, weights" =
-    model_data(LAPLACE, N = 7L, K = 10L, twin = TRUE, weights = c(1.7, 0, 0.6, 1, 1.3, 0.5, 0.9), aux = normal_aux(0, 1)),
+  "lasso, weights" = model_data(LASSO, weights = row_weights, aux = exponential_aux(0.8)),
+  "lasso, more coefficients than rows, weights" =
+    model_data(LASSO, N = 7L, K = 10L, twin = TRUE, weights = c(1.7, 0, 0.6, 1, 1.3, 0.5, 0.9), aux = normal_aux(0, 1)),
   "lasso, sigma's prior below 0" = model_data(LASSO, aux = normal_aux(-0.4, 0.8)),
   "lasso, logit" = model_data(LASSO, 2L))
 
@@ -221,7 +221,7 @@ for (nm in names(models)) {
 }
 
 # (3)
-for (nm in c("hs, weights, sigma's prior above 0", "laplace, more coefficients than rows, weights")) {
+for (nm in c("hs, weights, sigma's prior above 0", "lasso, more coefficients than rows, weights")) {
   d <- models[[nm]]
   par <- drop(draw_from_priors(d, 1L))
   other <- rev(d$weights) + 0.1
@@ -233,15 +233,18 @@ for (nm in c("hs, weights, sigma's prior above 0", "laplace, more coefficients t
 
 # (4) Two equal columns, or two equal rows of a design with more columns than
 # rows, at sds near 1e10 times sigma's: the coefficients stay where they are. At
-# 1e6 they move.
+# 1e6 they move. The lasso's own scale is held near its degrees of freedom, by
+# their number.
 for (K in c(3L, 9L)) for (scale in c(1e6, 1e10)) {
-  d <- model_data(LAPLACE, N = 6L, K = K, groups = FALSE, twin = TRUE, scale = rep(scale, K), aux = exponential_aux(1))
+  d <- model_data(LASSO, N = 6L, K = K, groups = FALSE, twin = TRUE, scale = rep(scale / 1e6, K), lasso_df = 1e6,
+                  aux = exponential_aux(1))
   d$X[2L, ] <- d$X[1L, ]
   d$coef_coordinate_scale <- d$prior_scale
-  par <- c(rep_len(c(0.5, -1, 0.3), K) / scale, 0)
+  beta <- function(par) par[seq_len(K)] * exp(par[K + 1L]) * scale / 1e6
+  par <- c(rep_len(c(0.5, -1, 0.3), K) / scale, log(1e6), 0)
   moved <- coef_move_check(d, par, 1L)$moved
   expect_true(all(is.finite(moved)), info = paste(K, scale))
-  expect_identical(moved[seq_len(K)] == par[seq_len(K)], rep(scale == 1e10, K), info = paste(K, scale))
+  expect_identical(abs(beta(moved) - beta(par)) < 1e-10, rep(scale == 1e10, K), info = paste(K, scale))
 }
 
 # A local scale of exp(-800), under which a coefficient and its sd are 0.
@@ -286,7 +289,7 @@ both <- function(prior, formula = y ~ x1 + x2 + (1 | g) + bart(xb), ...) {
   }
   list(on = fit(NULL), off = fit(FALSE))
 }
-for (nm in c("hs", "hs_plus", "laplace", "lasso", "hs, logit", "lasso, logit")) {
+for (nm in c("hs", "hs_plus", "lasso", "hs, logit", "lasso, logit")) {
   prior <- call(sub(",.*", "", nm))
   fits <- if (grepl("logit", nm)) both(prior, yb ~ x1 + x2 + (1 | g) + bart(xb), family = binomial("logit")) else both(prior)
   expect_identical(fits$on$warmup, fits$off$warmup, info = nm)
@@ -295,14 +298,12 @@ for (nm in c("hs", "hs_plus", "laplace", "lasso", "hs, logit", "lasso, logit")) 
   # the draw comes before the transitions, whose last one is stored
   expect_true(all(fits$on$parametric["beta.1", 1L, ] != fits$off$parametric["beta.1", 1L, ]), info = nm)
 }
-for (prior in expression(normal(), student_t(4), product_normal(), NULL)) {
+for (prior in expression(normal(), student_t(4), laplace(), product_normal(), NULL)) {
   nm <- deparse(prior)
   fits <- both(prior)
   expect_identical(fits$on$parametric, fits$off$parametric, info = nm)
   expect_identical(fits$on$bart_train, fits$off$bart_train, info = nm)
 }
-fits <- both(quote(laplace()), yb ~ x1 + x2 + (1 | g) + bart(xb), family = binomial("logit"))
-expect_identical(fits$on$parametric, fits$off$parametric, info = "laplace, logit")
 fits <- both(quote(hs()), y ~ (1 | g) + bart(xb))
 expect_identical(fits$on$parametric, fits$off$parametric, info = "no coefficients")
 old <- options(stan4bart.coef_move = "yes")
