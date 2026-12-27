@@ -237,4 +237,63 @@ expect_identical(.Random.seed, seed)
 expect_equal(dim(extract(fit, sample = "test")), c(n, 6L))
 expect_equal(length(fitted(fit)), n)
 
+# a value for each training row that no training row reads, as where it fills a
+# gap that they do not have: rows that read it have a column of the name or
+# stop, and the others need nothing
+fills <- "ifelse(is.na(id), v, x)"
+gaps <- transform(new, id = replace(id, 1:3, NA))
+unread <- "'v' has one value for each training row and none for new rows; add a column 'v' to the new rows"
+read_as <- paste0("cannot be evaluated on the rows of '%s': ", unread, ", or give %s for them")
+for (part in names(parts)) {
+  fit <- fit_part(part, fills)
+  column <- fit_part(part, fills, data = cbind(df, v = v))
+  type <- if (part == "mvbart") "ev" else parts[[part]][[2L]]
+  for (rows in list(seq_len(n), 1:7)) {
+    expect_error(predict(fit, gaps[rows, ], type = type), unread, fixed = TRUE, info = part)
+    test <- gaps[rows, ]
+    expect_error(fit_part(part, fills, test = test), unread, fixed = TRUE, info = part)
+    given <- cbind(gaps, v = there$v)[rows, ]
+    expect_equal(predict(fit, given, type = type), predict(column, given, type = type), info = part)
+    expect_equal(predict(fit, new[rows, ]), predict(column, there[rows, ]), info = part)
+  }
+  if (part != "mvbart")
+    expect_equal(predict(fit, gaps[4:7, ], type = parts[[part]][[3L]]), predict(fit, new[4:7, ], type = parts[[part]][[3L]]), info = part)
+}
+fit <- fit_with(y ~ x + bart(z), offset = ifelse(is.na(id), v, x))
+expect_error(predict(fit, gaps), sprintf(read_as, "newdata", "predict an 'offset'"), fixed = TRUE)
+expect_error(fit_with(y ~ x + bart(z), offset = ifelse(is.na(id), v, x), test = gaps),
+             sprintf(read_as, "test", "'offset_test'"), fixed = TRUE)
+expect_equal(predict(fit, cbind(gaps, v = there$v)), predict(fit, new) + ifelse(is.na(gaps$id), there$v - new$x, 0))
+expect_equal(dim(predict(fit, gaps, offset = 1)), c(n, 6L))
+fit <- fit_with(y ~ x + bart(z), weights = ifelse(is.na(id), w, exp(x)))
+gap_w <- "'w' has one value for each training row and none for new rows; add a column 'w' to the new rows"
+expect_error(predict(fit, gaps, type = "ppd"), gap_w, fixed = TRUE)
+expect_error(fit_with(y ~ x + bart(z), weights = ifelse(is.na(id), w, exp(x)), test = gaps), gap_w, fixed = TRUE)
+expect_equal(seeded(predict(fit, cbind(gaps, w = 3), type = "ppd")),
+             seeded(predict(fit, gaps, type = "ppd", weights = ifelse(is.na(gaps$id), 3, exp(gaps$x)))))
+
+# values read from the workspace taken whole have no name a column could have
+for (part in names(parts)) for (term in c("I(ifelse(x > 0, globalenv()$v, 0))", "I(ifelse(x > 0, .GlobalEnv$v, 0))")) {
+  fit <- fit_part(part, term)
+  for (rows in list(seq_len(n), 1:7))
+    expect_error(predict(fit, there[rows, ]), holds(term), fixed = TRUE, info = paste(part, term))
+}
+expect_error(predict(fit_with(y ~ x + bart(z), offset = ifelse(x > 0, globalenv()$v, 0)), there),
+             "one value for each training row", fixed = TRUE)
+
+# an array of three dimensions and a vector stored sparse are asked for by name
+layers <- array(rnorm(2 * n), c(n, 2L, 1L))
+stored <- Matrix::Matrix(rep_len(c(0, 0, 3), n), sparse = TRUE)
+kept <- c("layers", "stored")
+for (name in kept) assign(name, get(name), envir = globalenv())
+asked <- c(layers = "layers[, 1, 1]", stored = "as.vector(stored)")
+for (name in names(asked)) {
+  for (part in names(parts))
+    expect_error(predict(fit_part(part, asked[[name]]), new), lacks(name), fixed = TRUE, info = paste(part, name))
+  offset <- str2lang(asked[[name]])
+  fit <- eval(bquote(fit_with(y ~ x + bart(z), offset = .(offset))))
+  expect_error(predict(fit, new), "one value for each training row", fixed = TRUE, info = name)
+}
+rm(list = kept, envir = globalenv())
+
 rm(list = outside, envir = globalenv())

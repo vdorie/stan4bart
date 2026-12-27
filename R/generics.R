@@ -1379,8 +1379,8 @@ predict.stan4bartFit <-
     # rows' own, is refused unless an offset is given, which stands in for it
     fit_offset <- row_values(model.offset(testData$frame))
     argument <- offset_argument_value(object, newdata, n_rows)
-    if (identical(argument, FALSE) && is.null(mc[["offset"]]))
-      refuse_offset_elsewhere(object, "newdata", "give predict an 'offset' for them",
+    if (!is.null(argument) && !is.numeric(argument) && is.null(mc[["offset"]]))
+      refuse_offset_elsewhere(object, argument, "newdata", "give predict an 'offset' for them",
                               same_rows = ", or leave 'newdata' out if they are the training rows")
     if (is.numeric(argument))
       fit_offset <- if (is.null(fit_offset)) argument else fit_offset + argument

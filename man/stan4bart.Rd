@@ -145,8 +145,9 @@ stan4bart(formula,
   the row drops from the test sample, as in training. Test rows read the
   weights by the fit's \code{weights} expression where they have the
   columns it needs: those of \code{data} that it names, and one for any other
-  variable in it that has a value for each training row. Weights given as a
-  vector are the training rows' alone. Without weights of their own the test
+  variable in it that has a value for each training row. The fit stops, naming
+  the variable, where the test rows read one that the training rows did not.
+  Weights given as a vector are the training rows' alone. Without weights of their own the test
   rows draw at weight 1. The fit does not warn of this; \code{extract} and
   \code{fitted} of
   \code{type = "ppd"} at such test rows, and \code{predict} at new data given
