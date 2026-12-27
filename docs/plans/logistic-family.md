@@ -590,7 +590,8 @@ Triggers, for the maintainer, first:
   adjusted coefficient scales agree (4.38402, 4.26013). The design is the binary_multilevel tier's,
   `(1 + Xr1 | g) + (1 | g2)`, so the correlation and slope sd are gated beside the plan's intercept sds. Since
   2026-12-26 decov() reads Xr1 from its mean and over its sd and rstanarm's does not; the script now compares with a
-  recorded fit of rstanarm given the column so read (benchmarks/README.md has the run).
+  recorded fit of rstanarm given the column so read, on data whose Xr1 is moved by 1, so the figures above are of
+  other data (benchmarks/README.md has the run).
 - SBC (sbc-binary.R; the n 100 design: 10 groups, one fixed covariate, 20 trees, k sampled, the level move on;
   one chain, warmup 500, the kept draws lengthened until the smallest bulk ESS over the 11 quantities exceeds 99,
   then thinned to 99; ranks in 20 bins, threshold 0.001 / 22 = 4.55e-5; "short" counts replicates that reached

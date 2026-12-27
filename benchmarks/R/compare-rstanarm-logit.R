@@ -38,8 +38,8 @@
 #
 # Before any long fit the script checks that the script's priors and simulated
 # data are the recorded ones, that the center and scale a short stan4bart fit
-# says its decov() used are those of the recorded Xr1_z, and that stan4bart's
-# autoscaled coefficient scales are those rstanarm used. A mismatch stops the
+# says its decov() used are those of the recorded Xr1_z, and that the
+# coefficient scales it says it used are those rstanarm used. A mismatch stops the
 # run. The check alone is the mode 'priors': it takes seconds.
 #
 # Pass rule, per stan4bart seed against the recorded summaries, every summary:
@@ -148,16 +148,16 @@ check_priors <- function(reference) {
   if (!identical(PRIORS, reference$priors)) stop("the script's priors are not those its reference was fit under")
   if (!isTRUE(all.equal(simulate_data(), reference$data)))
     stop("the simulated data are not those the reference was fit to")
-  used <- suppressWarnings(fit_stan4bart(reference$data, iter = 1L, seed = 1L, warmup = 1L))$prior_covariance
-  used <- c(center = used$predictor_center[[1L]][["Xr1"]], scale = used$predictor_scale[[1L]][["Xr1"]])
+  fit <- suppressWarnings(fit_stan4bart(reference$data, iter = 1L, seed = 1L, warmup = 1L))
+  used <- c(center = fit$prior_covariance$predictor_center[[1L]][["Xr1"]],
+            scale = fit$prior_covariance$predictor_scale[[1L]][["Xr1"]])
   if (!isTRUE(all.equal(used, reference$units)))
     stop("stan4bart's decov() reads Xr1 from ", format(used[["center"]]), " and over ", format(used[["scale"]]),
          ", and rstanarm was given it from ", format(reference$units[["center"]]), " and over ",
          format(reference$units[["scale"]]))
   cat(sprintf("prior check: stan4bart's decov() reads Xr1 from %.6g and over %.6g, as rstanarm was given it\n",
               used[["center"]], used[["scale"]]))
-  x <- as.matrix(reference$data[c("Xfix", "Xr1")])
-  ours <- c(stan4bart:::coef_prior_scale(rep(PRIORS$coefficient$scale, 2L), TRUE, NULL, x, FALSE))
+  ours <- as.double(fit$prior$adjusted_scale)
   if (!isTRUE(all.equal(ours, reference$coefficient_scales)))
     stop("stan4bart's coefficient scales (", paste(format(ours), collapse = ", "), ") are not rstanarm's (",
          paste(format(reference$coefficient_scales), collapse = ", "), ")")
