@@ -126,7 +126,6 @@ local({
 # and where the offset leaves BART alone, with sigma or, in a binary fit, with
 # nothing for the parametric sampler to draw; 1, whole or not, is the default.
 # The fits are long enough that a step passes a bound of 0.05 on any platform.
-# A value the sampler has no reading of stops, an infinite one included.
 local({
   df$yb <- as.integer(df$y > median(df$y))
   own_fit <- function(formula, ...)
@@ -153,12 +152,58 @@ local({
   # a later update() keeps it
   expect_identical(update(low, seed = 8L)$parametric,
                    update(fit, seed = 8L, max_energy_error = 0.05)$parametric)
-
-  for (bad in list(0, -1, Inf, NaN, NA, NA_real_, "a", "1", TRUE, c(1, 2), numeric(0), list(1)))
-    expect_error(fit_call(max_energy_error = bad), "'max_energy_error' must be a positive, finite number",
-                 fixed = TRUE, info = deparse(bad))
   # never one of stan_args'
   expect_error(fit_call(stan_args = list(max_energy_error = 1)), "unrecognized name: 'max_energy_error'")
+})
+
+# The bound holds in warmup and in sampling, in every chain: asked for alone,
+# each phase moves each chain's draws. The group term has the sampler rebuilt
+# after each move of its sd, which must keep the bound.
+local({
+  set.seed(1)
+  g <- rep(1:5, 20)
+  x <- rnorm(100)
+  z <- runif(100)
+  d <- data.frame(y = x + rnorm(5)[g] + z + rnorm(100), x, z, g)
+  fit <- function(bound, ...)
+    stan4bart(y ~ bart(z) + x + (1 | g), d, cores = 1, chains = 2, iter = 60, verbose = -1, seed = 7,
+              bart_args = list(n.trees = 3), max_energy_error = bound, ...)
+  phases <- list(warmup = function(bound) fit(bound, warmup = 50, save_warmup = TRUE)$warmup$parametric,
+                 sampling = function(bound) fit(bound, warmup = 0)$parametric)
+  for (phase in names(phases)) {
+    default <- phases[[phase]](1)
+    low <- phases[[phase]](0.05)
+    for (chain in 1:2)
+      expect_false(identical(low[, , chain], default[, , chain]), info = paste0(phase, ", chain ", chain))
+  }
+})
+
+# The sampler's three numbers are checked alike, as arguments and in stan_args:
+# a whole number is read as the number it is, NULL is the default, and what is
+# not one number in range stops with a sentence that says what is.
+local({
+  parametric <- function(...) fit_call(...)$parametric
+  unset <- parametric()
+  expect_identical(parametric(init_r = 2L), unset)
+  expect_identical(parametric(adapt_delta = NULL, max_energy_error = NULL, init_r = NULL), unset)
+  for (r in 0:1) {
+    whole <- parametric(init_r = r)
+    expect_identical(whole, parametric(init_r = as.double(r)), info = r)
+    expect_false(identical(whole, unset), info = r)
+  }
+  expect_identical(suppressWarnings(parametric(stan_args = list(init_r = 1L))), parametric(init_r = 1))
+
+  must_be <- c(adapt_delta = "a number above 0 and below 1", max_energy_error = "a positive, finite number",
+               init_r = "a finite number, 0 or more")
+  never <- list(-1, Inf, -Inf, NaN, NA, NA_real_, "a", "0.5", TRUE, c(0.9, 0.5), numeric(0), list(0.5), factor(1))
+  out_of_range <- list(adapt_delta = list(0, 1, 1L, 1.5), max_energy_error = list(0, 0L), init_r = list(-1L))
+  for (name in names(must_be)) for (bad in c(never, out_of_range[[name]])) {
+    message <- paste0("'", name, "' must be ", must_be[[name]])
+    given <- structure(list(bad), names = name)
+    expect_error(do.call(fit_call, given), message, fixed = TRUE, info = deparse(bad))
+    if (name != "max_energy_error")
+      expect_error(suppressWarnings(fit_call(stan_args = given)), message, fixed = TRUE, info = deparse(bad))
+  }
 })
 
 # QR, as rstanarm has it, and the flat prior a NULL names

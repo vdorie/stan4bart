@@ -113,16 +113,25 @@ resolve_parametric_args <- function(exprs, values) {
   refuse_infinite_arguments(result$prior_covariance, "prior_covariance")
   refuse_prior_values(result$prior_covariance, "prior_covariance")
   refuse_covariance_autoscale(result$prior_covariance)
-  if (!is.null(result$max_energy_error))
-    result$max_energy_error <- read_max_energy_error(result$max_energy_error)
+  for (name in names(sampler_numbers))
+    result[name] <- list(read_sampler_number(result[[name]], name))
   result
 }
 
-# The bound on a step's change in energy as a double, which is what the sampler
-# reads; it has no reading of an infinite one.
-read_max_energy_error <- function(value) {
-  if (!is.numeric(value) || length(value) != 1L || !is.finite(value) || value <= 0)
-    stop("'max_energy_error' must be a positive, finite number", call. = FALSE)
+# The numbers that set the parametric sampler: which finite ones each takes, and
+# how a message says so
+sampler_numbers <- list(
+  adapt_delta = list(takes = function(x) x > 0 && x < 1, message = "a number above 0 and below 1"),
+  max_energy_error = list(takes = function(x) x > 0, message = "a positive, finite number"),
+  init_r = list(takes = function(x) x >= 0, message = "a finite number, 0 or more"))
+
+# One of the sampler's numbers as a double: the sampler reads nothing else, and
+# takes its default for a whole number stored as one. NULL is that default.
+read_sampler_number <- function(value, name) {
+  if (is.null(value)) return(NULL)
+  number <- sampler_numbers[[name]]
+  if (!is.numeric(value) || length(value) != 1L || !is.finite(value) || !number$takes(value))
+    stop("'", name, "' must be ", number$message, call. = FALSE)
   as.double(value)
 }
 
