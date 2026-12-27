@@ -178,8 +178,8 @@ local({
                       paste0("y ~ bart(z) + x + (", term, ")")))
       expect_error(fit(as.formula(formula)), words, fixed = TRUE, info = formula)
   }
-  stops("diag(x | g)", paste("write (x || g) instead, which gives the same model where the predictors are",
-                             "numbers; for a factor it does not"))
+  stops("diag(x | g)", paste("write (x || g) instead, which gives the same model where each predictor is",
+                             "a single column of numbers; for a factor it does not"))
   stops("us(x | g)", "write (x | g) instead")
   stops("cs(x | g)", "there is no counterpart of cs()")
   stops("ar1(x | g)", "there is no counterpart of ar1()")

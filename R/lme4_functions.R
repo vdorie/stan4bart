@@ -1272,8 +1272,8 @@ refuse_covariance_terms <- function(term) {
       written <- function(bar) paste0("(", deparse1(argument[[2L]]), " ", bar, " ", deparse1(argument[[3L]]), ")")
       stop("stan4bart does not read lme4's covariance functions, as in '", deparse1(term), "'; ",
            switch(name,
-                  diag = paste0("write ", written("||"), " instead, which gives the same model where the ",
-                                "predictors are numbers; for a factor it does not"),
+                  diag = paste0("write ", written("||"), " instead, which gives the same model where each ",
+                                "predictor is a single column of numbers; for a factor it does not"),
                   us = paste0("write ", written("|"), " instead"),
                   paste0("there is no counterpart of ", name, "()")),
            call. = FALSE)
