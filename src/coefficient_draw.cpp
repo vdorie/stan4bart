@@ -40,7 +40,7 @@ CoefficientDraw::CoefficientDraw(const ParametricModel& model)
     : model_(model), num_local_scales_(model.num_local / 2), z_(model.K), log_sd_(model.K),
       mean_(model.isHorseshoe() ? Eigen::VectorXd(Eigen::VectorXd::Zero(model.K)) : model.prior_mean),
       log_prior_scale_(model.prior_scale.array().log()), log_local_(model.K, num_local_scales_),
-      log_local_sum_(model.K) {
+      log_local_sum_(model.K), factor_(model.link == ResponseLink::logit ? 0 : model.K) {
   if (model.link == ResponseLink::logit) return;
   partial_.resize(model.N);
   x_partial_.resize(model.K);
@@ -52,7 +52,6 @@ CoefficientDraw::CoefficientDraw(const ParametricModel& model)
     residual_.resize(model.N);
   }
   precision_.resize(model.K, model.K);
-  factor_ = Eigen::LLT<Eigen::MatrixXd>(model.K);
 }
 
 void CoefficientDraw::operator()(Eigen::VectorXd& position, std::mt19937_64& rng) {
@@ -84,8 +83,9 @@ void CoefficientDraw::load(const Eigen::VectorXd& position) {
     for (int j = 0; j < num_local_scales_; ++j)
       for (int k = 0; k < m.K; ++k)
         log_local_(k, j) = local[2 * j * m.K + k] + 0.5 * local[(2 * j + 1) * m.K + k];
+    log_local_sum_ = log_local_.rowwise().sum();
     const double log_common = logCommon(), log_c2 = logSlab();
-    for (int k = 0; k < m.K; ++k) log_sd_[k] = logSd(k, log_common + log_local_.row(k).sum(), log_c2);
+    for (int k = 0; k < m.K; ++k) log_sd_[k] = logSd(k, log_common + log_local_sum_[k], log_c2);
   } else {
     log_one_over_lambda_ = position[m.off_one_over_lambda];
     log_sd_ = log_prior_scale_.array() + log_one_over_lambda_;

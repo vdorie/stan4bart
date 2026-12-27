@@ -14,9 +14,9 @@ namespace stan4bart {
 ///
 /// The draw keeps that distribution whatever the density's shape. It asks that
 /// \p width not depend on \p x0: the interval that width seeds is what makes the
-/// draw reversible. A value of \p logDensity that is not finite counts as a
-/// density of 0, so that one whose terms overflow in the tails needs no guard
-/// of its own.
+/// draw reversible. A \p logDensity of NaN or minus infinity counts as a density
+/// of 0, so that one whose terms overflow in the tails needs no guard of its
+/// own; it may not be plus infinity.
 ///
 /// \param x0 the current value; returned as it is, with nothing drawn, where
 ///        the density there is 0.
