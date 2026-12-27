@@ -407,9 +407,9 @@ getBartSampler <- function(object) {
 # does not bring its count to another: the rule stan4bart()'s 'cores' default
 # follows: getOption("mc.cores") when set, a stated count that reaches dbarts
 # uncapped as dbarts' own predict honors one above the chains, and otherwise
-# dbarts::defaultNumThreads(chains).
+# default_threads(chains).
 prediction_threads <- function(n_chains) {
-  cores <- getOption("mc.cores", dbarts::defaultNumThreads(n_chains))
+  cores <- getOption("mc.cores", default_threads(n_chains))
   if (length(cores) == 1L && is.na(cores)) return(1L)
   if (!is.numeric(cores) || length(cores) != 1L || cores < 1 || cores != round(cores))
     stop("option 'mc.cores' must be a positive integer", call. = FALSE)

@@ -390,8 +390,7 @@
   processes. `cores` is the number of threads, `min(cores, chains)` of them;
   its default, `getOption("mc.cores", 1L)` in 0.0-13, is now
   `getOption("mc.cores")` when that is set and otherwise the cores on the
-  machine, no more than `chains` and no more than 2 under `R CMD check`
-  (`dbarts::defaultNumThreads()`). Draws no longer depend on `cores`: each
+  machine, no more than `chains` and no more than 2 under `R CMD check`. Draws no longer depend on `cores`: each
   chain's seeds depend only on what R's generator gives at the start and the
   chain's number, so chain 1 is the one-chain fit at the same seed. With
   `verbose` above 1, one progress line counts every chain, and `verbose`
@@ -399,8 +398,7 @@
   imports parallel. Predictions from the kept trees, and the BART fits that
   `store = "trees"` recomputes, also run across the chains on threads, as many
   as `getOption("mc.cores")` gives when set, even above the chains, and otherwise
-  `dbarts::defaultNumThreads(chains)`, read when they run rather than kept
-  with the fit; `bart_args = list(predictParallelCutoff = )` is passed on to
+  as `cores` has by default, read when they run rather than kept with the fit; `bart_args = list(predictParallelCutoff = )` is passed on to
   them.
 
 * A chain that fails, such as on a parametric draw that is not finite, stops
@@ -738,7 +736,11 @@
   for all rows, such as `k` in `I(x * k)`, and a table that a column indexes
   keep their values from the fit, where 0.0-13 read them again; a column of the
   new rows with the name is read first. A term that makes values for the
-  training rows itself, as `x + rep(0:1, each = 30)` does, stops too.
+  training rows itself, as `x + rep(0:1, each = 30)` does, stops too. So does
+  one where a new row is the first to use an object that holds values for the
+  training rows, even for one number: `ifelse(is.na(x), mean(d$x), x)`, fit to
+  rows with no missing `x`, stops on a new row without `x`, where 0.0-13 used
+  the mean. Write `m <- mean(d$x)` first and use `m`.
 
 * `predict()` of a type that is one part of the model, such as `"indiv.bart"`,
   needs the variables of that part alone in `newdata`.

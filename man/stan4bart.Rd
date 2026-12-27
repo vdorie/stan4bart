@@ -37,7 +37,7 @@ stan4bart(formula,
           warmup = iter \%/\% 2L,
           skip = 1L,
           chains = 4L,
-          cores = getOption("mc.cores", dbarts::defaultNumThreads(chains)),
+          cores = getOption("mc.cores", default_threads(chains)),
           refresh = max(iter \%/\% 10L, 1L),
           offset_type = c("default", "fixef", "ranef", "bart", "parametric"),
           seed = NULL,
@@ -260,8 +260,8 @@ stan4bart(formula,
   chains run; \code{min(cores, chains)} threads are used. The default is
   \code{getOption("mc.cores")} when that is set, and otherwise the number of
   cores on the machine, no more than \code{chains}, and no more than 2 when
-  \command{R CMD check} sets \env{_R_CHECK_LIMIT_CORES_}; see
-  \code{\link[dbarts]{defaultNumThreads}}. A stated value is never capped.
+  \command{R CMD check} sets \env{_R_CHECK_LIMIT_CORES_}. Where the cores
+  cannot be counted it is 1. A stated value is never capped.
   Draws do not depend on \code{cores}. A fit does not keep it: predictions
   read their own count when they run (see \code{\link{predict.stan4bartFit}}).}
   \item{refresh}{positive integer giving the frequency, in iterations, with

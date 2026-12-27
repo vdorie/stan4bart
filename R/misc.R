@@ -235,3 +235,14 @@ read_bart_calls <- function(formula)
   if (!is.call(formula)) return(formula)
   walk(formula)
 }
+
+# A function that dbarts keeps for its own packages and does not export. It is
+# looked up at each call, so that no copy of it is kept in this package.
+dbarts_internal <- function(name)
+  get(name, envir = asNamespace("dbarts"), mode = "function")
+
+# dbarts' default thread count: the cores on the machine, no more than 'chains'
+# and no more than 2 under R CMD check's core limit; NA where the cores cannot be
+# counted.
+default_threads <- function(chains)
+  dbarts_internal("defaultNumThreads")(chains)

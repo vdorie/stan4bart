@@ -15,7 +15,7 @@ stan4bart <-
            warmup = iter %/% 2L,
            skip = 1L,
            chains = 4L,
-           cores = getOption("mc.cores", dbarts::defaultNumThreads(chains)),
+           cores = getOption("mc.cores", default_threads(chains)),
            refresh = max(iter %/% 10L, 1L),
            offset_type = c("default", "fixef", "ranef", "bart", "parametric"),
            seed = NULL,

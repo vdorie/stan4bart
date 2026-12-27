@@ -160,7 +160,7 @@ local({
   on.exit(if (is.na(limit)) Sys.unsetenv("_R_CHECK_LIMIT_CORES_") else
     Sys.setenv("_R_CHECK_LIMIT_CORES_" = limit))
   Sys.setenv("_R_CHECK_LIMIT_CORES_" = "TRUE")
-  expected <- dbarts::defaultNumThreads(4L)
+  expected <- stan4bart:::default_threads(4L)
   if (is.na(expected)) expected <- 1L
   # PRECONDITION: the limit holds
   expect_true(expected <= 2L)

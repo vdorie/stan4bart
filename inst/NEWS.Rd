@@ -85,9 +85,8 @@
             one-chain fit at the same seed. Predictions from the kept trees,
             and the BART fits \code{store = "trees"} recomputes, run across
             the chains on threads, as many as \code{getOption("mc.cores")}
-            gives when set and otherwise
-            \code{dbarts::defaultNumThreads(chains)}, read when they run
-            rather than kept with the fit;
+            gives when set and otherwise as \code{cores} has by default,
+            read when they run rather than kept with the fit;
             \code{bart_args = list(predictParallelCutoff = )} is passed on to
             them.
       \item A chain that fails stops the fit with an error naming the chain;

@@ -9,11 +9,8 @@
 # hold the training rows' values under no name a column could have, as rates$v
 # does; and 'env', where they are evaluated on other rows, with the fit's values
 # of what else it found outside its data.
-#
-# The rule is dbarts' own, which it does not export. It is looked up at each
-# call, so that no copy of it is kept in this package.
 row_requirements <- function(exprs, data, env)
-  get("newdataVars", envir = asNamespace("dbarts"))(exprs, data, env)
+  dbarts_internal("newdataVars")(exprs, data, env)
 
 # Stops where 'data', the argument 'rows' as given, lacks a column that the
 # expressions named need of it.

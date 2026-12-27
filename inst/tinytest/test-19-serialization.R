@@ -162,7 +162,7 @@ local({
   fit <- reload(fit_kept(df, bart_args = list(predictParallelCutoff = 1L)))
   op <- options(mc.cores = NULL)
   on.exit(options(op))
-  default <- dbarts::defaultNumThreads(3L)
+  default <- stan4bart:::default_threads(3L)
   expect_identical(stan4bart:::prediction_threads(3L),
                    if (is.na(default)) 1L else as.integer(min(default, 3L)))
   for (cores in 1:5) {
