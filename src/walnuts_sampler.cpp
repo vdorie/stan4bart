@@ -327,10 +327,11 @@ struct WalnutsSampler::Impl {
                          .build()) {}
 
   // Places the frozen sampler at \c position. WALNUTS holds its position
-  // privately, so the setter is a rebuild with the tuning captured at freeze(). The base generator is
-  // held by reference and continues where it was; the rebuilt sampler's own
-  // normal_distribution is fresh, and it caches a spare variate, so a sweep
-  // that rebuilds is not bitwise what a persistent sampler would have drawn.
+  // privately, so the setter is a rebuild with the tuning captured at
+  // freeze(). The base generator is held by reference and continues where it
+  // was; the rebuilt sampler's own normal_distribution is fresh, and it caches
+  // a spare variate, so a sweep that rebuilds is not bitwise what a persistent
+  // sampler would have drawn.
   // The constructor evaluates the log density and gradient at the position
   // under the live target, which is any refresh the sweep owed.
   void place() {
