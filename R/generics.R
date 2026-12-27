@@ -1249,7 +1249,7 @@ newdata_weights <- function(object, newdata, n) {
     return(NULL)
   what <- paste0("the weights read from 'newdata' (", deparse1(object$call$weights), ")")
   env <- requirements_env(object$weights_requirements, environment(object$formula))
-  value <- tryCatch(eval(object$weights_expr, frame, env), error = function(e)
+  value <- tryCatch(row_values(eval(object$weights_expr, frame, env)), error = function(e)
     stop(what, " could not be evaluated: ", conditionMessage(e),
          "; state the weights in 'weights'", call. = FALSE))
   predictive_weights(object, value, n, what, "newdata row",
@@ -1278,6 +1278,8 @@ predict.stan4bartFit <-
   refuse_replaced_part(object, type, "predict")
   refuse_unstored_draws(object, type, "predict")
 
+  weights <- row_values(weights)
+  if (!is.null(mc[["offset"]])) offset <- row_values(offset)
   # the form of the weights is asked at every type, as dbarts asks it; their
   # values only where a draw reads them
   if (!is.null(weights))
@@ -1374,7 +1376,7 @@ predict.stan4bartFit <-
     # terms and its offset argument evaluated there, plus the offset given. An
     # argument with no value there, as a plain vector, which is the training
     # rows' own, is refused unless an offset is given, which stands in for it
-    fit_offset <- model.offset(testData$frame)
+    fit_offset <- row_values(model.offset(testData$frame))
     argument <- offset_argument_value(object, newdata, n_rows)
     if (identical(argument, FALSE) && is.null(mc[["offset"]]))
       refuse_offset_elsewhere(object, "newdata", "give predict an 'offset' for them",

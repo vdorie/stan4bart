@@ -36,15 +36,35 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
   # the variables the user's formula named, as the fit read them
   # a fit saved by an earlier version may hold a term no longer read
   refuse_covariance_terms(formula(object))
-  formula <- read_columns(subbart(subbars(formula(object))))
-  environment(formula) <- formula_env
-  
-  # terms() reads which variables the right-hand side has, so that a response
-  # the formula also subtracts there, as in y ~ . - y, is not one of them
+  # The terms give which variables the right-hand side has, so that a response
+  # the formula also subtracts there, as in y ~ . - y, is not one of them.
+  # The fit's terms carry what a data-dependent transformation, as poly(x, 3)
+  # or bs(x), found in its rows. An offset() term is evaluated on the new rows,
+  # as predict.lm evaluates it.
   mf_call <- quote(stats::model.frame(formula = rows_terms, data = newdata, na.action = "na.pass"))
-  rows_terms <- delete.response(terms(formula))
+  rows_terms <- delete.response(read_columns(terms(object)))
+  if (!from_frame) for (i in attr(rows_terms, "offset"))
+    attr(rows_terms, "predvars")[[i + 1L]] <- attr(rows_terms, "variables")[[i + 1L]]
   # one part needs the variables of the others for nothing
   result <- list(frame = if (type == "all") eval(mf_call) else as.data.frame(newdata))
+  
+  # A na.action of the user's is called once, on the whole frame of these rows,
+  # and each part is then read on every row and takes what it returned.
+  taken <- NULL
+  if (type == "all" && is_users_na_action(na.action)) {
+    taken <- call_users_na_action(na.action, result$frame)
+    # Test rows have no fit to them, so changed values are taken as well. Row
+    # names numbered again from 1 do not say which rows were dropped.
+    n_kept <- length(taken$names)
+    renumbered <- is.null(taken$at) && n_kept < nrow(result$frame) &&
+      identical(taken$names, as.character(seq_len(n_kept)))
+    if (is.null(taken$rows) || renumbered)
+      stop("'na.action' must return rows of 'test' in their order, with columns of the same types",
+           call. = FALSE)
+    taken$at <- taken$rows
+    result$frame <- with_taken_rows(result$frame, taken, cut = FALSE)
+    na.action <- na.action.parametric <- stats::na.pass
+  }
   
   # A row the fit dropped is dropped here whatever it holds: its factor values,
   # which may be a level no row the fit kept holds, are not read.
@@ -72,6 +92,10 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
       model.frame(terms.fixed, newdata,
                   na.action = na.action.parametric, xlev = orig.fixed.levs)
     )
+    if (!is.null(taken)) {
+      mf.fixed <- with_taken_rows(mf.fixed, taken)
+      result$na.action.fixed <- attr(mf.fixed, "na.action")
+    }
         
     if (!identical(na.action, na.pass))
       result$na.action.fixed <- attr(mf.fixed, "na.action")
@@ -86,6 +110,10 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
       model.frame(terms, newdata,
                   na.action = na.action, xlev = orig.bart.levs)
     )
+    if (!is.null(taken)) {
+      mf.bart <- with_taken_rows(mf.bart, taken)
+      result$na.action.bart <- attr(mf.bart, "na.action")
+    }
     
     if (!identical(na.action, na.pass))
       result$na.action.bart <- attr(mf.bart, "na.action")
@@ -127,6 +155,10 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
     
     mf.random <- suppressWarnings(model.frame(tt, newdata.random, na.action = na.action.parametric, 
                                               xlev = orig.random.levs))
+    if (!is.null(taken)) {
+      mf.random <- with_taken_rows(mf.random, taken)
+      result$na.action.random <- attr(mf.random, "na.action")
+    }
     termvars <- unique(unlist(lapply(findbars(form.random), function(x) all.vars(x[[2]]))))
     for (fn in Reduce(intersect, list(names(orig.random.cntr), termvars, names(mf.random)))) {
       if (!is.factor(mf.random[[fn]])) 

@@ -78,6 +78,10 @@ glFormula <- function(formula, data = NULL, subset, weights,
         assign(i, get(i, parent.frame()), environment(fr.form))
     }
     mf$formula <- fr.form
+    # a one-column matrix or a Matrix package value is read as its vector, here
+    # and in every frame below
+    for (i in intersect(c("weights", "offset"), names(mf)))
+      mf[[i]] <- as.call(list(quoteInNamespace("row_values", TRUE), mf[[i]]))
     fr <- eval(mf, parent.frame())
     fr <- factorize(fr.form, fr, char.only = TRUE)
     if (NCOL(model.response(fr)) != 1L) stop(response_refusal, call. = FALSE)
@@ -94,8 +98,12 @@ glFormula <- function(formula, data = NULL, subset, weights,
     # na.exclude does, which pads the fit's results back to the data's rows.
     # A missing weight or offset has no such home: it is refused on a row the
     # fit keeps, and a row dropped for another value drops with it.
+    # A na.action of the user's is called once, on the whole frame, so each
+    # part is first read on every row.
     keep_predictors <- keeps_predictors(na.action)
-    na_parametric <- if (keep_predictors) stats::na.exclude else na.action
+    own_action <- is_users_na_action(na.action)
+    na_parametric <- if (keep_predictors) stats::na.exclude
+                     else if (own_action) stats::na.pass else na.action
     mf$na.action <- na_parametric
 
     # the columns of a frame that some term reads, the response aside
@@ -117,14 +125,13 @@ glFormula <- function(formula, data = NULL, subset, weights,
     attr(attr(fr, "terms"), "variables.fixed") <- attr(fixedterms, "variables")
     attr(attr(fr, "terms"), "predvars.fixed") <- attr(fixedterms, "predvars")
     attr(attr(fr, "terms"), "varnames.fixed") <- getVariableNames(fixedterms)
-    attr(fr, "na.action.fixed") <- attr(fixedfr, "na.action")
     
     
     bartform <- formula
     RHSForm(bartform) <- allbart(nobars(RHSForm(bartform)))
     RHSForm(mf$formula) <- RHSForm(bartform)
     mf$drop.unused.levels <- FALSE
-    mf$na.action <- na.action
+    mf$na.action <- if (own_action) stats::na.pass else na.action
     bartfr <- eval(mf, parent.frame())
     bartterms <- attr(bartfr, "terms")
     attr(attr(fr, "terms"), "variables.bart") <- attr(bartterms, "variables")
@@ -134,7 +141,6 @@ glFormula <- function(formula, data = NULL, subset, weights,
     bartlevels <- lapply(bart_columns, function(n) levels(bartfr[[n]]))
     names(bartlevels) <- bart_columns
     attr(attr(fr, "terms"), "levels.bart") <- bartlevels
-    attr(fr, "na.action.bart") <- attr(bartfr, "na.action")
     
     ranform <- formula
     RHSForm(ranform) <- subbars(RHSForm(reOnly(formula)))
@@ -146,6 +152,17 @@ glFormula <- function(formula, data = NULL, subset, weights,
     attr(attr(fr, "terms"), "variables.random") <- attr(ranterms, "variables")
     attr(attr(fr, "terms"), "predvars.random") <- attr(ranterms, "predvars")
     attr(attr(fr, "terms"), "varnames.random") <- getVariableNames(ranterms)
+    
+    if (own_action) {
+      taken <- call_users_na_action(na.action, fr)
+      fr <- with_taken_rows(fr, taken, cut = FALSE)
+      fixedfr <- with_taken_rows(fixedfr, taken)
+      bartfr <- with_taken_rows(bartfr, taken)
+      ranfr <- with_taken_rows(ranfr, taken)
+      refuse_missing_values(fixedfr, ranfr)
+    }
+    attr(fr, "na.action.fixed") <- attr(fixedfr, "na.action")
+    attr(fr, "na.action.bart") <- attr(bartfr, "na.action")
     attr(fr, "na.action.random") <- attr(ranfr, "na.action")
     
     # The total frame holds every row, and each component's frame is cut to
@@ -954,13 +971,15 @@ sub_frame_columns <- function(term, vars, names)
   for (i in seq_along(vars))
     if (identical(term, vars[[i]])) return(as.name(names[[i]]))
   if (is.call(term) && length(term) > 1L)
-    for (j in seq.int(2L, length(term))) term[[j]] <- sub_frame_columns(term[[j]], vars, names)
+    for (j in seq.int(2L, length(term)))
+      if (!identical(term[[j]], quote(expr = ))) term[[j]] <- sub_frame_columns(term[[j]], vars, names)
   term
 }
 
 subbart <- function(term)
 {
-  if (is.name(term) || !is.language(term) || is_function_code(term)) return(term)
+  if (is.name(term) || !is.language(term) || is_function_code(term) || is_one_term(term))
+    return(term)
   
   if (length(term) == 2) {
     if (term[[1]] == as.name("bart"))
@@ -969,7 +988,8 @@ subbart <- function(term)
     return(term)
   }
   
-  for (j in 2:length(term)) term[[j]] <- subbart(term[[j]])
+  for (j in seq_along(term)[-1L])
+    if (!identical(term[[j]], quote(expr = ))) term[[j]] <- subbart(term[[j]])
   term
 }
 
@@ -1187,6 +1207,12 @@ holds_terms <- function(term)
   is.call(term) && is.symbol(term[[1L]]) &&
     as.character(term[[1L]]) %in% c("~", "+", "-", "*", ":", "/", "^", "%in%", "(", "|", "||", "bart")
 
+# Whether a call is a term of its own, as x[i], m[, 1] or ifelse(a, b, c), whose
+# arguments are no terms of the formula: one that is no formula operator and
+# holds no bart(), which is read wherever it stands.
+is_one_term <- function(term)
+  is.call(term) && !holds_terms(term) && "bart" %not_in% called_names(term)
+
 # Stops on a term of lme4's covariance functions, a call of one of them around
 # a bar, which stan4bart does not read. The walk is over the formula's terms,
 # bart() included; a call of one of these names without a bar is R's or the
@@ -1265,7 +1291,7 @@ isBar <- function(term)
 
 nobart_ <- function(term) 
 {
-  if (is_function_code(term)) return(term)
+  if (is_function_code(term) || is_one_term(term)) return(term)
   if (length(term) == 1L)
     return(if (term == as.name("bart")) NULL else term)
   
@@ -1305,7 +1331,7 @@ nobart <- function(term)
 
 allbart_ <- function(term, inbart)
 {
-  if (is_function_code(term)) return(if (inbart) term)
+  if (is_function_code(term) || is_one_term(term)) return(if (inbart) term)
   if (length(term) == 1L)
     return(if (term == as.name("bart") || !inbart) NULL else term)
   

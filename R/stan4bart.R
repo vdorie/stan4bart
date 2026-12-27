@@ -93,6 +93,23 @@ stan4bart <-
     formula <- stats::as.formula(formula, env = caller)
     gl_call$formula <- formula
   }
+  # dbarts::bart() is bart(); print() keeps the formula as written
+  formula_written <- formula
+  if (!identical(formula <- read_bart_calls(formula), formula_written))
+    gl_call$formula <- formula
+  # An offset, weights or subset handed on through a wrapper's dots is taken as
+  # lm takes it: evaluated where it was written, and passed on as its value.
+  offset_given <- mc[["offset"]]
+  dots_labels <- list()
+  for (name in c("offset", "weights", "subset")) {
+    if (!is_dots_reference(mc[[name]])) next
+    written <- recover_forwarded_argument(mc[[name]], caller)$expr
+    value <- switch(name, offset = offset, weights = weights, subset = subset)
+    if (name == "offset") offset_given <- value
+    if (!is_dots_reference(written))
+      dots_labels[[name]] <- paste(deparse(written, width.cutoff = 500L), collapse = "")
+    gl_call[[name]] <- value
+  }
   if (has_bart_settings(formula))
     stop("bart() in a formula takes only the predictors, as in bart(x1 + x2); give settings for ",
          "the trees, such as k, in 'bart_args', as in bart_args = list(k = 2)", call. = FALSE)
@@ -172,7 +189,7 @@ stan4bart <-
                   call = mc, family, bartData)
   # print() shows the formula as it was written, its '.' with it, where
   # formula() has it written out, as lm's does
-  result$formula_written <- stats::as.formula(formula)
+  result$formula_written <- stats::as.formula(formula_written)
   # What test and new rows need for the variables of the formula, for the
   # weights and for the offset argument, with the fit's values of what these
   # find outside the data, whatever has become of it since.
@@ -185,7 +202,8 @@ stan4bart <-
   # Test and new rows are read for weights only where they hold every column
   # these need.
   # d$w and d@w read a vector from an object, not a column of the data
-  if (length(weights) > 0L && !any(c("$", "@") %in% all.names(mc$weights))) {
+  if (length(weights) > 0L && !is_dots_reference(mc[["weights"]]) &&
+      !any(c("$", "@") %in% all.names(mc$weights))) {
     requirements <- row_requirements(list(weights = mc$weights), data, written_env)
     if (length(requirements$held) == 0L && length(requirements$columns$weights) > 0L) {
       result$weights_columns <- requirements$columns$weights
@@ -193,11 +211,11 @@ stan4bart <-
       result$weights_requirements <- requirements
     }
   }
-  if (!is.null(mc[["offset"]])) {
-    result$offset_expr <- mc[["offset"]]
-    result$offset_requirements <- row_requirements(list(offset = mc[["offset"]]), data, written_env)
-    if (is.language(mc[["offset"]]))
-      result$offset_label <- paste(deparse(mc[["offset"]], width.cutoff = 500L), collapse = "")
+  if (!is.null(offset_given)) {
+    result$offset_expr <- offset_given
+    result$offset_requirements <- row_requirements(list(offset = offset_given), data, written_env)
+    result$offset_label <- if (is.language(offset_given))
+      paste(deparse(offset_given, width.cutoff = 500L), collapse = "") else dots_labels$offset
   }
   if (!is.null(glmod$X)) {
     result$X <- glmod$X
@@ -212,10 +230,17 @@ stan4bart <-
     stop("only one of 'treatment' or 'test' can be specified")
   
   if (!is.null(mc$treatment)) {
+    # through a wrapper's dots, a column's name or a value that names one
+    treatment_written <- mc$treatment
+    if (is_dots_reference(treatment_written)) {
+      treatment_written <- recover_forwarded_argument(treatment_written, caller)$expr
+      if (!(is.symbol(treatment_written) && as.character(treatment_written) %in% names(result$frame)))
+        treatment_written <- treatment
+    }
     trtCall <- quote(getTreatmentData(result, treatment))
     trtCall[[1L]] <- quoteInNamespace(getTreatmentData)
     trtCall[[2L]] <- result
-    trtCall[[3L]] <- mc$treatment
+    trtCall[[3L]] <- treatment_written
     
     trtResult <- eval(trtCall, parent.frame())
     result$treatment <- trtResult$treatment
@@ -244,6 +269,7 @@ stan4bart <-
     drop_missing <- !is.null(drops_kind) && !is_treatment
     missing_offset_rows <- integer(0L)
     if (!is.null(offset_test)) {
+      offset_test <- row_values(offset_test)
       if (!is.numeric(offset_test) || !length(offset_test) %in% c(1L, n_test))
         stop("'offset_test' must be one number or one per test row (", n_test, ")", call. = FALSE)
       offset_test <- rep_len(as.double(offset_test), n_test)
@@ -314,7 +340,7 @@ stan4bart <-
         try_result <- if (length(absent) > 0L) {
           simpleError("absent")
         } else {
-          tryCatch(test_weights <- eval(result$weights_expr, test, weights_env),
+          tryCatch(test_weights <- row_values(eval(result$weights_expr, test, weights_env)),
                    error = function(e) e)
         }
         if (inherits(try_result, "error")) {
@@ -825,7 +851,7 @@ offset_argument_value <- function(object, data, n) {
   if (is.null(env))
     env <- baseenv()
   env <- requirements_env(requirements, env)
-  value <- tryCatch(eval(object$offset_expr, data, env), error = function(e) NULL)
+  value <- tryCatch(row_values(eval(object$offset_expr, data, env)), error = function(e) NULL)
   if (!is.numeric(value) && !is.logical(value) || !is.null(dim(value)) || !length(value) %in% c(1L, n))
     return(FALSE)
   rep_len(as.double(value), n)
@@ -854,7 +880,7 @@ flipped_offset <- function(object, data, env) {
       rows <<- if (is.null(data)) suppressWarnings(as.integer(rownames(frame)))
                else match(rownames(frame), rownames(data))
     }
-    value <- tryCatch(eval(expr, scope, env), error = function(e) e)
+    value <- tryCatch(row_values(eval(expr, scope, env)), error = function(e) e)
     if (inherits(value, "error"))
       stop("the offset ", label,
            " could not be read on the counterfactual rows: ", conditionMessage(value), call. = FALSE)
@@ -885,7 +911,7 @@ term_offset <- function(frame) {
   positions <- attr(attr(frame, "terms"), "offset")
   if (length(positions) == 0L)
     return(NULL)
-  Reduce(`+`, lapply(positions, function(i) as.double(frame[[i]])))
+  Reduce(`+`, lapply(positions, function(i) as.double(row_values(frame[[i]]))))
 }
 
 # The callback as the fit takes it, checked before the model is built: NULL;

@@ -172,3 +172,53 @@ evaluate_bart_args <- function(expr, caller)
     assign(forest_name, dbarts::dbartsForests[[forest_name]], envir = defn_env)
   list(value = eval(written$expr, envir = defn_env), env = written$env)
 }
+
+# A value for each row, given as an array or a Matrix package value, as its
+# vector: a matrix of one column, which scale(x) is, or of one row, and an array
+# of one dimension, as dbarts takes an offset or weights. Anything else is
+# returned as it is, for the caller to take or refuse.
+row_values <- function(value)
+{
+  if (isS4(value)) {
+    if (methods::is(value, "Matrix")) value <- as.matrix(value)
+    else if (methods::is(value, "sparseVector")) value <- methods::as(value, "vector")
+  }
+  shape <- dim(value)
+  if (length(shape) == 1L || length(shape) == 2L && any(shape == 1L))
+    dim(value) <- NULL
+  value
+}
+
+# Functions of dbarts that fit a model, which a formula has no place for.
+dbarts_fitters <- c("bart2", "bartBT", "dbarts", "rbart_vi", "xbart", "pdbart", "pd2bart")
+
+# The formula with dbarts::bart() written as bart(). Any other fitting function
+# of dbarts, and another package's bart(), stop: neither says what bart() does
+# here. A function of the user's with such a name is left alone.
+read_bart_calls <- function(formula)
+{
+  env <- environment(formula)
+  if (is.null(env)) env <- globalenv()
+  refuse <- function(call)
+    stop("'", deparse1(call[[1L]]), "()' cannot be used in a formula; write bart(x1 + x2) for the ",
+         "predictors of the trees, and give their settings in 'bart_args'", call. = FALSE)
+  walk <- function(term) {
+    if (!is.call(term)) return(term)
+    head <- term[[1L]]
+    if (is.call(head) && length(head) == 3L && is.symbol(head[[1L]]) &&
+        as.character(head[[1L]]) %in% c("::", ":::")) {
+      package <- as.character(head[[2L]])
+      name <- as.character(head[[3L]])
+      if (name == "bart" && package == "dbarts") term[[1L]] <- quote(bart)
+      else if (name == "bart" || package == "dbarts" && name %in% dbarts_fitters) refuse(term)
+    } else if (is.symbol(head) && as.character(head) %in% dbarts_fitters) {
+      found <- get0(as.character(head), envir = env, mode = "function")
+      if (is.null(found) || identical(environment(found), asNamespace("dbarts"))) refuse(term)
+    }
+    for (i in seq_along(term)[-1L])
+      if (!identical(term[[i]], quote(expr = ))) term[[i]] <- walk(term[[i]])
+    term
+  }
+  if (!is.call(formula)) return(formula)
+  walk(formula)
+}
