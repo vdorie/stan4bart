@@ -419,6 +419,8 @@ local({
   check(fit(look, written), kept$z, kept$o, "term")
   expect_true("o" %in% seen && !any(grepl("offset(", seen, fixed = TRUE)))
   check(fit(renumber, written), kept$z, kept$o, "renumbered")
+  nm <- "z"
+  check(fit(renumber, y ~ x + bart(u + z) + offset(o * get(nm)) + (1 | g)), kept$z, kept$o, "read by name")
   check(stan4bart(y ~ x + bart(u + z) + (1 | g), d, na.action = renumber, treatment = z, offset = z * o,
                   chains = 1L, cores = 1L, warmup = 2L, iter = 4L, verbose = -1L, seed = 1L,
                   bart_args = list(n.trees = 3L)), kept$z, kept$o, "argument")

@@ -91,7 +91,8 @@ glFormula <- function(formula, data = NULL, subset, weights,
     own_action <- is_users_na_action(na.action)
     mf_frame <- mf
     if (own_action && !is.null(counterfactual) && counterfactual %in% all.vars(fr.form)) {
-      cf_offsets <- treatment_offsets(terms(fr.form), if ("offset" %in% names(mc)) mc$offset, counterfactual)
+      cf_offsets <- treatment_offsets(terms(fr.form), if ("offset" %in% names(mc)) mc$offset, counterfactual,
+                                      data, frame_env)
       if (length(cf_offsets) > 0L) {
         n_given <- if (is.null(data)) NROW(eval(formula[[2L]], frame_env)) else nrow(data)
         cf_variables <- offset_variables(cf_offsets, counterfactual, data, frame_env, n_given)
