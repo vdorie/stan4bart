@@ -120,46 +120,42 @@ rstanarm, its CRAN source and, for hs_plus, a compiler for
 `stan/hs_plus.stan`; a new release of rstanarm that changes no density or
 default is no reason to.
 
-Run of 2026-12-26 (the first build with the scale from the data, arm64 macOS,
-seeds 1 and 2): PASS. 48 fits, all valid; 0 of 1288 differences outside 4
-standard errors, the largest 3.6 (lasso) and 2.9 among the scaled cells, and no
-repeat was needed. Over the fits R-hat was at most 1.0006 and every effective
-size at least 5117 of 40000. With hs's global scale multiplied by the response's
-sd as well, and each factor of product_normal by the whole unit, 34 of the 56
-differences of hs-scaled and product_normal-scaled at one seed were outside; with
-sigma's prior left unscaled, 55 of the 56 of the two sigma cells.
+Run of 2026-12-27 (the first build that draws the coefficients of hs, hs_plus and
+lasso beside the parametric sampler, arm64 macOS, seeds 1 and 2): PASS. 48 fits, all
+valid; 0 of 1288 differences outside 4 standard errors, the largest 3.3, and no repeat
+was needed. Over the fits R-hat was at most 1.0005 and every effective size at least
+5888 of 40000. What the harness sees of a wrong scale, from the run of 2026-12-26:
+with hs's global scale multiplied by the response's sd as well, and each factor of
+product_normal by the whole unit, 34 of the 56 differences of hs-scaled and
+product_normal-scaled at one seed were outside; with sigma's prior left unscaled, 55 of
+the 56 of the two sigma cells.
 
-`mixing`, the same day: the constructors' default priors as rstanarm reads them,
-with `autoscale = FALSE` (the mode now runs them scaled by the data), 1000 rows, 5
-coefficients, 20 groups, the forest fixed, 4 chains of 1000 kept draws, seeds 1
-to 4. The effective size is that of the worst coefficient, its range and median
-over the seeds; R-hat is the worst of any seed; steps and seconds are medians.
-The laptop had other jobs, so read the seconds as rough.
+`mixing`, the same day: the constructors' default priors, scaled by the data, 1000 rows,
+5 coefficients, 20 groups, the forest fixed, 4 chains of 1000 kept draws, one core,
+seeds 1 to 4. The effective size is that of the worst coefficient; all are medians over
+the seeds but R-hat, the worst of any seed. "Without" is the same build under
+`options(stan4bart.coef_move = FALSE)`, which changes no draw of the other priors.
 
 | prior | adapt_delta | steps per draw | effective size of 4000 | R-hat | seconds | effective size per second |
 |---|---|---|---|---|---|---|
-| normal | 0.8 | 10 | 3653 to 3956 (3738) | 1.005 | 0.8 | 4647 |
-| normal | 0.95 | 15 | 5632 to 6028 (5924) | 1.003 | 0.9 | 6282 |
-| hs | 0.8 | 23 | 109 to 174 (121) | 1.039 | 1.5 | 81 |
-| hs | 0.95 | 62 | 515 to 970 (766) | 1.007 | 3.0 | 253 |
-| hs_plus | 0.8 | 26 | 58 to 198 (159) | 1.064 | 1.7 | 89 |
-| hs_plus | 0.95 | 63 | 263 to 704 (428) | 1.013 | 3.2 | 132 |
-| laplace | 0.8 | 19 | 140 to 819 (603) | 1.029 | 1.2 | 520 |
-| laplace | 0.95 | 39 | 420 to 637 (554) | 1.016 | 1.8 | 300 |
-| lasso | 0.8 | 19 | 90 to 654 (225) | 1.042 | 1.1 | 191 |
-| lasso | 0.95 | 37 | 484 to 1865 (969) | 1.011 | 1.9 | 501 |
-| product_normal | 0.8 | 21 | 1593 to 1821 (1714) | 1.004 | 1.2 | 1406 |
-| product_normal | 0.95 | 55 | 3519 to 3664 (3588) | 1.004 | 2.4 | 1444 |
-
-laplace's and lasso's rows are of the target that drew each coefficient's variance
-beside it. Later the same day that variance was integrated out
-(docs/design/walnuts.md, "The shrinkage priors"). In this mode, now with the priors
-scaled by the data, on x86 Linux, laplace then had a worst effective size of 3639 to
-4245 at 0.8 and 5662 to 6206 at 0.95, at 10 and 14 steps per draw, as normal has,
-and lasso 933 to 1379 at 0.8 and 1580 to 3202 at 0.95, at 19 and 29. The four cells
-of each and the control were run again against rstanarm, seeds 1 and 2: PASS twice,
-0 of 264 and 0 of 272 differences outside 4 standard errors, the largest 2.9 and
-2.8.
+| normal | 0.8 | 8 | 5750 | 1.004 | 0.7 | 7711 |
+| normal | 0.95 | 14 | 6030 | 1.003 | 1.0 | 5831 |
+| hs | 0.8 | 27 | 3246 | 1.002 | 1.7 | 1844 |
+| hs | 0.95 | 62 | 3717 | 1.001 | 3.2 | 1176 |
+| hs, without | 0.8 | 27 | 527 | 1.026 | 1.7 | 310 |
+| hs, without | 0.95 | 62 | 452 | 1.009 | 3.1 | 144 |
+| hs_plus | 0.8 | 27 | 3208 | 1.002 | 1.9 | 1651 |
+| hs_plus | 0.95 | 63 | 3401 | 1.002 | 3.4 | 1006 |
+| hs_plus, without | 0.8 | 29 | 294 | 1.024 | 1.9 | 142 |
+| hs_plus, without | 0.95 | 63 | 544 | 1.020 | 3.6 | 150 |
+| laplace | 0.8 | 8 | 5301 | 1.004 | 0.7 | 7531 |
+| laplace | 0.95 | 14 | 6010 | 1.003 | 1.0 | 6237 |
+| lasso | 0.8 | 18 | 3753 | 1.001 | 1.1 | 3423 |
+| lasso | 0.95 | 31 | 3799 | 1.003 | 1.6 | 2383 |
+| lasso, without | 0.8 | 17 | 1820 | 1.005 | 1.0 | 1749 |
+| lasso, without | 0.95 | 31 | 2010 | 1.004 | 1.6 | 1258 |
+| product_normal | 0.8 | 25 | 2186 | 1.006 | 1.4 | 1589 |
+| product_normal | 0.95 | 61 | 3659 | 1.002 | 2.7 | 1380 |
 
 ## R/compare-rstanarm-logit.R - the logit fit's parametric part against rstanarm
 
