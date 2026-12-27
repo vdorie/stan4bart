@@ -124,9 +124,9 @@ jobs:
       # only on dbarts' reference build on arm64 macOS, so this row reinstalls
       # dbarts that way after the check and runs those files. Off that build the
       # first file exits and the others skip their block of pins, which passes,
-      # so the step fails unless each file gave results of pins, known by the
-      # text each pin's 'info' holds, and every result passed. It installs dbarts
-      # main, as the steps above do.
+      # so the step fails unless each file ran to its end and gave results of
+      # pins, known by the text each pin's 'info' holds, and every result passed.
+      # It installs dbarts main, as the steps above do.
       - name: Seeded-drift snapshot on dbarts' reference build
         if: matrix.config.os == 'macos-latest'
         run: |
@@ -138,7 +138,11 @@ jobs:
               stop("dbarts reports mode ", dbarts:::buildInfo()$mode, ", not reference")
             failed <- character()
             for (file in c("test-reproducibility.R", "test-38-level-rank.R", "test-40-level-rank-drop.R")) {
-              results <- tinytest::run_test_file(file.path("inst/tinytest", file), at_home = TRUE)
+              output <- capture.output(
+                results <- tinytest::run_test_file(file.path("inst/tinytest", file), at_home = TRUE, verbose = 1))
+              cat(output, sep = "\n")
+              # tinytest says so where exit_file() ended a file; its results do not
+              if (any(grepl("Exited at", output, fixed = TRUE))) failed <- c(failed, paste(file, "ended early"))
               print(results)
               passed <- vapply(results, isTRUE, NA)
               pins <- sum(vapply(results, function(x) any(grepl("largest relative difference", attr(x, "info"))), NA))
