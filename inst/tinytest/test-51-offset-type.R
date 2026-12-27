@@ -228,10 +228,12 @@ expect_identical(warned("parametric", prior = normal(0, 1), prior_covariance = d
                  c("'prior' is not used, as the offset replaces the fixed effects",
                    "'prior_covariance' is not used, as the offset replaces the random effects"))
 expect_identical(warned("fixef", prior_covariance = decov(2)), character())
-# nor does the fit say it has that prior
-for (type in names(kept))
-  expect_identical(is.null(fit_type("identity", whole, "o", type)$prior), !"indiv.fixef" %in% kept[[type]],
-                   info = type)
+# and one with a value for each coefficient is not held against the none left
+for (type in c("fixef", "parametric")) {
+  fit <- suppressWarnings(fit_type("identity", "x + s + (1 | g) + bart(u + v)", "o", type,
+                                   prior = normal(c(0, 1), 2)))
+  expect_null(fit$prior, info = type)
+}
 expect_identical(warned("ranef", prior = normal(0, 1)), character())
 expect_identical(warned("parametric"), character())
 
