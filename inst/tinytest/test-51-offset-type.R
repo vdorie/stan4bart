@@ -282,8 +282,10 @@ level <- function(offset, rhs = "x + (1 | g) + bart(u + v)", link = "identity") 
                         words <<- c(words, conditionMessage(w))
                         invokeRestart("muffleWarning")
                       })
-  grep("^the response less 'offset'", words)
+  grep("^the response less 'offset'", words, value = TRUE)
 }
+# what it advises is what ends it
+expect_true(endsWith(level(d$y - 10), "comes out too large; add the overall level to 'offset'"))
 expect_identical(length(level(d$y - 10)), 1L)
 expect_identical(length(level(d$y + 10)), 1L)
 expect_identical(length(level(d$o)), 0L)

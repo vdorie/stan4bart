@@ -64,9 +64,12 @@ stan4bart(formula,
   in \code{bart_args}. A formula given as a string is read where the call is
   made. Terms that use the \code{\link[lme4]{lmer}}-style grouping syntax
   will be added as parametric, hierarchical varying intercepts and slopes. All
-  other terms will be added as fixed effects. A \code{|} inside a function, as in
-  \code{I(u | v)} or \code{as.numeric(u | v)}, is R's \dQuote{or} and makes no
-  group term. A fixed-effect formula without an
+  other terms will be added as fixed effects. A \code{|} inside a function
+  other than \code{bart()}, as in \code{I(u | v)} or \code{as.numeric(u | v)},
+  is R's \dQuote{or} and makes no group term. \pkg{lme4}'s covariance functions,
+  as in \code{diag(x | g)}, \code{us(x | g)}, \code{cs(x | g)} and
+  \code{ar1(x | g)}, are not read and stop the fit: for \code{us} write
+  \code{(x | g)}, and for \code{diag} of numbers \code{(x || g)}. A fixed-effect formula without an
   intercept that holds a factor as a main effect, as in \code{0 + f}, is fit as
   if it had one, with the intercept column dropped: the BART component carries
   the overall level, so \code{0 + f} and \code{f} give the same fit. For the same

@@ -467,8 +467,8 @@ warn_offset_without_level <- function(y, offset, weights) {
   if (abs(center) > spread)
     warning("the response less 'offset' has a mean of ", signif(center, 2L), ", more than one standard deviation (",
             signif(spread, 2L), ") from 0; under offset_type = \"bart\" the offset must include the overall level, ",
-            "or the spread of the errors or of the group effects comes out too large; center the predictors, ",
-            "or add the level to 'offset'", call. = FALSE)
+            "or the spread of the errors or of the group effects comes out too large; add the overall level ",
+            "to 'offset'", call. = FALSE)
 }
 
 # A model's random-effect structure with its design as the covariance prior

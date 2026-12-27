@@ -664,8 +664,8 @@
   value for each term sets them apart. A prior written `rstanarm::decov()` is
   read in the old way too, and the fit warns when that can do harm: a predictor
   in a group term with a standard deviation under 0.001 or over 1000, or a
-  slope's predictor, such as a calendar year, where 0 is farther from the data
-  than the data are wide. `print()` and `summary()` show the prior of each
+  slope's predictor, such as a calendar year, in a term with an intercept,
+  where 0 is farther from the data than the data are wide. `print()` and `summary()` show the prior of each
   group term and how it read the predictors, and the fit holds it as
   `fit$prior_covariance`. Without an intercept, as in `(0 + year | g)` or
   `(year || g)`, a predictor is scaled and not centered.
@@ -892,9 +892,14 @@
 * A `prior_covariance` with an infinite value, or one of 0 or below, now stops
   with a message. In 0.0-13 it could end the R session or fit without a word.
 
-* A `|` inside a function, as in `I(u | v)` or `as.numeric(u | v)`, is now R's
-  "or", a column like any other, as in `lm()`. 0.0-13 read it as a group term,
-  `u` grouped by `v`.
+* A `|` inside a function other than `bart()`, as in `I(u | v)` or
+  `as.numeric(u | v)`, is now R's "or", a column like any other, as in `lm()`.
+  0.0-13 read it as a group term, `u` grouped by `v`.
+
+* `lme4`'s covariance functions, `diag(x | g)`, `us(x | g)`, `cs(x | g)` and
+  `ar1(x | g)`, now stop and say what to write. 0.0-13 fit `diag(x | g)` as
+  `(x | g)`, with a correlation, and stopped on the others with "could not find
+  function".
 
 * With `QR = TRUE`, a `callback` is given the coefficients of your
   predictors, as `extract()` gives them. 0.0-13 gave it those of the rotated

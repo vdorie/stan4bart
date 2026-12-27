@@ -163,3 +163,35 @@ local({
   expect_identical(names(extract(f, "Sigma")), c("g", "g.1"))
   expect_identical(length(fit(y ~ (u + (1 | g)) + bart(x))$reTrms$cnms), 1L)
 })
+
+# lme4's covariance functions are not read: each stops before the fit and says
+# what to write. A call without a bar stays R's or the user's own.
+local({
+  set.seed(5); n <- 40L
+  d <- data.frame(y = rnorm(n), x = runif(n), z = runif(n), g = gl(4L, 10L))
+  fit <- function(formula, ...)
+    stan4bart(formula, d, chains = 1L, cores = 1L, warmup = 2L, iter = 4L, verbose = -1L, seed = 1L,
+              bart_args = list(n.trees = 3L, keepTrees = TRUE), ...)
+  stops <- function(term, advice) {
+    words <- paste0("stan4bart does not read lme4's covariance functions, as in '", term, "'; ", advice)
+    for (formula in c(paste("y ~ bart(z) + x +", term), paste("y ~ x + bart(z +", term, ")"),
+                      paste0("y ~ bart(z) + x + (", term, ")")))
+      expect_error(fit(as.formula(formula)), words, fixed = TRUE, info = formula)
+  }
+  stops("diag(x | g)", paste("write (x || g) instead, which gives the same model where the predictors are",
+                             "numbers; for a factor it does not"))
+  stops("us(x | g)", "write (x | g) instead")
+  stops("cs(x | g)", "there is no counterpart of cs()")
+  stops("ar1(x | g)", "there is no counterpart of ar1()")
+
+  f <- fit(y ~ bart(z) + x + (x | g))
+  expect_error(update(f, . ~ . + diag(x | g)), "lme4's covariance functions", fixed = TRUE)
+  old <- f
+  old$formula <- y ~ bart(z) + x + diag(x | g)
+  expect_error(predict(old, d), "lme4's covariance functions", fixed = TRUE)
+
+  m <- diag(2L)
+  us <- function(v) 2 * v
+  expect_identical(colnames(fit(y ~ bart(z) + us(x))$X), "us(x)")
+  expect_identical(colnames(fit(y ~ bart(z) + I(x * sum(diag(m))))$X), "I(x * sum(diag(m)))")
+})

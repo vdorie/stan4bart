@@ -60,6 +60,7 @@ glFormula <- function(formula, data = NULL, subset, weights,
     denv <- checkFormulaData(formula, data,
                              checkLHS = control$check.formula.LHS == "stop")
     mc$formula <- formula <- write_out_dot(as.formula(formula, env = denv), data)
+    refuse_covariance_terms(formula)
     m <- match(c("data", "subset", "weights", "na.action", "offset", 
                  "mustart", "etastart"),
                names(mf), 0L)
@@ -1185,6 +1186,32 @@ doCheck <- function (x)
 holds_terms <- function(term)
   is.call(term) && is.symbol(term[[1L]]) &&
     as.character(term[[1L]]) %in% c("~", "+", "-", "*", ":", "/", "^", "%in%", "(", "|", "||", "bart")
+
+# Stops on a term of lme4's covariance functions, a call of one of them around
+# a bar, which stan4bart does not read. The walk is over the formula's terms,
+# bart() included; a call of one of these names without a bar is R's or the
+# user's own.
+refuse_covariance_terms <- function(term) {
+  if (!is.call(term)) return(invisible())
+  if (is.symbol(term[[1L]]) && as.character(term[[1L]]) %in% c("diag", "us", "cs", "ar1")) {
+    for (argument in as.list(term)[-1L]) {
+      while (is.call(argument) && identical(argument[[1L]], quote(`(`))) argument <- argument[[2L]]
+      if (!is.call(argument) || !(identical(argument[[1L]], quote(`|`)) || identical(argument[[1L]], quote(`||`))))
+        next
+      name <- as.character(term[[1L]])
+      written <- function(bar) paste0("(", deparse1(argument[[2L]]), " ", bar, " ", deparse1(argument[[3L]]), ")")
+      stop("stan4bart does not read lme4's covariance functions, as in '", deparse1(term), "'; ",
+           switch(name,
+                  diag = paste0("write ", written("||"), " instead, which gives the same model where the ",
+                                "predictors are numbers; for a factor it does not"),
+                  us = paste0("write ", written("|"), " instead"),
+                  paste0("there is no counterpart of ", name, "()")),
+           call. = FALSE)
+    }
+  }
+  if (holds_terms(term)) for (argument in as.list(term)[-1L]) refuse_covariance_terms(argument)
+  invisible()
+}
 
 nobars_ <- function (term) 
 {

@@ -34,6 +34,8 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
   # Create a single frame that has data for the whole formula
   # in the formula's own environment, where an offset or a transformation finds
   # the variables the user's formula named, as the fit read them
+  # a fit saved by an earlier version may hold a term no longer read
+  refuse_covariance_terms(formula(object))
   formula <- read_columns(subbart(subbars(formula(object))))
   environment(formula) <- formula_env
   
