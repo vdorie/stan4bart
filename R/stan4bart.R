@@ -136,7 +136,7 @@ stan4bart <-
       }
     }
   }
-  
+
   for (name in setdiff(names(formals(stan4bart)), names(formals(glFormula)))) {
     if (name %in% names(gl_call)) gl_call[[name]] <- NULL
   }
