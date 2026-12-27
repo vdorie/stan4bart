@@ -65,7 +65,7 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
     result$frame <- with_taken_rows(result$frame, taken, cut = FALSE)
     na.action <- na.action.parametric <- stats::na.pass
   }
-  
+
   # A row the fit dropped is dropped here whatever it holds: its factor values,
   # which may be a level no row the fit kept holds, are not read.
   if (length(fit_dropped) > 0L && is.data.frame(newdata))

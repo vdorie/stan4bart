@@ -179,7 +179,7 @@ glFormula <- function(formula, data = NULL, subset, weights,
     attr(attr(fr, "terms"), "variables.random") <- attr(ranterms, "variables")
     attr(attr(fr, "terms"), "predvars.random") <- attr(ranterms, "predvars")
     attr(attr(fr, "terms"), "varnames.random") <- getVariableNames(ranterms)
-    
+
     cf_flipped <- NULL
     if (own_action) {
       given <- fr[names(fr) %not_in% names(cf_offsets)]
