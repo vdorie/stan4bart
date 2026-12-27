@@ -125,9 +125,13 @@ stan4bart(formula,
   \code{na.action} of your own is called once, on a data frame of every
   variable the model reads, with the weights and offset, and the model is fit
   to what it returns, as \code{lm} fits it. It may drop rows or change values.
-  It may leave missing values only in \code{bart()} predictors. Where it
-  changes values or repeats or reorders rows, the results are on the rows it
-  returned. The
+  It may leave missing values only in \code{bart()} predictors. Rows are
+  told apart by name, and results are padded by the record it leaves, as in
+  \code{lm}. Where rows cannot be matched, as when they are repeated or
+  reordered, the results are on the rows it returned. In a \code{treatment}
+  fit it is not called again. An offset written with the treatment is not
+  given to it: it gets the variables that the offset reads, and the offset is
+  computed from what it returns. The
   same holds for \code{test} and \code{treatment} data; a missing BART
   predictor value in a test row is routed only for a predictor that had
   missing values in the training rows, and is otherwise refused. Your own
@@ -183,7 +187,8 @@ stan4bart(formula,
   new draws on the counterfactual rows. \code{offset_test} adds to the
   terms so read and replaces the argument's. \code{treatment} is a column of
   \code{data} given as a symbol or a string, not an expression. Through a
-  function's \code{...}, a variable that holds the column's name is read too. Only
+  function's \code{...}, a variable that holds the column's name is read too,
+  unless the variable's own name is a column of \code{data}. Only
   one of \code{test} and \code{treatment} can be supplied.}
   \item{offset_test}{optional vector which will be added to the test
   predictions: one number, or one per row of \code{test}. A missing value on

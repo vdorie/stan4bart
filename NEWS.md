@@ -993,9 +993,8 @@
 
 ## Bug fixes
 
-* A term that is not a formula operator, such as `m[, 1]` or `x[i]`, is read as
-  one term, in `bart()` and outside it; 0.0-13 stopped with 'argument "nb3" is
-  missing'.
+* A formula can use `m[, 1]`, and `ifelse(a, b, c)` inside `bart()`: each is
+  read as one term. 0.0-13 stopped.
 
 * `dbarts::bart(w)` in a formula is `bart(w)`. Other fitting functions of
   `dbarts`, such as `bart2()`, stop with a message that says what to write;
@@ -1013,8 +1012,10 @@
 * Weights and offsets given as a one-column matrix or as a `Matrix` package
   value are read as vectors, by the fit and by `predict()`.
 
-* `predict()` and `test` rows read `poly()`, `bs()` and other data-dependent
-  terms with what the fit's rows gave them; 0.0-13 stopped.
+* `predict()` and `test` rows read `poly()` with what the fit's rows gave it;
+  0.0-13 stopped. `offset()` terms are read on the new rows themselves.
+
+* A fit no longer adds `weights` and `offset` objects to your workspace.
 
 * Compiles and fits under Eigen 5, which a coming release of RcppEigen
   brings; the package failed to compile there, and once compiled crashed when
