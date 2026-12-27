@@ -1,6 +1,6 @@
 # The draw of the coefficients given the scales of their prior, and of the
-# scales given the coefficients, which hs, hs_plus, laplace and lasso take
-# beside the parametric sampler.
+# scales and the residual sd given the coefficients, which hs, hs_plus, laplace
+# and lasso take beside the parametric sampler.
 #   (1) the sampler continues from the drawn position: its next transition is
 #       that of a sampler built there;
 #   (2) parameters drawn from their priors, data drawn given them, and then one
@@ -201,8 +201,13 @@ for (nm in names(models)) {
   for (seed in 1:5) {
     par <- drop(draw_from_priors(d, 1L))
     check <- coef_move_check(d, par, seed)
-    drawn <- c(layout_of(d)$z, layout_of(d)$latents)
-    expect_true(all(check$moved[drawn] != par[drawn]) || is.infinite(d$slab_scale), info = nm)
+    # without a slab its own latent, the last, is not drawn; sigma's draw moves
+    # the standardized group effects and not the effects
+    at <- layout_of(d)
+    drawn <- c(at$z, if (is.infinite(d$slab_scale)) head(at$latents, -1L) else at$latents, if (d$link == 0L) c(at$z_b, at$aux))
+    expect_identical(which(check$moved != par), as.integer(drawn), info = nm)
+    effects <- function(par) .Call(stan4bart:::C_stan4bart_stored_row, d, par, FALSE)$row[as.integer(d$link == 0L) + d$K + seq_len(d$q)]
+    expect_equal(effects(check$moved), effects(par), tolerance = 1e-12, info = nm)
     expect_identical(check$`next`, check$reference, info = nm)
     expect_identical(check$next_log_density, check$reference_log_density, info = nm)
   }
@@ -224,13 +229,13 @@ for (nm in c("hs, weights, sigma's prior above 0", "laplace, more coefficients t
 }
 
 # (4) Two equal columns, or two equal rows of a design with more columns than
-# rows, at sds 1e10 times sigma's: the coefficients stay where they are. At
+# rows, at sds near 1e10 times sigma's: the coefficients stay where they are. At
 # 1e6 they move.
 for (K in c(3L, 9L)) for (scale in c(1e6, 1e10)) {
   d <- model_data(LAPLACE, N = 6L, K = K, groups = FALSE, twin = TRUE, scale = rep(scale, K), aux = exponential_aux(1))
   d$X[2L, ] <- d$X[1L, ]
   d$coef_coordinate_scale <- d$prior_scale
-  par <- c(rep_len(c(0.5, -1, 0.3), K), 0)
+  par <- c(rep_len(c(0.5, -1, 0.3), K) / scale, 0)
   moved <- coef_move_check(d, par, 1L)$moved
   expect_true(all(is.finite(moved)), info = paste(K, scale))
   expect_identical(moved[seq_len(K)] == par[seq_len(K)], rep(scale == 1e10, K), info = paste(K, scale))

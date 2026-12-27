@@ -620,6 +620,35 @@ struct ParametricModel {
     return constrained[auxConstrainedOffset()];
   }
 
+  /// \brief The residual sd at its coordinate \p u, for a continuous response.
+  AuxScale auxAt(double u) const {
+    AuxScale result;
+    result.dz_du = std::exp(aux_rate_ * u);
+    const double in_scales = result.dz_du / aux_rate_;
+    result.aux = aux_prior_scale_ * in_scales;
+    result.z = in_scales - aux_prior_shift_;
+    return result;
+  }
+
+  /// \brief The coordinate at which auxAt() gives a residual sd of log \p log_aux.
+  double auxCoordinate(double log_aux) const {
+    return (log_aux - std::log(aux_prior_scale_ / aux_rate_)) / aux_rate_;
+  }
+
+  /// \brief Adds to \p logp the log density, up to a constant, of the residual
+  ///        sd's prior at \p z, in scales from its location.
+  /// \return its derivative in z.
+  double addAuxPrior(double z, double& logp) const {
+    if (prior_dist_for_aux == 1) { logp += -0.5 * z * z; return -z; }
+    if (prior_dist_for_aux == 2) {
+      const double nu = prior_df_for_aux;
+      logp += -0.5 * (nu + 1.0) * std::log(1.0 + z * z / nu);
+      return -(nu + 1.0) * z / (nu + z * z);
+    }
+    if (prior_dist_for_aux == 3) { logp += -z; return -1.0; }
+    return 0.0;
+  }
+
   /// \brief Constrains the scale parameters of the unconstrained point \p par
   ///        into rho_, zeta_ and tau_ and builds every block's lower-triangular
   ///        factor T, and M = A T, into blocks_, with the intermediates eval()'s
@@ -640,13 +669,7 @@ struct ParametricModel {
     for (int j = 0; j < len_concentration; ++j) zeta[j] = std::exp(zeta_f_p[j]);
     for (int i = 0; i < t; ++i)                tau[i]  = std::exp(tau_f_p[i]);
 
-    AuxScale result;
-    if (!is_binary()) {
-      result.dz_du = std::exp(aux_rate_ * par[off_aux]);
-      const double in_scales = result.dz_du / aux_rate_;
-      result.aux = aux_prior_scale_ * in_scales;
-      result.z = in_scales - aux_prior_shift_;
-    }
+    const AuxScale result = is_binary() ? AuxScale() : auxAt(par[off_aux]);
     const double dispersion = result.aux;
 
     blocks_.resize(t);
@@ -1259,14 +1282,8 @@ struct ParametricModel {
     // horseshoe's scale + prior on aux_unscaled + log Jacobian
     if (!is_binary()) {
       const double g_aux = (-num_rows_in / aux + S / (aux * aux * aux)) + g_disp + g_log_aux_coef / aux;
-      const double z = aux_scale.z;
       double g_z = g_aux * aux_prior_scale_;
-      if (prior_dist_for_aux == 1) { g_z += -z; logp += -0.5 * z * z; }
-      else if (prior_dist_for_aux == 2) {
-        const double nu = prior_df_for_aux;
-        g_z += -(nu + 1.0) * z / (nu + z * z);
-        logp += -0.5 * (nu + 1.0) * std::log(1.0 + z * z / nu);
-      } else if (prior_dist_for_aux == 3) { g_z += -1.0; logp += -z; }
+      g_z += addAuxPrior(aux_scale.z, logp);
       grad[off_aux] = g_z * aux_scale.dz_du + aux_rate_;
       logp += aux_rate_ * par[off_aux];  // log(dz_du)
     }

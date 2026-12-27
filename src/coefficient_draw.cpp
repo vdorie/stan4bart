@@ -1,6 +1,6 @@
 /// \file coefficient_draw.cpp
 /// \brief Draws of the coefficients given the scales of their prior, and of the
-///        scales given the coefficients.
+///        scales and the residual sd given the coefficients.
 
 #include "coefficient_draw.hpp"
 
@@ -57,6 +57,10 @@ CoefficientDraw::CoefficientDraw(const ParametricModel& model)
   scale_.resize(model.K);
   root_v_.setOnes(model.K);
   draw_.resize(model.K);
+  if (!model.is_binary()) {
+    beta_.resize(model.K);
+    residual_.resize(model.N);
+  }
   if (by_rows_) {
     row_draw_.resize(model.N);
     scaled_x_.resize(model.N, model.K);
@@ -73,6 +77,7 @@ void CoefficientDraw::operator()(Eigen::VectorXd& position, std::mt19937_64& rng
     if (model_.link != ResponseLink::logit) drawCoefficients(rng);
     if (model_.isHorseshoe()) drawHorseshoeScales(rng);
     else if (model_.prior_dist == CoefPrior::lasso) drawOneOverLambda(rng);
+    if (!model_.is_binary()) drawSigma(rng);
   }
   store(position, rng);
 }
@@ -81,7 +86,8 @@ void CoefficientDraw::operator()(Eigen::VectorXd& position, std::mt19937_64& rng
 ///        what (a) needs of the rows, which does not change within a call.
 void CoefficientDraw::load(const Eigen::VectorXd& position) {
   const ParametricModel& m = model_;
-  sigma_ = m.buildFactors(position).aux;
+  sigma_ = sigma_loaded_ = m.buildFactors(position).aux;
+  group_sum_sq_ = sigma_ * sigma_ * position.segment(m.off_z_b, m.q).squaredNorm();
 
   for (int k = 0; k < m.K; ++k)
     z_[k] = position[m.off_u_beta + k] * m.dz_beta_du_[k] - m.z_beta_shift_[k];
@@ -128,6 +134,11 @@ void CoefficientDraw::store(Eigen::VectorXd& position, std::mt19937_64& rng) con
   } else if (m.prior_dist == CoefPrior::lasso) {
     position[m.off_one_over_lambda] = log_one_over_lambda_;
   }
+
+  if (!m.is_binary()) {
+    position[m.off_aux] = m.auxCoordinate(std::log(sigma_));
+    position.segment(m.off_z_b, m.q) *= sigma_loaded_ / sigma_;
+  }
 }
 
 /// \brief (a). With S = diag(sd_k / sigma), times sqrt(V_k) under laplace and
@@ -150,9 +161,9 @@ void CoefficientDraw::drawCoefficients(std::mt19937_64& rng) {
 ///        N(0, V_k) given V_k and V_k is exponential of mean 2 (Park and
 ///        Casella 2008).
 ///
-/// 1 / V is inverse-Gaussian of mean 1 / |z| and shape 1, drawn as Michael,
-/// Schucany and Haas (1976) do and written for V, which at z = 0 is the square
-/// of a standard normal.
+/// y = (V - |z|)^2 / V is then the square of a standard normal, and of the two
+/// values of V that give a y, whose product is z^2, the larger has probability
+/// V / (V + |z|). At z = 0, V is y.
 void CoefficientDraw::drawVariances(std::mt19937_64& rng) {
   std::uniform_real_distribution<double> unif(0.0, 1.0);
   for (int k = 0; k < model_.K; ++k) {
@@ -239,17 +250,8 @@ void CoefficientDraw::drawHorseshoeScales(std::mt19937_64& rng) {
     }
   }
 
-  // each coefficient's log local scale, for the two scales all of them share
+  // for this scale, the slab's and the residual sd, which all of them share
   log_local_sum_ = log_local_.rowwise().sum();
-  const auto logCoefficients = [&](double common, double c2) {
-    double sum = 0.0;
-    for (int k = 0; k < m.K; ++k) sum += logCoefficient(k, logSd(k, common + log_local_sum_[k], c2));
-    return sum;
-  };
-  const auto moveSds = [&](double common, double c2) {
-    for (int k = 0; k < m.K; ++k) moveSd(k, logSd(k, common + log_local_sum_[k], c2));
-  };
-
   const double log_unit = log_common - log_global_;
   const auto logDensityGlobal = [&](double x) {
     return logHalfT(x, m.global_prior_df) + logCoefficients(log_unit + x, log_c2);
@@ -280,15 +282,50 @@ void CoefficientDraw::drawOneOverLambda(std::mt19937_64& rng) {
   for (int k = 0; k < m.K; ++k) moveSd(k, log_prior_scale_[k] + log_one_over_lambda_);
 }
 
+/// \brief (c), for a continuous response, x = log(sigma).
+///
+/// What is held is the group effects, not their standardized values: these are
+/// proportional to 1 / sigma, so their prior counts q more rows, of a sum of
+/// squares of its own. The coefficients are held too, and give sigma a term
+/// only where their sds are in units of it. The prior's x is the derivative of
+/// sigma in x. The residuals are formed anew, since as a difference of
+/// quadratic forms their sum of squares loses every digit where sigma is small
+/// beside the fit.
+void CoefficientDraw::drawSigma(std::mt19937_64& rng) {
+  const ParametricModel& m = model_;
+  beta_ = z_.array() * log_sd_.array().exp();
+  residual_ = partial_;
+  residual_.noalias() -= m.X * beta_;
+  const double sum_sq = group_sum_sq_ + (m.has_weights ? m.weights.dot(residual_.cwiseAbs2())
+                                                       : residual_.squaredNorm());
+  const int count = m.num_rows_in + m.q;
+  const bool in_units = m.isHorseshoe();
+  const double log_ratio = in_units ? logCommonOverSigma() : 0.0, log_c2 = in_units ? logSlab() : 0.0;
+  const auto logDensity = [&](double x) {
+    double logp = x - count * x - 0.5 * sum_sq * std::exp(-2.0 * x);
+    m.addAuxPrior(std::exp(x) / m.aux_prior_scale_ - m.aux_prior_shift_, logp);
+    return in_units ? logp + logCoefficients(log_ratio + x, log_c2) : logp;
+  };
+  // about two sds of x where the prior says little
+  const double x = sliceDraw(logDensity, std::log(sigma_), 2.0 / std::sqrt(2.0 * count + 1.0), rng);
+  // what the model will make of the coordinate, so that all agree to the last digit
+  sigma_ = m.auxAt(m.auxCoordinate(x)).aux;
+  if (in_units) moveSds(logCommon(), log_c2);
+}
+
 /// \brief The degrees of freedom of coefficient \p k's local scale \p j.
 double CoefficientDraw::localDf(int k, int j) const {
   return (j == 0 ? model_.prior_df : model_.prior_df2)[k];
 }
 
-/// \brief log t: the scale a horseshoe's coefficients share, before the slab.
-double CoefficientDraw::logCommon() const {
-  return log_global_ + std::log(model_.global_prior_scale) + std::log(sigma_);
+/// \brief log(t / sigma), t the scale a horseshoe's coefficients share before
+///        the slab.
+double CoefficientDraw::logCommonOverSigma() const {
+  return log_global_ + std::log(model_.global_prior_scale);
 }
+
+/// \brief log t.
+double CoefficientDraw::logCommon() const { return logCommonOverSigma() + std::log(sigma_); }
 
 /// \brief log c2: the slab's variance, infinite where there is no slab.
 double CoefficientDraw::logSlab() const { return 2.0 * std::log(model_.slab_scale) + log_caux_; }
@@ -305,10 +342,24 @@ double CoefficientDraw::logCoefficient(int k, double log_sd) const {
   return -log_sd - 0.5 * z_[k] * z_[k] * std::exp(2.0 * (log_sd_[k] - log_sd));
 }
 
+/// \brief The same of all of a horseshoe's coefficients, where t and c2 have the
+///        logs given.
+double CoefficientDraw::logCoefficients(double log_common, double log_c2) const {
+  double sum = 0.0;
+  for (int k = 0; k < model_.K; ++k) sum += logCoefficient(k, logSd(k, log_common + log_local_sum_[k], log_c2));
+  return sum;
+}
+
 /// \brief Gives coefficient \p k an sd of log \p log_sd, the coefficient held.
 void CoefficientDraw::moveSd(int k, double log_sd) {
   z_[k] *= std::exp(log_sd_[k] - log_sd);
   log_sd_[k] = log_sd;
+}
+
+/// \brief Gives all of a horseshoe's coefficients the sds at the t and c2 whose
+///        logs are given, the coefficients held.
+void CoefficientDraw::moveSds(double log_common, double log_c2) {
+  for (int k = 0; k < model_.K; ++k) moveSd(k, logSd(k, log_common + log_local_sum_[k], log_c2));
 }
 
 }  // namespace stan4bart
