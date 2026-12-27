@@ -160,7 +160,8 @@
       \item \code{"indiv.ranef"} - individual level mean component deriving
       from the random effects, \eqn{Zb}
       \item \code{"indiv.bart"} - individual level mean component deriving
-      from the BART model, \eqn{f(X^b)}
+      from the BART model, \eqn{f(X^b)}. A fit with
+      \code{offset_type = "bart"} has none, and asking for it stops
       \item \code{"sigma"} - for continuous responses, the residual standard
       error
       \item \code{"Sigma"} - when applicable, the covariance matrices of the

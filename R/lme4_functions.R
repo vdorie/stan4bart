@@ -763,7 +763,7 @@ findbars_x <- function(term,
   }
   
   fbx <- function(term) {
-    if (is.name(term) || !is.language(term) || is_function_code(term)) return(NULL)
+    if (is.name(term) || !is.language(term) || !holds_terms(term)) return(NULL)
     if (list(term[[1]]) %in% lapply(specials,as.name)) {
       if (debug) cat("special: ",deparse(term),"\n")
       return(term)
@@ -975,7 +975,7 @@ subbart <- function(term)
 sub_specials <- function (term,
                           specials = c("|", "||", "s"),
                         keep_args = c(2L, 2L, NA_integer_)) {
-  if (is.name(term) || !is.language(term) || is_function_code(term)) 
+  if (is.name(term) || !is.language(term) || !holds_terms(term))
     return(term)
   for (i in seq_along(specials)) {
     if (is.call(term) && term[[1]] == as.name(specials[i])) {
@@ -1179,9 +1179,16 @@ doCheck <- function (x)
   is.character(x) && !any(x == "ignore")
 }
 
+# Whether a call's arguments are terms of a formula, in which a bar makes a
+# group term: a formula operator, or bart(), which is read for its terms.
+# Inside any other function's arguments, as in I(u | v), a bar is R's "or".
+holds_terms <- function(term)
+  is.call(term) && is.symbol(term[[1L]]) &&
+    as.character(term[[1L]]) %in% c("~", "+", "-", "*", ":", "/", "^", "%in%", "(", "|", "||", "bart")
+
 nobars_ <- function (term) 
 {
-  if (!anyBars(term)) return(term)
+  if (!anyBars(term) || !holds_terms(term)) return(term)
   if (isBar(term)) return(NULL)
   if (isAnyArgBar(term)) return(NULL)
   if (length(term) == 2) {

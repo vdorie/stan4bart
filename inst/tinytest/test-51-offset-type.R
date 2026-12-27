@@ -272,3 +272,33 @@ for (lower in c(-3, 0.4, 0.5, 1, 3, 10, 200)) {
 }
 # and where the square of the bound overflows
 expect_identical(normal_above(1e160, 3L), rep(1e160, 3L))
+
+# In place of the BART part the offset has to hold the overall level: a
+# continuous fit whose response less the offset is far from 0 says so.
+level <- function(offset, rhs = "x + (1 | g) + bart(u + v)", link = "identity") {
+  words <- character()
+  withCallingHandlers(fit_type(link, rhs, "off", "bart", data = cbind(d, off = offset), iter = 20L),
+                      warning = function(w) {
+                        words <<- c(words, conditionMessage(w))
+                        invokeRestart("muffleWarning")
+                      })
+  grep("^the response less 'offset'", words)
+}
+expect_identical(length(level(d$y - 10)), 1L)
+expect_identical(length(level(d$y + 10)), 1L)
+expect_identical(length(level(d$o)), 0L)
+expect_identical(length(level(rep(-10, n), link = "probit")), 0L)
+# rows of weight 0 have no say
+expect_identical(length(level(ifelse(d$w == 0, -100, d$o))), 0L)
+
+# the BART part an offset replaces has no draws, stored or recomputed
+for (store in c("fits", "trees")) {
+  fit <- fit_type("identity", whole, "o", "bart", store = store, test = d[1:4, ], offset_test = 1:4)
+  words <- "this fit has no BART part: its offset takes its place (offset_type = \"bart\")"
+  for (sample in c("train", "test")) {
+    expect_error(extract(fit, "indiv.bart", sample), words, fixed = TRUE, info = store)
+    expect_error(fitted(fit, "indiv.bart", sample), words, fixed = TRUE, info = store)
+  }
+  expect_error(predict(fit, d, type = "indiv.bart"), words, fixed = TRUE, info = store)
+  expect_equal(as.vector(fitted(fit)), rowMeans(extract(fit, "ev")), info = store)
+}

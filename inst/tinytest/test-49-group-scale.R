@@ -434,3 +434,60 @@ local({
   expect_identical(shown(none), character())
   expect_false("prior_covariance" %in% names(none))
 })
+
+# (7) the warnings and checks of a prior that reads predictors as written ----
+
+local({
+  seen <- function(formula, ...) {
+    words <- character()
+    withCallingHandlers(
+      stan4bart(formula, d, seed = 3L, cores = 1L, verbose = -1L, chains = 1L, iter = 2L, warmup = 1L,
+                bart_args = list(n.trees = 3L), ...),
+      warning = function(w) {
+        words <<- c(words, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      })
+    grep("^'(prior|prior_covariance)' ", words, value = TRUE)
+  }
+  d <- df
+  d$year <- 2020 + 5 * d$x
+  d$negyear <- -d$year
+  d$near <- d$x - min(d$x) + 1
+  d$rate <- df$w1 / 1e5
+  as_written <- stan4bart:::decov()
+  as_written$autoscale <- NULL
+  zero_far <- function(names, verb = "is")
+    paste("'prior_covariance' puts its prior on the groups' intercepts where", names, verb,
+          "0, far outside the data, so the group effects may be wrong; write prior_covariance = decov() in the call")
+  expect_identical(seen(y ~ bart(w1 + w2) + (1 + year | g), prior_covariance = as_written), zero_far("year"))
+  expect_identical(seen(y ~ bart(w1 + w2) + (1 + year | g) + (1 + negyear | h), prior_covariance = as_written),
+                   zero_far("year and negyear", "are"))
+  # nothing where the user wrote 'autoscale', where 0 is near the data, or
+  # where the term has no intercept
+  expect_identical(seen(y ~ bart(w1 + w2) + (1 + year | g), prior_covariance = decov(autoscale = FALSE)),
+                   character())
+  expect_identical(seen(y ~ bart(w1 + w2) + (1 + near | g), prior_covariance = as_written), character())
+  expect_identical(seen(y ~ bart(w1 + w2) + (0 + year | g), prior_covariance = as_written), character())
+  # one warning where both reasons hold
+  both <- seen(y ~ bart(w1 + w2) + (1 + year | g) + (1 + rate | h), prior_covariance = as_written)
+  expect_true(length(both) == 1L &&
+                startsWith(both, "'prior_covariance' reads rate in its own units, and its standard deviation is ") &&
+                grepl(", and puts its prior on the groups' intercepts where year is 0,", both, fixed = TRUE))
+  # a 'prior' stan4bart's constructors did not make is pointed to them
+  by_hand <- seen(y ~ bart(w1 + w2) + rate + (1 | g), prior = list(dist = "normal", location = 0, scale = 1))
+  expect_true(length(by_hand) == 1L &&
+                endsWith(by_hand, paste("or write the prior in the call with stan4bart's own normal():",
+                                        "prior = normal(..., autoscale = TRUE) scales it, and autoscale = FALSE",
+                                        "keeps it as written")))
+
+  # a covariance prior's numbers are checked as the other priors' are
+  for (field in c("shape", "scale", "regularization", "concentration")) {
+    prior <- stan4bart:::decov()
+    prior[[field]] <- -1
+    expect_error(seen(y ~ bart(w1 + w2) + (1 + x | g), prior_covariance = prior),
+                 paste("decov() needs a positive", field), fixed = TRUE)
+    prior[[field]] <- Inf
+    expect_error(seen(y ~ bart(w1 + w2) + (1 + x | g), prior_covariance = prior),
+                 paste("decov() needs a finite", field), fixed = TRUE)
+  }
+})

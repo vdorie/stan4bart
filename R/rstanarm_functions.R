@@ -359,8 +359,8 @@ handle_glm_prior <- function(prior, nvars) {
   prior_dist_name <- prior$dist
   prior_scale <- prior$scale
   prior_mean <- prior$location
-  prior_df <- prior$df
-  prior_df[is.na(prior_df)] <- 1
+  # a kind with no df of its own holds NA; a t's missing df complete_prior() fills
+  prior_df <- if (prior_dist_name %in% c("normal", "laplace", "exponential")) 1 else prior$df
   prior_df2 <- double(0)
   global_prior_scale <- 0
   global_prior_df <- 0

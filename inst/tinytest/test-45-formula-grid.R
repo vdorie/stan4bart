@@ -141,3 +141,25 @@ local({
   m <- mvbart(f, d, n.samples = 1L, n.burn = 0L, n.chains = 1L, n.trees = 1L, sigest = c(1, 1), seed = 1L)
   expect_identical(dim(extract(m, "varcount"))[1L], 2000L)
 })
+
+# A bar inside a function's arguments is R's "or", so the term is the number it
+# makes, a fixed column as lm has it, and not a group term
+local({
+  set.seed(4); n <- 40L
+  d <- data.frame(y = rnorm(n), u = runif(n) < 0.5, v = runif(n) < 0.3, x = runif(n), g = gl(4L, 10L))
+  fit <- function(formula)
+    stan4bart(formula, d, chains = 1L, cores = 1L, warmup = 2L, iter = 4L, verbose = -1L, seed = 1L,
+              bart_args = list(n.trees = 3L, keepTrees = TRUE))
+  for (term in c("as.numeric(u | v)", "I(u | v)")) {
+    f <- fit(as.formula(paste("y ~", term, "+ bart(x) + (1 | g)")))
+    expect_identical(colnames(f$X), colnames(model.matrix(as.formula(paste("y ~", term)), d))[2L], info = term)
+    expect_identical(names(extract(f, "ranef")), "g", info = term)
+    expect_identical(unname(predict(f, d, type = "indiv.fixef")), unname(extract(f, "indiv.fixef")), info = term)
+    alone <- fit(as.formula(paste("y ~", term, "+ bart(x)")))
+    expect_identical(length(alone$reTrms), 0L, info = term)
+  }
+  # group terms inside formula operators stay as they are
+  f <- fit(y ~ bart(x) + (x || g))
+  expect_identical(names(extract(f, "Sigma")), c("g", "g.1"))
+  expect_identical(length(fit(y ~ (u + (1 | g)) + bart(x))$reTrms$cnms), 1L)
+})

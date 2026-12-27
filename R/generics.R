@@ -366,13 +366,18 @@ model_parts <- function(object)
     ranef = length(object$reTrms) > 0L && !offset_replaces(object, "ranef"),
     bart  = !offset_replaces(object, "bart"))
 
-# Stops where a fit is asked for parametric draws of a part its offset
-# replaced, which it has none of. The trees are drawn whatever the offset.
+# Stops where a fit is asked for the draws of a part its offset replaced, which
+# it has none of. The trees are drawn whatever the offset, but their fit is none
+# of the model's.
 refuse_replaced_part <- function(object, type, verb) {
-  part <- switch(type, fixef = , indiv.fixef = "fixef", ranef = , indiv.ranef = , Sigma = "ranef")
+  part <- switch(type, fixef = , indiv.fixef = "fixef", ranef = , indiv.ranef = , Sigma = "ranef",
+                 indiv.bart = "bart")
   if (!is.null(part) && offset_replaces(object, part))
-    stop(verb, " with type '", type, "': this fit has no ", if (part == "fixef") "fixed" else "random",
-         " effects: its offset takes their place (offset_type = \"", object$offset_type, "\")", call. = FALSE)
+    stop(verb, " with type '", type, "': this fit has no ",
+         switch(part, fixef = "fixed effects: its offset takes their place",
+                ranef = "random effects: its offset takes their place",
+                bart = "BART part: its offset takes its place"),
+         " (offset_type = \"", object$offset_type, "\")", call. = FALSE)
 }
 
 # Return the live dbarts sampler for `object`, rebuilding it from the retained
@@ -915,6 +920,7 @@ fitted.stan4bartFit <-
 
   type <- match_type(type, eval(formals(fitted.stan4bartFit)$type))
   sample <- match.arg(sample)
+  refuse_replaced_part(object, type, "fitted")
   refuse_unstored_draws(object, type, "fitted")
 
   if (type == "ppd" && !isTRUE(.message_env$ppd_mean)) {
@@ -985,8 +991,7 @@ fitted_bart_streamed <- function(object, type, sample, sample_new_levels) {
   na_bart <- if (sample == "train") attr(object$frame, "na.action.all") else object$test$na.action.all
   offset  <- if (sample == "train") object$offset else object$test$offset
 
-  has_fixef_par <- any(grepl("^beta|gamma", dimnames(object$stan)[[1L]]))
-  has_ranef     <- !is.null(object$reTrms) && length(object$reTrms) > 0L
+  parts <- model_parts(object)
   X.fixef <- if (sample == "train") object$X else object$test$X
   reTrms  <- if (sample == "train") object$reTrms else object$test$reTrms
   # streaming needs the fixef/ranef designs for the requested sample; if a
@@ -994,8 +999,8 @@ fitted_bart_streamed <- function(object, type, sample, sample_new_levels) {
   # available to evaluate per-block (or an offset replaces a component, or
   # na.exclude leaves gaps), fall back to the full-materialization path so no
   # contribution is silently dropped.
-  cannot_stream <- (type == "ev" && ((has_fixef_par && is.null(X.fixef)) ||
-                                     (has_ranef && is.null(reTrms))))
+  cannot_stream <- (type == "ev" && ((parts[["fixef"]] && is.null(X.fixef)) ||
+                                     (parts[["ranef"]] && is.null(reTrms))))
   if (cannot_stream ||
       (length(object$offset) > 0L && object$offset_type != "default") ||
       inherits(na_bart, "exclude")) {
@@ -1008,8 +1013,8 @@ fitted_bart_streamed <- function(object, type, sample, sample_new_levels) {
   dims   <- bart_sample_chain_dims(object)
   M      <- dims[1L] * dims[2L]
 
-  add_fixef <- type == "ev" && has_fixef_par && !is.null(X.fixef)
-  add_ranef <- type == "ev" && has_ranef
+  add_fixef <- type == "ev" && parts[["fixef"]] && !is.null(X.fixef)
+  add_ranef <- type == "ev" && parts[["ranef"]]
   ev_offset <- if (type == "ev" && length(offset) > 0L) offset else NULL
 
   # bound peak at ~2e6 doubles (~16 MB) of recomputed draws per block

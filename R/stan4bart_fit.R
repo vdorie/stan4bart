@@ -382,50 +382,100 @@ group_term_readings <- function(reTrms, autoscale) {
   }, designs, reTrms$numeric, rep_len(autoscale, length(designs))))
 }
 
-# Warns of the predictors of standard deviations 'sds' that a prior reads in
-# their own units, though nothing in it says so. 'harm' is what that can do to
-# the fit, for one predictor and for several, and 'remedy' ends the sentence.
-warn_units <- function(argument, sds, harm, remedy) {
-  sds <- sds[sds > 0 & !duplicated(names(sds))]
-  if (length(sds) == 0L) return(invisible())
+# What a warning says of predictors of standard deviations 'sds' that a prior
+# reads in their own units.
+own_units_clause <- function(sds) {
   several <- length(sds) > 1L
-  warning("'", argument, "' reads ", paste(names(sds), collapse = ", "), " in ",
-          if (several) "their own units, and their standard deviations are "
-          else "its own units, and its standard deviation is ",
-          paste(signif(sds, 2L), collapse = ", "), ", so ", harm[1L + several], "; rescale ",
-          if (several) "them" else "it",
-          ", or ", remedy, call. = FALSE)
+  paste0("reads ", paste(names(sds), collapse = ", "), " in ",
+         if (several) "their own units, and their standard deviations are "
+         else "its own units, and its standard deviation is ",
+         paste(signif(sds, 2L), collapse = ", "))
+}
+
+# Each numeric column of a group slope, in a term with an intercept, for which
+# 0 lies farther from the nearest value than the values are wide: the intercept
+# a prior reading the columns as they are is stated for is then far outside the
+# data. A column of one value has no width.
+far_from_zero <- function(reTrms) {
+  unlist(Map(function(design, names, numeric) {
+    if (!"(Intercept)" %in% names) return(NULL)
+    names[numeric & apply(design, 2L, function(x) {
+      ends <- range(x)
+      width <- diff(ends)
+      width > 0 && max(ends[1L], -ends[2L]) > width
+    })]
+  }, group_term_designs(reTrms), unname(reTrms$cnms), reTrms$numeric))
 }
 
 # The two priors that can read units unasked, at the sizes that do harm, of
 # those at which lme4 speaks of a predictor's scale. A 'prior' whose call wrote a
 # scale and no 'autoscale' pulls the coefficient of a predictor of very small sd
 # to nothing, and is only flatter at a large one; under QR = TRUE it reads
-# columns that have no unit. A covariance prior with no 'autoscale', as
-# rstanarm's decov() makes, fails at either end. A 'prior' that is no list is
-# refused by the fit.
+# columns that have no unit. One with no 'autoscale_given' is rstanarm's or made
+# by hand, and only stan4bart's own constructor can say what it was written
+# with. A covariance prior with no 'autoscale', as rstanarm's decov() makes,
+# fails at either end, and where 0 is far from a predictor of a group slope. A
+# 'prior' that is no list is refused by the fit.
 warn_units_as_written <- function(X, reTrms, parametric) {
   prior <- parametric$prior
   if (length(X) > 0L && length(prior) > 0L && is.list(prior) && !isTRUE(parametric$QR) &&
       !isTRUE(prior$autoscale) && !isTRUE(prior$autoscale_given)) {
     sds <- apply(X, 2L, sd)
-    warn_units("prior", sds[sds < 1e-3],
-               c("its coefficient may be pulled to 0", "their coefficients may be pulled to 0"),
-               "set autoscale = TRUE in the prior, or autoscale = FALSE to keep it as written")
+    sds <- sds[sds > 0 & sds < 1e-3]
+    if (length(sds) > 0L) {
+      several <- length(sds) > 1L
+      name <- prior_constructor_name(prior)
+      warning("'prior' ", own_units_clause(sds), ", so ",
+              if (several) "their coefficients" else "its coefficient", " may be pulled to 0; rescale ",
+              if (several) "them" else "it",
+              if (is.null(prior$autoscale_given))
+                paste0(", or write the prior in the call with stan4bart's own ", name, "(): prior = ", name,
+                       "(..., autoscale = TRUE) scales it, and autoscale = FALSE keeps it as written")
+              else ", or set autoscale = TRUE in the prior, or autoscale = FALSE to keep it as written",
+              call. = FALSE)
+    }
   }
   if (length(reTrms) > 0L && is.null(parametric$prior_covariance$autoscale)) {
     sds <- unlist(Map(function(design, names, numeric)
       setNames(apply(design, 2L, sd), names)[numeric], group_term_designs(reTrms), unname(reTrms$cnms), reTrms$numeric))
-    warn_units("prior_covariance", sds[sds < 1e-3 | sds > 1e3], rep("the group effects may be wrong", 2L),
-               "write prior_covariance = decov() in the call, since rstanarm's decov() takes no autoscale")
+    sds <- sds[sds > 0 & !duplicated(names(sds))]
+    sds <- sds[sds < 1e-3 | sds > 1e3]
+    far <- unique(far_from_zero(reTrms))
+    clauses <- c(
+      if (length(sds) > 0L) own_units_clause(sds),
+      if (length(far) > 0L)
+        paste0("puts its prior on the groups' intercepts where ", paste(far, collapse = " and "),
+               if (length(far) > 1L) " are" else " is", " 0, far outside the data"))
+    if (length(clauses) > 0L)
+      warning("'prior_covariance' ", paste(clauses, collapse = ", and "), ", so the group effects may be wrong; ",
+              if (length(far) == 0L) paste0("rescale ", if (length(sds) > 1L) "them" else "it", ", or "),
+              "write prior_covariance = decov() in the call",
+              if (length(far) == 0L) ", since rstanarm's decov() takes no autoscale", call. = FALSE)
   }
+}
+
+# Warns where the offset that replaces the BART part looks to leave out the
+# overall level, which it stands for: the response less the offset then averages
+# more than one standard deviation from 0, past which the missing level
+# outweighs all other variation. Rows and weights are those of the fit.
+warn_offset_without_level <- function(y, offset, weights) {
+  rows <- rows_in_likelihood(weights, length(y))
+  residual <- (y - offset)[rows]
+  w <- if (length(weights) > 0L) weights[rows] else rep(1, length(residual))
+  center <- weighted.mean(residual, w)
+  spread <- sqrt(weighted.mean((residual - center)^2, w))
+  if (abs(center) > spread)
+    warning("the response less 'offset' has a mean of ", signif(center, 2L), ", more than one standard deviation (",
+            signif(spread, 2L), ") from 0; under offset_type = \"bart\" the offset must include the overall level, ",
+            "or the spread of the errors or of the group effects comes out too large; center the predictors, ",
+            "or add the level to 'offset'", call. = FALSE)
 }
 
 # A model's random-effect structure with its design as the covariance prior
 # reads it, for the initial fits by lme4: a predictor far from zero in its own
 # units ends lme4's optimizer at a wrong optimum.
-standard_reTrms <- function(reTrms, autoscale) {
-  maps <- lapply(group_term_readings(reTrms, autoscale), `[[`, "map")
+standard_reTrms <- function(reTrms, autoscale, readings = group_term_readings(reTrms, autoscale)) {
+  maps <- lapply(readings, `[[`, "map")
   if (all(vapply(maps, function(map) identical(map, diag(nrow(map))), NA))) return(reTrms)
   by_level <- Matrix::bdiag(Map(function(map, levels) kronecker(diag(levels), map), maps, group_term_levels(reTrms)))
   reTrms$Zt <- as(as(Matrix::crossprod(by_level, reTrms$Zt), "generalMatrix"), "CsparseMatrix")
@@ -484,7 +534,8 @@ stan4bart_fit <-
            callbackEnv,
            stan_args,
            bart_args,
-           bart_env)
+           bart_env,
+           group_readings = group_term_readings(object$reTrms, stan_args$prior_covariance$autoscale))
 {
   matched_call <- match.call()
   
@@ -554,7 +605,6 @@ stan4bart_fit <-
     stan_args$prior,
     nvars = nvars.fixef
   )
-  refuse_prior_lengths(stan_args$prior, nvars.fixef)
   # prior_{dist, mean, scale, df, dist_name, autoscale}, 
   # global_prior_df, global_prior_scale, slab_df, slab_scale
   for (name in names(prior_stuff))
@@ -627,7 +677,6 @@ stan4bart_fit <-
   
   stan_args[c("prior_scale", "slab_scale")] <-
     autoscale_coef_prior(prior_stuff, ss, xtemp, stan_args$QR)[c("prior_scale", "slab_scale")]
-  group_readings <- group_term_readings(group, decov$autoscale)
   priors <- used_priors(stan_args, ss, xtemp, group, group_readings)
   # dbarts' warning that it reads every row is not passed on under a range the
   # user gave, which replaces the scale it speaks of (eval_bart_spec), so a

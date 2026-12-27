@@ -379,12 +379,14 @@ stan4bart <-
   warn_replaced_priors(result, parametric)
   if (offset_replaces(result, "fixef")) parametric["prior"] <- list(NULL)
   warn_units_as_written(model$X, model$reTrms, parametric)
+  if (!is_bernoulli && offset_replaces(result, "bart")) warn_offset_without_level(y, offset, weights)
   # The initial fit is built from what is parsed above, never by evaluating
   # the call again, and reads the group terms' columns as their prior does.
   # rstanarm's decov() has no 'autoscale' and reads every column as it is
   if (is.null(parametric$prior_covariance$autoscale)) parametric$prior_covariance$autoscale <- FALSE
+  group_readings <- group_term_readings(model$reTrms, parametric$prior_covariance$autoscale)
   start <- model
-  start$reTrms <- standard_reTrms(model$reTrms, parametric$prior_covariance$autoscale)
+  start$reTrms <- standard_reTrms(model$reTrms, readings = group_readings)
   if (!is_bernoulli) {
     # one range for the forest, fixed here and shared by every chain, with the
     # values the first sweep starts from
@@ -439,7 +441,8 @@ stan4bart <-
                                  callbackEnv,
                                  parametric,
                                  bart_args,
-                                 bart_written$env)
+                                 bart_written$env,
+                                 group_readings)
   
   samples <- package_samples(chain_results, colnames(bartData@x), store)
   for (name in names(samples)) 

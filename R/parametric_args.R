@@ -108,6 +108,8 @@ resolve_parametric_args <- function(exprs, values) {
   result["prior"] <- list(complete_prior(result$prior))
   result["prior_aux"] <- list(complete_prior(result$prior_aux, scale = 1))
   refuse_covariance_prior_kind(result$prior_covariance)
+  refuse_infinite_arguments(result$prior_covariance, "prior_covariance")
+  refuse_prior_values(result$prior_covariance, "prior_covariance")
   refuse_covariance_autoscale(result$prior_covariance)
   result
 }
@@ -169,12 +171,20 @@ is_location_value <- function(x) is.numeric(x) || is.logical(x) && all(is.na(x))
 # Refuses a value of a prior that is not a number, which a constructor passes
 # on for some arguments and a list made by hand for all: 'location' may be
 # missing, to be read as 0, and a scale must be positive. The prior on sigma
-# takes one value of each argument, and its t distribution a positive df.
+# takes one value of each argument, and its t distribution a positive df. A
+# covariance prior's numbers are all positive; how many it takes depends on the
+# group terms (refuse_covariance_prior_lengths), and its 'autoscale', one value
+# or several, is refuse_covariance_autoscale()'s.
 refuse_prior_values <- function(prior, argument) {
   if (length(prior) == 0L || !is.list(prior)) return(invisible(NULL))
   need <- function(met, field, what)
     if (!met) stop(prior_constructor_name(prior), "() needs ", what, " ",
                    prior_argument_name(prior, field), call. = FALSE)
+  if (argument == "prior_covariance") {
+    for (field in c("shape", "scale", "regularization", "concentration"))
+      need(length(prior[[field]]) == 0L || is_positive_value(prior[[field]]), field, "a positive")
+    return(invisible(NULL))
+  }
   need(is.null(prior$location) || is_location_value(prior$location), "location", "a numeric")
   # a df of NA is read as 1, and the priors with no df hold NA
   need(is.null(prior$df) || is_location_value(prior$df), "df", "a numeric")
@@ -310,9 +320,6 @@ refuse_shrinkage_arguments <- function(prior) {
     # none is the default scale
     if (!is.null(prior$slab_scale)) need_one("slab_scale")
   } else {
-    need(is.null(prior$location) || is_location_value(prior$location), "a numeric location")
-    # none is the default scale
-    if (!is.null(prior$scale)) need_positive("scale")
     if (prior$dist == "lasso") need_one("df")
     if (prior$dist == "product_normal")
       need(is_positive_value(prior$df) && all(prior$df == round(prior$df)), "whole-number df of at least 1")
@@ -327,10 +334,12 @@ refuse_shrinkage_arguments <- function(prior) {
 refuse_infinite_arguments <- function(prior, argument) {
   if (!is.list(prior) || !is.character(prior$dist)) return(invisible(NULL))
   fields <- c("location", "scale", "global_df", "global_scale", "slab_df",
-              if (argument != "prior" || prior$dist != "t") "df")
+              if (argument != "prior" || prior$dist != "t") "df",
+              if (argument == "prior_covariance") c("shape", "regularization", "concentration"))
   for (field in intersect(fields, names(prior))) if (is.numeric(prior[[field]]) && any(is.infinite(prior[[field]])))
     stop(prior_constructor_name(prior), "() needs a finite ", prior_argument_name(prior, field),
-         if (field == "scale" && prior$dist != "hs_plus") paste0("; for a flat prior use ", argument, " = NULL"),
+         if (field == "scale" && prior$dist != "hs_plus" && argument != "prior_covariance")
+           paste0("; for a flat prior use ", argument, " = NULL"),
          call. = FALSE)
   # exponential() keeps 1 / rate as its scale
   if (prior$dist == "exponential" && isTRUE(prior$scale == 0))

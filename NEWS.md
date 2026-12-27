@@ -662,7 +662,10 @@
   standard deviation. For the old reading, in which the prior applies to the
   predictor as written, use `prior_covariance = decov(autoscale = FALSE)`; a
   value for each term sets them apart. A prior written `rstanarm::decov()` is
-  read in the old way too. `print()` and `summary()` show the prior of each
+  read in the old way too, and the fit warns when that can do harm: a predictor
+  in a group term with a standard deviation under 0.001 or over 1000, or a
+  slope's predictor, such as a calendar year, where 0 is farther from the data
+  than the data are wide. `print()` and `summary()` show the prior of each
   group term and how it read the predictors, and the fit holds it as
   `fit$prior_covariance`. Without an intercept, as in `(0 + year | g)` or
   `(year || g)`, a predictor is scaled and not centered.
@@ -878,6 +881,20 @@
     now give the offset plus the parts that are left.
 
   None of this touches a fit with no `offset` or with `offset_type = "default"`.
+
+* Under `offset_type = "bart"`, `extract()`, `predict()` and `fitted()` with
+  `type = "indiv.bart"` now stop: that part is the offset, and the trees that
+  are still drawn have nothing to do with the fit. A continuous fit now warns
+  when the response less the offset averages more than one standard deviation
+  from 0, as when the offset leaves out the overall level; that makes `sigma`
+  or the group effects' spread too large.
+
+* A `prior_covariance` with an infinite value, or one of 0 or below, now stops
+  with a message. In 0.0-13 it could end the R session or fit without a word.
+
+* A `|` inside a function, as in `I(u | v)` or `as.numeric(u | v)`, is now R's
+  "or", a column like any other, as in `lm()`. 0.0-13 read it as a group term,
+  `u` grouped by `v`.
 
 * With `QR = TRUE`, a `callback` is given the coefficients of your
   predictors, as `extract()` gives them. 0.0-13 gave it those of the rotated

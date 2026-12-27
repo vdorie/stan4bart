@@ -64,7 +64,9 @@ stan4bart(formula,
   in \code{bart_args}. A formula given as a string is read where the call is
   made. Terms that use the \code{\link[lme4]{lmer}}-style grouping syntax
   will be added as parametric, hierarchical varying intercepts and slopes. All
-  other terms will be added as fixed effects. A fixed-effect formula without an
+  other terms will be added as fixed effects. A \code{|} inside a function, as in
+  \code{I(u | v)} or \code{as.numeric(u | v)}, is R's \dQuote{or} and makes no
+  group term. A fixed-effect formula without an
   intercept that holds a factor as a main effect, as in \code{0 + f}, is fit as
   if it had one, with the intercept column dropped: the BART component carries
   the overall level, so \code{0 + f} and \code{f} give the same fit. For the same
@@ -249,9 +251,11 @@ stan4bart(formula,
     gives as \code{"indiv.bart"} in other fits: the BART part, with the overall
     level at the means of the fixed effects' predictors. A function that goes
     with the predictors as given has its level where they are zero; center
-    the predictors first, and use the function that goes with those. Trees are
-    still drawn, and \code{extract} gives them, but nothing else depends on
-    them.
+    the predictors first, and use the function that goes with those. For a
+    continuous response the fit warns when the response less the offset averages
+    more than one standard deviation from 0, a sign that the level is left out.
+    Trees are still drawn, and \code{extract} gives them as \code{"trees"}, but
+    nothing else depends on them, and \code{"indiv.bart"} stops.
   }
   The residual standard deviation of a continuous response is that of the model
   that is left. An offset that is zero on every row replaces the part as any
@@ -470,7 +474,10 @@ stan4bart(formula,
   unless you add \code{autoscale = FALSE}. This is because \code{scale} is a
   multiple of the residual standard deviation, and one number serves the
   intercepts and the slopes. A prior written \code{rstanarm::decov()} is read
-  as \code{rstanarm} reads it, each predictor as written.
+  as \code{rstanarm} reads it, each predictor as written. The fit then warns of
+  a predictor in a group term whose standard deviation is under 0.001 or over
+  1000, and of a slope's predictor, in a term with an intercept, where 0 is
+  farther from the data than the data are wide, as for a calendar year.
 
   With \code{autoscale = FALSE} the prior applies to each predictor exactly as
   written. Use it when you know the size of the slopes in the units of the
