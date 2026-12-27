@@ -195,3 +195,182 @@ local({
   expect_identical(colnames(fit(y ~ bart(z) + us(x))$X), "us(x)")
   expect_identical(colnames(fit(y ~ bart(z) + I(x * sum(diag(m))))$X), "I(x * sum(diag(m)))")
 })
+
+# A call of several parts that is no formula operator is one term, as lm has
+# it, in the fixed part and in bart(); dbarts::bart() is bart()
+local({
+  set.seed(6); n <- 40L
+  d <- data.frame(y = rnorm(n), x = rnorm(n), u = runif(n), g = gl(4L, 10L))
+  d$m <- matrix(rnorm(2L * n), n)
+  twice <- function(a, b) a * b
+  fit <- function(formula) {
+    environment(formula) <- environment()
+    stan4bart(formula, d, chains = 1L, cores = 1L, warmup = 2L, iter = 4L, verbose = -1L, seed = 1L,
+              bart_args = list(n.trees = 3L, keepTrees = TRUE), bart_range = "response")
+  }
+  for (term in c("m[, 1]", "m[, 1, drop = TRUE]", "ifelse(x > 0, x, u)", "`if`(TRUE, x, u)", "twice(x, u)",
+                 "pmin(x, u, 0.5)")) {
+    f <- fit(as.formula(paste("y ~", term, "+ bart(x) + (1 | g)")))
+    expect_identical(colnames(f$X), deparse(str2lang(term)), info = term)
+    expect_equal(unname(predict(f, d[1:5, ])), unname(extract(f)[1:5, ]), info = term)
+    f <- fit(as.formula(paste("y ~ x + bart(", term, ") + (1 | g)")))
+    expect_identical(colnames(f$bartData@x), deparse(str2lang(term)), info = term)
+    expect_equal(unname(predict(f, d[1:5, ])), unname(extract(f)[1:5, ]), info = term)
+  }
+  # values with no column behind them belong to the training rows
+  for (term in c("x[seq_len(40L)]", "d[['x']]", "d[[\"x\"]]")) {
+    f <- fit(as.formula(paste("y ~", term, "+ bart(u) + (1 | g)")))
+    expect_identical(length(colnames(f$X)), 1L, info = term)
+    expect_error(predict(f, d[1:5, ]), "is not a column of the fit's data", info = term)
+  }
+  base <- fit(y ~ x + bart(u) + (1 | g))
+  for (f in list(y ~ x + dbarts::bart(u) + (1 | g), y ~ x + dbarts:::bart(u) + (1 | g))) {
+    other <- fit(f)
+    expect_identical(extract(other), extract(base))
+    expect_identical(unname(predict(other, d[1:5, ])), unname(predict(base, d[1:5, ])))
+  }
+  # another fitting function, or another package's bart(), stops before a fit
+  for (term in c("dbarts::bart2(u)", "dbarts::dbarts(u)", "BART::bart(u)", "bart2(u)"))
+    expect_error(fit(as.formula(paste("y ~ x +", term, "+ (1 | g)"))), "cannot be used in a formula",
+                 info = term)
+  expect_error(fit(y ~ x + dbarts::bart(u, k = 2) + (1 | g)), "'bart_args'")
+  bart2 <- function(x) x
+  expect_identical(colnames(fit(y ~ bart2(x) + bart(u) + (1 | g))$X), "bart2(x)")
+})
+
+# Splines and polynomials, fit and predicted at new rows: the new rows are read
+# by what the fit's rows gave, so a fit on the columns made by hand agrees
+local({
+  set.seed(7); n <- 50L
+  d <- data.frame(y = rnorm(n), x = rnorm(n), u = runif(n), g = gl(5L, 10L))
+  new <- data.frame(x = c(-1, 0.3, 1.2), u = c(0.2, 0.5, 0.9), g = gl(5L, 1L, 3L))
+  fit <- function(formula, data, ...)
+    stan4bart(formula, data, chains = 1L, cores = 1L, warmup = 2L, iter = 4L, verbose = -1L, seed = 1L,
+              bart_args = list(n.trees = 3L, keepTrees = TRUE), bart_range = "response", ...)
+  for (term in c("splines::ns(x, 3)", "splines::bs(x)", "poly(x, 3)")) {
+    basis <- eval(str2lang(term), d)
+    newBasis <- predict(basis, new$x)
+    colnames(basis) <- colnames(newBasis) <- paste0("b", seq_len(ncol(basis)))
+    byHand <- cbind(d, basis); newByHand <- cbind(new, newBasis)
+    columns <- paste(colnames(basis), collapse = " + ")
+    for (part in c("y ~ %s + bart(u) + (1 | g)", "y ~ u + bart(%s) + (1 | g)")) {
+      f <- fit(as.formula(sprintf(part, term)), d, test = new)
+      h <- fit(as.formula(sprintf(part, columns)), byHand, test = newByHand)
+      info <- sprintf(part, term)
+      expect_equal(unname(extract(f)), unname(extract(h)), info = info)
+      expect_equal(unname(predict(f, new)), unname(predict(h, newByHand)), info = info)
+      expect_equal(unname(extract(f, sample = "test")), unname(extract(h, sample = "test")), info = info)
+      expect_equal(unname(predict(f, d[1:4, ])), unname(extract(f)[1:4, ]), info = info)
+    }
+  }
+})
+
+# A wrapper's dots: an offset, weights, subset or treatment is taken as lm takes
+# it, evaluated where it was written
+local({
+  set.seed(8); n <- 40L
+  d <- data.frame(y = rnorm(n), x = rnorm(n), trt = rep(0:1, 20L), g = gl(4L, 10L), v = runif(n))
+  wrapper <- function(...)
+    stan4bart(y ~ x + bart(x + trt) + (1 | g), d, chains = 1L, cores = 1L, warmup = 2L, iter = 4L,
+              verbose = -1L, seed = 1L, bart_args = list(n.trees = 3L, keepTrees = TRUE),
+              bart_range = "response", ...)
+  outer <- function(...) wrapper(...)
+  for (w in list(wrapper, outer)) local({
+    o <- d$v; wt <- d$v + 1; rows <- 1:30; z <- "trt"
+    direct <- wrapper(offset = d$v, weights = d$v + 1, subset = 1:30)
+    through <- w(offset = o, weights = wt, subset = rows)
+    expect_identical(extract(through), extract(direct))
+    expect_error(predict(through, d[1:3, ]), "'o'")
+    expect_identical(predict(through, d[1:3, ], offset = o[1:3]), predict(direct, d[1:3, ], offset = o[1:3]))
+    for (value in list(quote(trt), "trt", quote(z)))
+      expect_identical(eval(bquote(w(treatment = .(value))))$treatment, "trt")
+  })
+  # a name the wrapper alone holds is not found, as with lm
+  only <- function(...) { inner <- d$v; wrapper(...) }
+  for (argument in c("offset", "weights", "subset", "treatment"))
+    expect_error(do.call("only", setNames(list(as.name("inner")), argument)), "inner", info = argument)
+})
+
+# A na.action of the user's is called once, on the frame of every variable, and
+# the model is fitted to what it returns
+local({
+  set.seed(9); n <- 40L
+  d <- data.frame(y = rnorm(n), x = rnorm(n), u = runif(n), g = gl(4L, 10L), h = factor(rep(c("a", "b"), 20L)),
+                  w = runif(n, 0.5, 2), o = rnorm(n))
+  d$m <- matrix(rnorm(2L * n), n)
+  whole <- d
+  d$x[3L] <- NA; d$u[5L] <- NA; d$m[7L, 2L] <- NA; d$g[9L] <- NA; d$w[11L] <- NA; d$o[13L] <- NA
+  d$y[15L] <- NA
+  calls <- 0L
+  own <- function(object) { calls <<- calls + 1L; object[complete.cases(object), ] }
+  fit <- function(data, na.action, ...)
+    stan4bart(y ~ x + h + bart(u + m + h) + (1 | g), data, weights = w, offset = o, na.action = na.action,
+              chains = 1L, cores = 1L, warmup = 2L, iter = 4L, verbose = -1L, seed = 1L,
+              bart_args = list(n.trees = 3L, keepTrees = TRUE), bart_range = "response", ...)
+  results <- function(f) list(extract(f), fitted(f), residuals(f))
+  rows <- d[c(1L, 2L, 20L, 21L), ]
+  a <- fit(d, own, test = rows)
+  expect_identical(calls, 2L) # once for the fit's rows and once for the test rows
+  b <- fit(d, na.omit, test = rows)
+  expect_identical(results(a), results(b))
+  expect_identical(extract(a, sample = "test"), extract(b, sample = "test"))
+  expect_identical(results(fit(d, function(object) na.exclude(object))), results(fit(d, na.exclude)))
+  # values filled in are fitted
+  filled <- d
+  filled$x[3L] <- median(d$x, na.rm = TRUE)
+  fill <- function(object) { object$x[is.na(object$x)] <- median(object$x, na.rm = TRUE); na.omit(object) }
+  expect_identical(results(fit(d, fill)), results(fit(filled, na.omit)))
+  # as are changed values, with the rows as returned, their names lost or not
+  double <- function(object) { object <- na.omit(object); object$x <- 2 * object$x; row.names(object) <- NULL; object }
+  doubled <- d
+  doubled$x <- 2 * d$x
+  expect_equal(unname(results(fit(d, double))[[1L]]), unname(results(fit(doubled, na.omit))[[1L]]))
+  repeated <- function(object) { object <- na.omit(object); object[c(1L, seq_len(nrow(object))), ] }
+  expect_identical(length(fitted(fit(d, repeated))), nrow(na.omit(d)) + 1L)
+  expect_error(fit(d, function(object) object), "only a bart\\(\\) predictor may have")
+  expect_error(fit(d, function(object) object[0L, ]), "dropped every row")
+  expect_error(fit(d, function(object) 1), "must return a data frame")
+  expect_error(fit(d, function(object) object[complete.cases(object), -2L]), "must return the columns")
+})
+
+# A one-column matrix or a Matrix package value is an offset or weights, at the
+# fit, on test rows and in predict()
+local({
+  set.seed(10); n <- 30L
+  d <- data.frame(y = rnorm(n), x = rnorm(n), g = gl(3L, 10L), w = runif(n, 0.5, 2), o = rnorm(n))
+  new <- d[1:4, ]
+  # named apart from the data's columns, which would be read in their place
+  fit <- function(weightValues, offsetValues, ...)
+    stan4bart(y ~ x + bart(x) + (1 | g), d, weights = weightValues, offset = offsetValues, chains = 1L, cores = 1L, warmup = 2L,
+              iter = 4L, verbose = -1L, seed = 1L, bart_args = list(n.trees = 3L, keepTrees = TRUE),
+              bart_range = "response", ...)
+  base <- fit(d$w, d$o, test = new, offset_test = new$o)
+  forms <- list(matrix = function(v) matrix(v), row = function(v) t(v), one = function(v) array(v),
+                Matrix = function(v) Matrix::Matrix(v, ncol = 1L),
+                sparse = function(v) methods::as(v, "sparseVector"))
+  draws <- function(expr) { set.seed(2); expr }
+  for (name in names(forms)) {
+    form <- forms[[name]]
+    f <- fit(form(d$w), form(d$o), test = new, offset_test = form(new$o))
+    expect_identical(extract(f), extract(base), info = name)
+    expect_identical(extract(f, sample = "test"), extract(base, sample = "test"), info = name)
+    expect_identical(draws(predict(f, new, type = "ppd", offset = form(new$o), weights = form(new$w))),
+                     draws(predict(base, new, type = "ppd", offset = new$o, weights = new$w)), info = name)
+    expect_identical(draws(predict(f, type = "ppd", weights = form(d$w))),
+                     draws(predict(base, type = "ppd", weights = d$w)), info = name)
+  }
+  # read on new rows from a matrix column, as the offset argument and offset()
+  d$om <- matrix(d$o)
+  d$wm <- matrix(d$w)
+  new <- d[1:4, ]
+  f <- stan4bart(y ~ x + bart(x) + (1 | g), d, weights = wm, offset = om, chains = 1L, cores = 1L, warmup = 2L,
+                 iter = 4L, verbose = -1L, seed = 1L, bart_args = list(n.trees = 3L, keepTrees = TRUE),
+                 bart_range = "response")
+  g <- stan4bart(y ~ x + bart(x) + (1 | g), d, weights = w, offset = o, chains = 1L, cores = 1L, warmup = 2L,
+                 iter = 4L, verbose = -1L, seed = 1L, bart_args = list(n.trees = 3L, keepTrees = TRUE),
+                 bart_range = "response")
+  expect_identical(predict(f, new), predict(g, new))
+  f <- stan4bart(y ~ x + offset(om) + bart(x) + (1 | g), d, chains = 1L, cores = 1L, warmup = 2L, iter = 4L,
+                 verbose = -1L, seed = 1L, bart_args = list(n.trees = 3L, keepTrees = TRUE), bart_range = "response")
+  expect_equal(unname(predict(f, new)), unname(extract(f)[1:4, ]))
+})
