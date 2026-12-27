@@ -87,8 +87,8 @@ expect_equal(fit_w$mixing, fit$mixing)
 # a planted disagreement is printed as a value, with no star and no key: the
 # same fit with one chain's sigma draws moved apart
 fit <- do.call(fit_stan4bart, c(list(y ~ x1 + bart(xb) + (1 | g)), args))
-sigma_row <- match("aux.1", dimnames(fit$stan)[[1L]])
-fit$stan[sigma_row, , 1L] <- fit$stan[sigma_row, , 1L] + 5
+sigma_row <- match("aux.1", dimnames(fit$parametric)[[1L]])
+fit$parametric[sigma_row, , 1L] <- fit$parametric[sigma_row, , 1L] + 5
 fit$mixing <- fit_mixing(fit)
 expect_true(fit$mixing[["sigma"]] > 1.1)
 expect_true(all(fit$mixing[c("g sd", "fit")] < fit$mixing[["sigma"]]))
@@ -112,7 +112,7 @@ for (case in list(list(form = y ~ x1 + bart(xb) + (1 | g), extra = list(prior = 
   for (column in dimnames(draws)[[1L]])
     expect_identical(fit$mixing[[paste(column, "coef")]], split_rhat(draws[column, , ]), info = column)
   row <- paste0("beta.", match(case$moved, colnames(fit$X)))
-  fit$stan[row, , 1L] <- fit$stan[row, , 1L] + 10 * sd(fit$stan[row, , ])
+  fit$parametric[row, , 1L] <- fit$parametric[row, , 1L] + 10 * sd(fit$parametric[row, , ])
   fit$mixing <- fit_mixing(fit)
   label <- paste(case$moved, "coef")
   expect_true(fit$mixing[[label]] > 1.5, info = label)
@@ -178,7 +178,7 @@ for (store in c("fits", "trees")) {
     fit <- do.call(fit_stan4bart, c(list(form), args[names(args) != "cores"],
                                     list(chains = 2L, store = store)))
     expected <- unblocked_rmse(fit)
-    dims <- dim(fit$stan)[2L:3L]
+    dims <- dim(fit$parametric)[2L:3L]
     expect_identical(dim(fit$fit_rmse), dims)
     expect_identical(dimnames(fit$fit_rmse)$chain, c("chain:1", "chain:2"))
     expect_equal(as.vector(fit$fit_rmse), expected, tolerance = 1e-10, info = store)
@@ -310,10 +310,10 @@ expect_identical(with_test$fit_rmse, fit$fit_rmse)
 # keep_fits = FALSE keeps of the draws sigma's and the covariance factor's
 # alone, the kept fit's rows, and is checked as the kept fit is
 bare <- do.call(fit_stan4bart, c(list(y ~ x1 + bart(xb) + (1 | g)), args, list(keep_fits = FALSE)))
-expect_null(bare$stan)
+expect_null(bare$parametric)
 expect_null(bare$bart_train)
 expect_identical(dimnames(bare$kept_pars)[[1L]], c("aux.1", "beta.1", "theta_L.1"))
-expect_identical(bare$kept_pars, fit$stan[c("aux.1", "beta.1", "theta_L.1"), , , drop = FALSE])
+expect_identical(bare$kept_pars, fit$parametric[c("aux.1", "beta.1", "theta_L.1"), , , drop = FALSE])
 expect_equal(names(bare$mixing), c("sigma", "g sd", "fit", "x1 coef"))
 expect_identical(bare$mixing, fit$mixing)
 expect_identical(bare$fit_rmse, fit$fit_rmse)
@@ -331,11 +331,11 @@ for (form in list(y ~ x1 + bart(xb) + (1 + x2 | g), z ~ x1 + bart(xb) + (1 | g),
   pair <- lapply(c(TRUE, FALSE), function(keep_fits)
     do.call(fit_stan4bart, c(list(form), modifyList(args, list(data = d)),
                              list(keep_fits = keep_fits, save_warmup = TRUE))))
-  rows <- grep("^(aux\\.1|beta\\.|theta_L\\.)", dimnames(pair[[1L]]$stan)[[1L]], value = TRUE)
+  rows <- grep("^(aux\\.1|beta\\.|theta_L\\.)", dimnames(pair[[1L]]$parametric)[[1L]], value = TRUE)
   expect_identical(pair[[2L]]$mixing, pair[[1L]]$mixing, info = info)
   expect_identical(pair[[2L]]$warmup$fit_rmse, pair[[1L]]$warmup$fit_rmse, info = info)
-  expect_identical(pair[[2L]]$kept_pars, pair[[1L]]$stan[rows, , , drop = FALSE], info = info)
-  expect_identical(pair[[2L]]$warmup$kept_pars, pair[[1L]]$warmup$stan[rows, , , drop = FALSE],
+  expect_identical(pair[[2L]]$kept_pars, pair[[1L]]$parametric[rows, , , drop = FALSE], info = info)
+  expect_identical(pair[[2L]]$warmup$kept_pars, pair[[1L]]$warmup$parametric[rows, , , drop = FALSE],
                    info = info)
   expect_identical(extract(pair[[2L]], "fixef", include_warmup = "only"),
                    extract(pair[[1L]], "fixef", include_warmup = "only"), info = info)
@@ -352,7 +352,7 @@ pair <- lapply(c(TRUE, FALSE), function(keep_fits)
                            list(keep_fits = keep_fits, save_warmup = TRUE, callback = callback))))
 rows <- c("aux.1", "beta.1", "theta_L.1", "theta_L.2", "theta_L.3")
 expect_true(dim(pair[[2L]]$kept_pars)[2L] > 100L && dim(pair[[2L]]$warmup$kept_pars)[2L] > 100L)
-expect_identical(pair[[2L]]$kept_pars, pair[[1L]]$stan[rows, , , drop = FALSE])
-expect_identical(pair[[2L]]$warmup$kept_pars, pair[[1L]]$warmup$stan[rows, , , drop = FALSE])
+expect_identical(pair[[2L]]$kept_pars, pair[[1L]]$parametric[rows, , , drop = FALSE])
+expect_identical(pair[[2L]]$warmup$kept_pars, pair[[1L]]$warmup$parametric[rows, , , drop = FALSE])
 expect_identical(pair[[2L]]$mixing, pair[[1L]]$mixing)
 expect_identical(pair[[2L]]$callback, pair[[1L]]$callback)

@@ -72,7 +72,9 @@ stan4bart(formula,
   is R's \dQuote{or} and makes no group term. \pkg{lme4}'s covariance functions,
   as in \code{diag(x | g)}, \code{us(x | g)}, \code{cs(x | g)} and
   \code{ar1(x | g)}, are not read and stop the fit: for \code{us} write
-  \code{(x | g)}, and for \code{diag} of numbers \code{(x || g)}. A fixed-effect formula without an
+  \code{(x | g)}, and for \code{diag} write \code{(x || g)}, which gives the
+  same model where each predictor is a single column of numbers; for a factor it
+  does not. A fixed-effect formula without an
   intercept that holds a factor as a main effect, as in \code{0 + f}, is fit as
   if it had one, with the intercept column dropped: the BART component carries
   the overall level, so \code{0 + f} and \code{f} give the same fit. For the same
@@ -237,11 +239,13 @@ stan4bart(formula,
   relative to a well-tuned fit indicates under-warming, and \code{print} and
   \code{summary} say so when it is above 30.}
   \item{skip}{one or two positive integers. Every \code{skip} sample will be
-  kept, while every other sample will be discarded. If argument is length two,
-  the named elements \code{"bart"} for BART and \code{"stan"} for the
-  parametric part (the name is kept from earlier releases, which ran it in
-  Stan) are used, and any other name is an error. If not named, BART is the
-  first skip element and the parametric part is the second. This argument does
+  kept, while every other sample will be discarded. A single number is used for
+  both parts of the model, BART and the parametric part. In a pair without
+  names the first is for BART and the second for the parametric part. The two
+  can be named, in either order, as in \code{skip = c(bart = 1, parametric =
+  3)}; one that is left out is 1, and any other name is an error. Until 0.0-13
+  \code{parametric} was named \code{stan}, which still works, with a warning
+  once per session, and will be removed in a future release. This argument does
   not impact the number of \code{iter}s returned, unlike a conventional \dQuote{thinning} parameter. The parametric
   element applies to the sampling phase only; warmup keeps one parametric
   transition per sweep so that the parametric block cannot outrun the
@@ -840,12 +844,12 @@ stan4bart(formula,
     other direction of the parametric block mixes freely; that one does not,
     and the random effect standard deviations inherit its autocorrelation.
 
-    The remedy is the \code{"stan"} element of \code{skip}: it takes that many
+    The remedy is the \code{parametric} element of \code{skip}: it takes that many
     parametric transitions per BART sweep and keeps the last, at that multiple
     of the parametric block's cost and no change to the number of draws
     returned. On a 20-group, 100-observations-per-group Gaussian random
-    intercept fit, \code{skip = c(bart = 1, stan = 8)} takes the scale's lag-1
-    autocorrelation from about 0.96 to about 0.77 and \code{stan = 16} to about
+    intercept fit, \code{skip = c(bart = 1, parametric = 8)} takes the scale's lag-1
+    autocorrelation from about 0.96 to about 0.77 and \code{parametric = 16} to about
     0.63, at 1.4x and 2.0x the wall time. How far it has to go tracks how
     strongly the groups are identified, so read the autocorrelation of the fit
     in hand rather than carrying a number over. The wall-time cost is real - a
@@ -1036,6 +1040,12 @@ stan4bart(formula,
   \item{\code{bart_test}}{predicted test values for BART component, when
   applicable; likewise absent under \code{store = "trees"}}
   \item{\code{bart_varcount}}{BART variable counts}
+  \item{\code{parametric}}{draws of the parametric part, an array of parameters
+  by iterations by chains; absent when \code{keep_fits = FALSE}. Until 0.0-13
+  it was named \code{stan}, here and in \code{warmup}. \code{fit$stan} and
+  \code{fit$warmup$stan} still work, with a warning once per session, and will
+  be removed in a future release; \code{names(fit)} has the new name alone. A
+  fit saved by an earlier version can be read by either name}
   \item{\code{sigma}}{samples of residual standard error; not present for
   binary outcomes}
   \item{\code{k}}{samples of the leaf sensitivity parameter; only present when
@@ -1090,8 +1100,8 @@ stan4bart(formula,
   diagnostic; a high \code{mean_leapfrog} relative to a well-tuned fit
   indicates under-warming (see the \code{warmup} argument above) - a
   warmup-end \code{snapshot} of the parametric draw, and a \code{trace} (a
-  thinned warmup trace of the monitored scalars: the parametric \code{stan}
-  rows and the BART \code{sigma}) for a qualitative where-did-it-stabilize
+  thinned warmup trace of the monitored scalars: the rows of
+  \code{parametric} and the BART \code{sigma}) for a qualitative where-did-it-stabilize
   plot}
   \item{\code{range.bart}}{for a continuous response, the pair
   \code{c(lower, upper)} the BART component is calibrated to, the same for

@@ -164,17 +164,17 @@ stan4bart_fit_chains <- function(control.bart, data.bart, model.bart, data.stan,
       if (isTRUE(control.common$save_warmup)) {
         # opt-in: keep the full per-draw warmup, historical behavior
         results[[chain]]$warmup <- warmup_run
-      } else if (!is.null(warmup_run$stan)) {
+      } else if (!is.null(warmup_run$parametric)) {
         # default: a thinned trace of the monitored scalars (parametric rows +
         # BART sigma) plus a warmup-end snapshot; the n x warmup bart_train
         # block is discarded. k thins to ~50-100 surviving rows. Slot names
         # avoid the "warmup" prefix so `$warmup` cannot partial-match them.
-        n_warmup <- dim(warmup_run$stan)[2L]
+        n_warmup <- dim(warmup_run$parametric)[2L]
         keep_cols <- seq.int(1L, n_warmup, by = ceiling(n_warmup / 100))
         results[[chain]]$trace <- list(
-          stan  = warmup_run$stan[, keep_cols, drop = FALSE],
+          parametric = warmup_run$parametric[, keep_cols, drop = FALSE],
           sigma = if (!is.null(warmup_run$bart$sigma)) warmup_run$bart$sigma[keep_cols] else NULL)
-        results[[chain]]$snapshot <- warmup_run$stan[, n_warmup]
+        results[[chain]]$snapshot <- warmup_run$parametric[, n_warmup]
       }
     }
     rm(warmup_runs, warmup_run)
@@ -808,19 +808,25 @@ stan4bart_fit <-
   warmup <- as.integer(warmup)
   if (!is.numeric(skip) || length(skip) < 1L || length(skip) > 2L || any(skip <= 0))
     stop("'skip' must be one or two positive integers")
-  unknown <- setdiff(names(skip)[nzchar(names(skip))], c("bart", "stan"))
+  if ("stan" %in% names(skip)) {
+    if ("parametric" %in% names(skip))
+      stop("'skip' names both 'parametric' and 'stan', its old name; give 'parametric' alone", call. = FALSE)
+    warn_stan_name("stan_skip", "'stan' in 'skip'", "'parametric', as in skip = c(bart = 1, parametric = 3)")
+    names(skip)[names(skip) %in% "stan"] <- "parametric"
+  }
+  unknown <- setdiff(names(skip)[nzchar(names(skip))], c("bart", "parametric"))
   if (length(unknown) > 0L)
     stop("'skip' has unrecognized name", if (length(unknown) > 1L) "s" else "", ": ",
-         paste0("'", unknown, "'", collapse = ", "), "; it accepts 'bart' and 'stan'", call. = FALSE)
-  if (!is.null(names(skip)) && any(c("bart", "stan") %in% names(skip))) {
+         paste0("'", unknown, "'", collapse = ", "), "; it accepts 'bart' and 'parametric'", call. = FALSE)
+  if (!is.null(names(skip)) && any(c("bart", "parametric") %in% names(skip))) {
     skip.bart <- if ("bart" %in% names(skip)) skip[["bart"]] else 1L
-    skip.stan <- if ("stan" %in% names(skip)) skip[["stan"]] else 1L
+    skip.parametric <- if ("parametric" %in% names(skip)) skip[["parametric"]] else 1L
   } else {
     skip.bart <- skip[1L]
-    skip.stan <- if (length(skip) > 1L) skip[2L] else skip[1L]
+    skip.parametric <- if (length(skip) > 1L) skip[2L] else skip[1L]
   }
   skip.bart <- as.integer(skip.bart)
-  skip.stan <- as.integer(skip.stan)
+  skip.parametric <- as.integer(skip.parametric)
   
   if (!is.numeric(chains) || length(chains) != 1L || chains <= 0)
     stop("'chains' must be a positive integer")
@@ -1012,7 +1018,7 @@ stan4bart_fit <-
 
   control.stan <- list(
     init_r = stan_args[["init_r"]] %ORifNULL% 2.0,
-    skip = skip.stan,
+    skip = skip.parametric,
     ridge_move = as.integer(ridge_move),
     level_move = as.integer(level_move),
     adapt_gamma = NULL,

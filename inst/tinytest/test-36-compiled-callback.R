@@ -20,7 +20,7 @@ fit_continuous <- function(...)
 fit_binary <- function(...)
   stan4bart(yb ~ bart(. - g.1 - g.2 - X4 - z - y) + X4 + z + (1 | g.2), df[1:80, ], verbose = -1L,
             chains = 2L, warmup = warmup, iter = 10L, seed = 4L, bart_args = list(n.trees = 11L), ...)
-draws <- function(fit) fit[c("bart_train", "bart_test", "bart_varcount", "stan", "fit_rmse")]
+draws <- function(fit) fit[c("bart_train", "bart_test", "bart_varcount", "parametric", "fit_rmse")]
 test_callback <- function(kind) .Call(stan4bart:::C_stan4bart_testCallback, kind)
 
 # the copy callback's values: what it reads from the draw, the value its
@@ -211,10 +211,10 @@ for (keep_fits in c(TRUE, FALSE)) {
   expect_identical(compiled$warmup$callback, in_r$warmup$callback, info = keep_fits)
 }
 kept <- fit_continuous(QR = TRUE, callback = parameters, save_warmup = TRUE)
-expect_identical(unname(kept$callback[, , ]), unname(kept$stan))
-expect_identical(unname(kept$warmup$callback[, , ]), unname(kept$warmup$stan))
-rows <- grep("^beta\\.", rownames(kept$stan))
+expect_identical(unname(kept$callback[, , ]), unname(kept$parametric))
+expect_identical(unname(kept$warmup$callback[, , ]), unname(kept$warmup$parametric))
+rows <- grep("^beta\\.", rownames(kept$parametric))
 expect_identical(unname(kept$callback[rows, , ]), unname(extract(kept, "fixef", combine_chains = FALSE)))
 bare <- fit_continuous(QR = TRUE, keep_fits = FALSE)
-expect_identical(bare$kept_pars, kept$stan[rownames(bare$kept_pars), , , drop = FALSE])
+expect_identical(bare$kept_pars, kept$parametric[rownames(bare$kept_pars), , , drop = FALSE])
 expect_identical(bare$mixing, kept$mixing)

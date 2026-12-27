@@ -67,7 +67,7 @@ extern "C" {
 /// The values are those an R callback is passed: the BART fits less the
 /// draw's offset, so the BART part of the expected value, on the linear
 /// predictor's scale; the row of parametric values, diagnostics first, which
-/// stan4bart stores as fit$stan; and the chain and iteration, both counted
+/// stan4bart stores as fit$parametric; and the chain and iteration, both counted
 /// from 0 as C and C++ count, the iteration over the fit with the warmup draws
 /// first. An R callback is passed the same two values counted from 1.
 typedef struct stan4bart_draw_t {

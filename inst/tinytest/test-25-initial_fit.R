@@ -128,7 +128,7 @@ local({
                    verbose = -1L, chains = 2L, warmup = 10L, iter = 20L, seed = 5L,
                    bart_args = list(n.trees = 5L))
   for (i in 1:2) {
-    expect_identical(unname(fit$stan[, , i]), unname(direct[[i]]$sample$stan))
+    expect_identical(unname(fit$parametric[, , i]), unname(direct[[i]]$sample$parametric))
     expect_identical(unname(fit$bart_train[, , i]), unname(direct[[i]]$sample$bart$train))
   }
 })
@@ -1003,7 +1003,7 @@ local({
                    verbose = -1L, chains = 2L, warmup = 10L, iter = 20L, seed = 5L,
                    bart_args = list(n.trees = 5L))
   for (i in 1:2)
-    expect_identical(unname(fit$stan[, , i]), unname(direct[[i]]$sample$stan))
+    expect_identical(unname(fit$parametric[, , i]), unname(direct[[i]]$sample$parametric))
 })
 
 # a formula held in a variable fits, for both families, and the initial fit

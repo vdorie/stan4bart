@@ -19,7 +19,7 @@
 # TIERS) plus a new large-n-RE tier (n=1e5 continuous, q=1000 random-intercept
 # levels) reproducing perf-review.md's 69->28 ms knee. The warmup grid
 # {20,50,100,200,400,1000} traces that knee; on the small reference tiers it is
-# cheap and uniform. Single chain, single core; keep_fits = TRUE (fit$stan
+# cheap and uniform. Single chain, single core; keep_fits = TRUE (fit$parametric
 # carries the parametric draws only when samples are stored, and it matches how
 # perf-review.md measured the knee).
 #
@@ -82,7 +82,7 @@ tier_n_q <- function(tier_name) {
 ## LITERAL-formula dispatch by shape (the bart()/bar-term detection walks the
 ## unevaluated call - see record-posterior-baselines.R:simulate_continuous - so
 ## each formula must be written out, not passed in a variable). Single chain,
-## single core, keep_fits = TRUE (fit$stan is populated only when samples store).
+## single core, keep_fits = TRUE (fit$parametric is populated only when samples store).
 fit_at <- function(tier_data, warmup, iter, seed, n.trees = 50L) {
   data <- tier_data$df
   weights_vec <- if (!is.null(tier_data$weights_col)) data[[tier_data$weights_col]] else NULL

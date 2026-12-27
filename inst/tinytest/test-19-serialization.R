@@ -303,7 +303,7 @@ local({
 local({
   bare <- fit_kept(df, 2L, keep_fits = FALSE)
   trees <- fit_kept(df, 2L, store = "trees")
-  expect_null(bare$stan)
+  expect_null(bare$parametric)
   expect_identical(predict(bare, df, type = "indiv.bart", combine_chains = FALSE),
                    predict(trees, df, type = "indiv.bart", combine_chains = FALSE))
   expect_identical(predict(bare, type = "indiv.bart"), predict(trees, type = "indiv.bart"))
@@ -324,7 +324,7 @@ local({
     expect_error(draws_of(bare, include_warmup = include_warmup),
                  "as.array() and as.matrix() read the fit's draws, which keep_fits = FALSE does not store",
                  fixed = TRUE)
-  for (type in c("ranef", "varcount", "stan"))
+  for (type in c("ranef", "varcount", "parametric"))
     expect_error(extract(bare, type), unstored("extract", type), fixed = TRUE)
   expect_identical(predict(bare, df, type = "indiv.fixef"), predict(trees, df, type = "indiv.fixef"))
   expect_identical(predict(bare, type = "indiv.fixef"), predict(trees, type = "indiv.fixef"))

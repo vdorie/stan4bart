@@ -72,7 +72,7 @@ local({
   fit <- stan4bart(y ~ x1 + x2 + bart(xb), df, prior = normal(c(500, -3), 1e4, autoscale = FALSE),
                    chains = 1L, cores = 1L, iter = 20L, warmup = 10L, seed = 7L, verbose = -1L,
                    bart_args = list(n.trees = 5L))
-  rows <- fit$stan[, , 1L]
+  rows <- fit$parametric[, , 1L]
   z_beta <- rows[c("z_beta.1", "z_beta.2"), ]
   beta <- rows[c("beta.1", "beta.2"), ]
   expect_true(max(abs(z_beta - (beta - c(500, -3)) / 1e4)) < 1e-12, info = "raw z_beta rows")

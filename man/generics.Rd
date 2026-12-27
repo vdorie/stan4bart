@@ -16,7 +16,7 @@
 \method{extract}{stan4bartFit}(
   object,
   type = c("ev", "ppd", "fixef", "indiv.fixef", "ranef", "indiv.ranef",
-           "indiv.bart", "sigma", "Sigma", "k", "varcount", "stan",
+           "indiv.bart", "sigma", "Sigma", "k", "varcount", "parametric",
            "trees", "callback"),
   sample = c("train", "test"),
   combine_chains = TRUE,
@@ -27,7 +27,7 @@
 \method{fitted}{stan4bartFit}(
   object,
   type = c("ev", "ppd", "fixef", "indiv.fixef", "ranef", "indiv.ranef",
-           "indiv.bart", "sigma", "Sigma", "k", "varcount", "stan",
+           "indiv.bart", "sigma", "Sigma", "k", "varcount", "parametric",
            "callback"),
   sample = c("train", "test"),
   sample_new_levels = TRUE,
@@ -172,10 +172,11 @@
       \code{combine_chains} is \code{FALSE}). Several terms on one grouping factor are independent, so each has its own; they
       are named as in \code{lme4::VarCorr()}, \code{g} and \code{g.1} for
       \code{(x || g)}
-      \item \code{"stan"} - raw matrix or array of the parametric component's
-      sampled transformed parameters (named \code{"stan"} for historical
-      reasons; the parametric component is now sampled with a gradient-based
-      WALNUTS sampler rather than Stan's NUTS).
+      \item \code{"parametric"} - raw matrix or array of the parametric
+      part's draws, one row for each parameter: the \code{parametric}
+      component of the fit. Until 0.0-13 this type was \code{"stan"}, which
+      still works, with a warning once per session, and will be removed in a
+      future release
       \item \code{"trees"} - a data frame of flatted trees; see the subsection
       on extracted trees in \code{\link[dbarts]{bart}} and note that stan4bart variable
       names can be found in the \code{bartData@x} element of a fitted stan4bart

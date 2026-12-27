@@ -26,9 +26,9 @@ df$y <- with(df, sin(3 * x1) + x2 + 0.5 * x + rnorm(6L)[g] + rnorm(n, sd = 0.3))
 if (at_home() && identical(dbarts:::buildInfo()$mode, "reference") &&
     identical(Sys.info()[["sysname"]], "Darwin") && identical(R.version$arch, "aarch64")) {
   pinned <- function(fit) {
-    draws <- c(1L, dim(fit$stan)[2L])
-    rows <- intersect(c("aux.1", "beta.1"), rownames(fit$stan))
-    c(fit$bart_train[c(1L, 25L, 50L, 75L, 100L), draws, ], fit$stan[rows, draws, ])
+    draws <- c(1L, dim(fit$parametric)[2L])
+    rows <- intersect(c("aux.1", "beta.1"), rownames(fit$parametric))
+    c(fit$bart_train[c(1L, 25L, 50L, 75L, 100L), draws, ], fit$parametric[rows, draws, ])
   }
   # A failure names how far the pin moved, which tells a last-bit difference
   # between machines from a change in the draws.

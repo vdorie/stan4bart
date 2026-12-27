@@ -158,7 +158,7 @@ for (column in c("s", "t")) {
               chains = 2, warmup = 20, iter = 30, seed = 2, bart_args = list(n.trees = 5)),
     warning = function(w) if (startsWith(conditionMessage(w), "lme4 is not installed"))
       invokeRestart("muffleWarning"))
-  theta <- fit$stan[grep("^theta_L\\.", rownames(fit$stan)), , ]
+  theta <- fit$parametric[grep("^theta_L\\.", rownames(fit$parametric)), , ]
   theta <- matrix(theta, 3L)
   set.seed(5)
   effects <- predict(fit, new, type = "indiv.ranef")

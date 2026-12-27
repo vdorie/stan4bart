@@ -490,12 +490,12 @@ stan4bart <-
   for (name in names(samples)) 
     result[[name]] <- samples[[name]]
   
-  if (!is.null(result$stan)) {
-    stan_par_names <- dimnames(result$stan)[[1L]]
-    diagnostic_names <- stan_par_names[endsWith(stan_par_names, "__")]
+  if (!is.null(result$parametric)) {
+    parameter_names <- dimnames(result$parametric)[[1L]]
+    diagnostic_names <- parameter_names[endsWith(parameter_names, "__")]
     
-    upar_names <- stan_par_names[grepl("^(?:gamma|z_beta|global|local|caux|one_over_lambda|z_b|z_T|rho|zeta|tau|aux_unscaled)\\.", stan_par_names, perl = TRUE)]
-    tpar_names <- setdiff(stan_par_names, c(diagnostic_names, upar_names))
+    upar_names <- parameter_names[grepl("^(?:gamma|z_beta|global|local|caux|one_over_lambda|z_b|z_T|rho|zeta|tau|aux_unscaled)\\.", parameter_names, perl = TRUE)]
+    tpar_names <- setdiff(parameter_names, c(diagnostic_names, upar_names))
     
     result$par_names <- list(diagnostic = diagnostic_names, upar = upar_names, tpar = tpar_names)
     
@@ -520,8 +520,8 @@ check_sampler_diagnostics <- function(object, parametric, n_upars)
   # (inst/include/walnutpie/concepts.hpp) surfaces only position/lp/step_size/
   # diag_inv_mass, so divergent__/treedepth__/energy__ are written as
   # constant-zero Stan-layout placeholders by WalnutsSampler::run
-  # (src/walnuts_sampler.cpp) purely so result$stan keeps its Stan-era row
-  # names; they carry no signal to check. object$diagnostics (the field this
+  # (src/walnuts_sampler.cpp) purely so result$parametric keeps its Stan-era
+  # row names; they carry no signal to check. object$diagnostics (the field this
   # function historically read) was never actually populated even under
   # Stan, so every check below was already unreachable dead code. Dropped
   # (docs/design/walnuts.md); kept as a documented no-op call site
@@ -582,7 +582,7 @@ package_samples <- function(chain_results, bart_var_names, store = "fits") {
   # object; the kept trees reproduce it on demand (getBartSampler ->
   # predictBART, generics.R). The draw/chain counts still come off the per-chain
   # blocks, which the C sampler returns regardless, so the rest of the assembly
-  # is unchanged; varcount and the parametric "stan" block are always kept.
+  # is unchanged; varcount and the parametric draws are always kept.
   if (!is.null(chain_results[[1L]]$sample$bart$train)) {
     n_obs <- dim(chain_results[[1L]]$sample$bart$train)[1L]
     n_samples <- dim(chain_results[[1L]]$sample$bart$train)[2L]
@@ -664,26 +664,26 @@ package_samples <- function(chain_results, bart_var_names, store = "fits") {
     }
   }
 
-  # treat stan as a big array with no processing, until someone asks
-  if (!is.null(chain_results[[1L]]$sample$stan)) {
-    stan_par_names <- dimnames(chain_results[[1L]]$sample$stan)[[1L]]
-    n_samples <- dim(chain_results[[1L]]$sample$stan)[2L]
-    n_stan_pars <- length(stan_par_names)
+  # treat the parametric draws as a big array with no processing, until someone asks
+  if (!is.null(chain_results[[1L]]$sample$parametric)) {
+    parameter_names <- dimnames(chain_results[[1L]]$sample$parametric)[[1L]]
+    n_samples <- dim(chain_results[[1L]]$sample$parametric)[2L]
+    n_parameters <- length(parameter_names)
   
-    result$stan <- array(sapply(seq_len(n_chains), function(i_chains)
-                                chain_results[[i_chains]]$sample$stan),
-                         dim = c(n_stan_pars, n_samples, n_chains),
-                         dimnames = list(parameters = stan_par_names, iterations = NULL, chain = chain_names))
+    result$parametric <- array(sapply(seq_len(n_chains), function(i_chains)
+                                 chain_results[[i_chains]]$sample$parametric),
+                               dim = c(n_parameters, n_samples, n_chains),
+                               dimnames = list(parameters = parameter_names, iterations = NULL, chain = chain_names))
     if (!is.na(n_warmup) && n_warmup > 0L) {
-      warmup$stan <- array(sapply(seq_len(n_chains), function(i_chains)
-                            chain_results[[i_chains]]$warmup$stan),
-                          dim = c(n_stan_pars, n_warmup, n_chains),
-                          dimnames = list(parameters = stan_par_names, iterations = NULL, chain = chain_names))
+      warmup$parametric <- array(sapply(seq_len(n_chains), function(i_chains)
+                                   chain_results[[i_chains]]$warmup$parametric),
+                                 dim = c(n_parameters, n_warmup, n_chains),
+                                 dimnames = list(parameters = parameter_names, iterations = NULL, chain = chain_names))
     }
   }
 
   # keep_fits = FALSE keeps of the parametric draws sigma, the fixed
-  # coefficients and the covariance factor alone, in the stan block's layout
+  # coefficients and the covariance factor alone, in the layout of all of them
   if (!is.null(chain_results[[1L]]$sample$kept_pars)) {
     kept_names <- dimnames(chain_results[[1L]]$sample$kept_pars)[[1L]]
     bind_kept <- function(phase, n_draws)
@@ -753,12 +753,12 @@ package_samples <- function(chain_results, bart_var_names, store = "fits") {
     }
 
     if (!is.null(chain_results[[1L]]$trace)) {
-      tr_stan <- chain_results[[1L]]$trace$stan
-      n_tr <- ncol(tr_stan)
-      adaptation$trace <- list(stan = array(
-        sapply(seq_len(n_chains), function(i_chains) chain_results[[i_chains]]$trace$stan),
-        dim = c(nrow(tr_stan), n_tr, n_chains),
-        dimnames = list(parameters = rownames(tr_stan), iterations = NULL, chain = chain_names)))
+      tr_parametric <- chain_results[[1L]]$trace$parametric
+      n_tr <- ncol(tr_parametric)
+      adaptation$trace <- list(parametric = array(
+        sapply(seq_len(n_chains), function(i_chains) chain_results[[i_chains]]$trace$parametric),
+        dim = c(nrow(tr_parametric), n_tr, n_chains),
+        dimnames = list(parameters = rownames(tr_parametric), iterations = NULL, chain = chain_names)))
       if (!is.null(chain_results[[1L]]$trace$sigma)) {
         adaptation$trace$sigma <- matrix(
           sapply(seq_len(n_chains), function(i_chains) chain_results[[i_chains]]$trace$sigma),

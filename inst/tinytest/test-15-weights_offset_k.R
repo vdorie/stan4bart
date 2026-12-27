@@ -850,7 +850,7 @@ local({
     expect_identical(a$offset, b$offset, info = info)
     expect_identical(a$weights, b$weights, info = info)
     expect_identical(a$range.bart, b$range.bart, info = info)
-    expect_identical(a$stan, b$stan, info = info)
+    expect_identical(a$parametric, b$parametric, info = info)
     expect_identical(a$bart_train, b$bart_train, info = info)
   }
   formula <- y ~ x + (1 | g) + bart(u + v)
@@ -861,8 +861,8 @@ local({
   same(tryCatch(short(formula, d, weights = wi, offset = od), error = conditionMessage),
        as_double, "weights")
   # PRECONDITION: the offset and the weights reach the draws
-  expect_false(identical(as_double$stan, short(formula, d, weights = wd)$stan))
-  expect_false(identical(as_double$stan, short(formula, d, offset = od)$stan))
+  expect_false(identical(as_double$parametric, short(formula, d, weights = wd)$parametric))
+  expect_false(identical(as_double$parametric, short(formula, d, offset = od)$parametric))
   # the expected value holds the offset
   ev <- extract(short(formula, d, offset = oi), "ev")
   parts <- extract(short(formula, d, offset = oi), "indiv.fixef") +

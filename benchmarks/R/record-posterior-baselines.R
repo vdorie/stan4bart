@@ -261,20 +261,20 @@ fit_tier <- function(tier_data, control, mcmc_seed) {
 ## pervasive divergences - a momentarily-low accept_stat with no divergences
 ## is ordinary NUTS noise, not this failure.
 chain_health <- function(fit, tail_frac = 0.2, accept_floor = 0.3, divergent_ceiling = 0.5) {
-  nms <- dimnames(fit$stan)[[1L]]
+  nms <- dimnames(fit$parametric)[[1L]]
   accept_idx <- match("accept_stat__", nms)
   div_idx <- match("divergent__", nms)
-  n_chains <- dim(fit$stan)[3L]
+  n_chains <- dim(fit$parametric)[3L]
   # The WALNUTS default storage policy drops the constant-zero accept_stat__ /
   # divergent__ placeholder rows (docs/plans/sample-storage.md); with no
   # divergence signal to read, every chain is healthy by construction.
   if (is.na(accept_idx) || is.na(div_idx))
     return(rep(TRUE, n_chains))
-  n_iter <- dim(fit$stan)[2L]
+  n_iter <- dim(fit$parametric)[2L]
   tail_idx <- seq.int(max(1L, floor(n_iter * (1 - tail_frac)) + 1L), n_iter)
   vapply(seq_len(n_chains), function(cc) {
-    accept_tail <- fit$stan[accept_idx, tail_idx, cc]
-    div_tail <- fit$stan[div_idx, tail_idx, cc]
+    accept_tail <- fit$parametric[accept_idx, tail_idx, cc]
+    div_tail <- fit$parametric[div_idx, tail_idx, cc]
     mean(accept_tail) >= accept_floor && mean(div_tail) <= divergent_ceiling
   }, logical(1L))
 }

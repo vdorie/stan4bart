@@ -28,7 +28,7 @@ fit_with <- function(formula, weights, held, args = list()) {
   eval(as.call(c(as.list(call), list(weights = as.name(weights)), args)))
 }
 expect_same_draws <- function(fit, reference, info) {
-  expect_identical(fit$stan, reference$stan, info = info)
+  expect_identical(fit$parametric, reference$parametric, info = info)
   expect_identical(fit$bart_train[!out, , ], reference$bart_train[!out, , ], info = info)
   expect_equal(fit$bart_train[out, , ], reference$bart_train[out, , ], tolerance = 1e-6, info = info)
 }

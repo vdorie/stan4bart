@@ -1197,7 +1197,7 @@ extern "C" {
     
     SEXP resultExpr = PROTECT(rc_newList(numChains));
     ++protectCount;
-    // per chain, list(stan, bart, kept_pars, callback, fit_rmse): the
+    // per chain, list(parametric, bart, kept_pars, callback, fit_rmse): the
     // first two where the fits are kept, the kept parametric rows where they
     // are not and the model has any, and the callback's where there is one
     const bool hasCallback = callbackResults != R_NilValue;
@@ -1210,14 +1210,14 @@ extern "C" {
       SEXP namesExpr = PROTECT(rc_newCharacter(length));
       std::size_t i = 0;
       if (sampler.keepFits) {
-        SEXP stanExpr = createStanResultsExpr(chain.sampler->sample_writer);
-        SET_VECTOR_ELT(chainExpr, i, stanExpr);
+        SEXP parametricExpr = createStanResultsExpr(chain.sampler->sample_writer);
+        SET_VECTOR_ELT(chainExpr, i, parametricExpr);
         // the sampler's own rows stay as it reads them
         if (!sampler.coefficientMap.empty())
           for (std::size_t j = 0; j < chain.sampler->sample_writer.num_samples; ++j)
             copyOnUserScale(sampler, chain.sampler->parameterRow(j),
-                            REAL(stanExpr) + j * sampler.parameterNames.size());
-        SET_STRING_ELT(namesExpr, i++, Rf_mkChar("stan"));
+                            REAL(parametricExpr) + j * sampler.parameterNames.size());
+        SET_STRING_ELT(namesExpr, i++, Rf_mkChar("parametric"));
         SET_VECTOR_ELT(chainExpr, i, VECTOR_ELT(bartResultsExpr, c));
         SET_STRING_ELT(namesExpr, i++, Rf_mkChar("bart"));
       }
@@ -1250,7 +1250,7 @@ extern "C" {
     
     // the bart initial summary prints during creation under a verbose
     // control; only the parametric control and the user offset remain here
-    Rprintf("stan control:\n");
+    Rprintf("parametric control:\n");
     printStanControl(sampler.stanControl);
 
     if (sampler.userOffset != NULL) {

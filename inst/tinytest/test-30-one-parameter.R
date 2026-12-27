@@ -27,8 +27,8 @@ for (chains in 1:2) {
       expect_equal(dimnames(fit$adaptation$inv_mass)$chain, paste0("chain:", seq_len(chains)),
                    info = lab)
       expect_equal(dim(fit$adaptation$snapshot), c(n_par, chains), info = lab)
-      expect_equal(dim(fit$stan)[3L], chains, info = lab)
-      expect_equal(dim(fit$adaptation$trace$stan)[c(1L, 3L)], c(n_par, chains), info = lab)
+      expect_equal(dim(fit$parametric)[3L], chains, info = lab)
+      expect_equal(dim(fit$adaptation$trace$parametric)[c(1L, 3L)], c(n_par, chains), info = lab)
       expect_true(all(is.finite(fitted(fit))), info = lab)
     }
   }

@@ -162,7 +162,7 @@ expect_identical(fits$on$adaptation$step_size, fits$off$adaptation$step_size)
 for (chain in 1:2) {
   expect_true(any(fits$on$bart_train[, 1L, chain] != fits$off$bart_train[, 1L, chain]),
               info = paste("chain", chain))
-  expect_true(fits$on$stan["b.1", 1L, chain] != fits$off$stan["b.1", 1L, chain],
+  expect_true(fits$on$parametric["b.1", 1L, chain] != fits$off$parametric["b.1", 1L, chain],
               info = paste("chain", chain))
 }
 # on by default
@@ -196,7 +196,7 @@ for (name in names(unmoved)) {
   on <- with_level_move(TRUE, unmoved[[name]]())
   off <- with_level_move(FALSE, unmoved[[name]]())
   expect_identical(on$bart_train, off$bart_train, info = name)
-  expect_identical(on$stan, off$stan, info = name)
+  expect_identical(on$parametric, off$parametric, info = name)
 }
 # an offset that is added keeps the move, and so does one in place of the fixed
 # effects, which leaves the intercepts and the forest
@@ -216,7 +216,7 @@ local({
   df$y <- with(df, sin(3 * x1) + x2 + 0.5 * x + rnorm(10L)[g] + rnorm(n, sd = 0.1))
   fit <- stan4bart(y ~ bart(x1 + x2) + x + (1 | g), df, verbose = -1L, chains = 1L, cores = 1L,
                    warmup = 100L, iter = 400L, seed = 1L, bart_args = list(n.trees = 20L))
-  level <- colMeans(fit$stan[grepl("^b\\.", rownames(fit$stan)), , 1L])
+  level <- colMeans(fit$parametric[grepl("^b\\.", rownames(fit$parametric)), , 1L])
   autocorrelation <- acf(level, lag.max = 1L, plot = FALSE)$acf[2L]
   expect_true(autocorrelation < 0.3, info = sprintf("lag-1 autocorrelation %.3f", autocorrelation))
 })

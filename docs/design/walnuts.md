@@ -400,12 +400,12 @@ n_leapfrog, or energy hook at all - re-verified against the freshly-vendored
 headers at C1, not assumed from the bairrtt-era snapshot. So all three checks are
 lost categorically, not case-by-case. `WalnutsSampler::run` still writes
 `stepsize__`/`treedepth__`/`n_leapfrog__`/`divergent__`/`energy__` rows, but as constant
-zero - a Stan-row-layout placeholder so `result$stan`'s dimnames are unchanged, not real
+zero - a Stan-row-layout placeholder so `result$parametric`'s dimnames are unchanged, not real
 diagnostics.
 `check_sampler_diagnostics` (R/stan4bart.R) is now a documented no-op: inspecting
 the actual pre-WALNUTS code turned up that `object$diagnostics` - the field every
 one of its checks read - was never populated in the first place (the real data
-lives in `result$stan`, keyed by a `"parameters"` dimname, not a `"diagnostic"`
+lives in `result$parametric`, keyed by a `"parameters"` dimname, not a `"diagnostic"`
 one), so every check had already been unreachable dead code before this arc
 touched it. The function is kept (rather than deleted) as a single documented
 call site, in case WALNUTS or a future handler grows a real diagnostic to plug in.

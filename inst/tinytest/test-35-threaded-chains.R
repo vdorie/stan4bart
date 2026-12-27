@@ -25,7 +25,7 @@ fit_continuous <- function(..., seed = 4L, verbose = -1L, bart_args = list(n.tre
 fit_binary <- function(..., seed = 4L, verbose = -1L, bart_args = list(n.trees = 11L))
   stan4bart(yb ~ bart(. - g.1 - g.2 - X4 - z - y) + X4 + z + (1 | g.2), df, verbose = verbose,
             warmup = 5L, iter = 10L, seed = seed, bart_args = bart_args, ...)
-draws <- function(fit) fit[c("bart_train", "bart_varcount", "stan")]
+draws <- function(fit) fit[c("bart_train", "bart_varcount", "parametric")]
 # TRUE when every pair of chains differs somewhere in the block
 chains_differ <- function(block) {
   chain <- function(i) if (length(dim(block)) == 3L) block[, , i] else block[, i]
@@ -42,12 +42,12 @@ one <- fit_continuous(chains = 1L, cores = 1L)
 for (cores in 1:2) {
   four <- fit_continuous(chains = 4L, cores = cores)
   expect_identical(four$bart_train[, , 1L], one$bart_train[, , 1L])
-  expect_identical(four$stan[, , 1L], one$stan[, , 1L])
+  expect_identical(four$parametric[, , 1L], one$parametric[, , 1L])
 }
 # and chain c is the same whatever the chain count
 two <- fit_continuous(chains = 2L, cores = 2L)
 expect_identical(three$bart_train[, , 2L], two$bart_train[, , 2L])
-expect_identical(three$stan[, , 2L], two$stan[, , 2L])
+expect_identical(three$parametric[, , 2L], two$parametric[, , 2L])
 
 # Each chain's BART part draws under its own parametric part's residual
 # standard deviation (aux.1): the BART sigma recorded at each draw is the aux.1
@@ -56,25 +56,25 @@ expect_identical(three$stan[, , 2L], two$stan[, , 2L])
 warmup_trace <- three$adaptation$trace
 # PRECONDITION: every warmup draw of every chain is in the trace
 expect_identical(dim(warmup_trace$sigma), c(5L, 3L))
-expect_equal(warmup_trace$sigma, warmup_trace$stan["aux.1", , ], check.attributes = FALSE, tolerance = 1e-12)
+expect_equal(warmup_trace$sigma, warmup_trace$parametric["aux.1", , ], check.attributes = FALSE, tolerance = 1e-12)
 # So it does under BART thinning, where the parametric step runs only on the
 # sweeps that end an iteration.
-thinned_trace <- fit_continuous(chains = 2L, cores = 2L, skip = c(bart = 2L, stan = 1L))$adaptation$trace
+thinned_trace <- fit_continuous(chains = 2L, cores = 2L, skip = c(bart = 2L, parametric = 1L))$adaptation$trace
 # PRECONDITION: every warmup draw of every chain is in the trace
 expect_identical(dim(thinned_trace$sigma), c(5L, 2L))
-expect_equal(thinned_trace$sigma, thinned_trace$stan["aux.1", , ], check.attributes = FALSE, tolerance = 1e-12)
+expect_equal(thinned_trace$sigma, thinned_trace$parametric["aux.1", , ], check.attributes = FALSE, tolerance = 1e-12)
 
 # every pair of chains differs, in the residual standard deviation (aux.1) too
 expect_true(chains_differ(three$bart_train))
-expect_true(chains_differ(three$stan))
-expect_true(chains_differ(three$stan["aux.1", , ]))
+expect_true(chains_differ(three$parametric))
+expect_true(chains_differ(three$parametric["aux.1", , ]))
 
 # Each chain's parametric part draws from a seed of its own: with a user
 # offset in place of the BART part, a continuous fit's parametric draws depend
 # on nothing else.
 offset <- rep(0.1, nrow(df))
 expect_true(chains_differ(fit_continuous(chains = 3L, cores = 2L, offset = offset,
-                                         offset_type = "bart")$stan))
+                                         offset_type = "bart")$parametric))
 # So does its BART part, chain 1's being the one-chain fit's: with a user
 # offset in place of the parametric part, a binary fit's BART draws depend on
 # nothing else. (bart_args takes no seed; the fit's seed seeds both parts.)
@@ -118,7 +118,7 @@ callback <- function(draw) c(draw$yhatTrain, draw$parameters[["aux.1"]])
 kept <- fit_continuous(chains = 2L, cores = 2L, callback = callback)
 n <- nrow(df)
 expect_identical(unname(kept$callback[seq_len(n), , ]), unname(kept$bart_train))
-expect_identical(unname(kept$callback[n + 1L, , ]), unname(kept$stan["aux.1", , ]))
+expect_identical(unname(kept$callback[n + 1L, , ]), unname(kept$parametric["aux.1", , ]))
 expect_identical(fit_continuous(chains = 2L, cores = 2L, callback = callback, keep_fits = FALSE)$callback,
                  kept$callback)
 expect_identical(fit_continuous(chains = 2L, cores = 1L, callback = callback)$callback, kept$callback)

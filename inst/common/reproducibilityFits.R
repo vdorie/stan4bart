@@ -16,9 +16,9 @@ reproducibilitySetup <- function() {
     stan4bart(formula, df, verbose = -1L, chains = chains, cores = 1L, warmup = warmup, iter = warmup + 10L,
               seed = 3L, bart_args = list(n.trees = 15L), ...)
   pinned <- function(fit) {
-    draws <- c(1L, dim(fit$stan)[2L])
-    rows <- intersect(c("aux.1", "beta.1"), rownames(fit$stan))
-    c(fit$bart_train[c(1L, 25L, 50L, 75L, 100L), draws, ], fit$stan[rows, draws, ])
+    draws <- c(1L, dim(fit$parametric)[2L])
+    rows <- intersect(c("aux.1", "beta.1"), rownames(fit$parametric))
+    c(fit$bart_train[c(1L, 25L, 50L, 75L, 100L), draws, ], fit$parametric[rows, draws, ])
   }
   list(fit = fit, pinned = pinned)
 }
@@ -30,7 +30,7 @@ reproducibilityValues <- function() {
   list(
     continuous = pinned(fit(y ~ bart(. - g.1 - g.2 - X4 - z - yb) + X4 + z + (1 + X4 | g.1) + (1 | g.2), 1L)),
     binary_thinned = pinned(fit(yb ~ bart(. - g.1 - g.2 - X4 - z - y) + X4 + z + (1 | g.1), 1L,
-                                skip = c(bart = 2L, stan = 1L))),
+                                skip = c(bart = 2L, parametric = 1L))),
     binary_chains = pinned(fit(yb ~ bart(. - g.1 - g.2 - X4 - z - y) + X4 + z + (1 | g.1), 2L)),
     # The sampler's mass and step size estimates restart at warmup sweeps 50,
     # 100, 200, ... that fall below half of warmup: here at 50 and not at 100.

@@ -19,7 +19,7 @@ The mixing failure is a geometry problem in the parametric block that costs
 almost no time; the wall-time gap is four unrelated costs, of which the
 parametric block is the smallest. A remedy aimed at one can make the other
 worse, and the remedy that landed first - more parametric transitions per sweep,
-`skip`'s `"stan"` element - does exactly that. This design recommends the one
+`skip`'s `"parametric"` element - does exactly that. This design recommends the one
 move that fixes the mixing without paying wall time for it, and lists the
 wall-time items separately.
 
@@ -111,7 +111,7 @@ dbarts draws the same scale by conjugate Gibbs at O(K). Deleting our parametric
 block outright would buy 1.4x and no more.
 
 The item to take from this table is that **`skip` is the wrong instrument.** At
-0.079 ms per transition, `skip = c(bart = 1, stan = 16)` adds 1.2 ms per sweep
+0.079 ms per transition, `skip = c(bart = 1, parametric = 16)` adds 1.2 ms per sweep
 against a 0.19 ms sweep - it multiplies the fit's cost by about 2, on the axis
 that is already the complaint, to fix a problem that costs nothing to have.
 
@@ -197,7 +197,7 @@ switch rather than a swap, and it is a rewrite of `make_theta_L`, `make_b`, the
 hand adjoint, the raw block layout, the gradient-gate fixtures and every
 baseline.
 
-**`skip`'s `"stan"` element**, which has landed, reaches the bar at 8 to 16
+**`skip`'s `"parametric"` element**, which has landed, reaches the bar at 8 to 16
 transitions per sweep. Section 2 is the argument against making it the default:
 it buys the mixing on the wall-time axis, at about 2x. It stays as the
 user-facing escape hatch and as the thing that makes the bar reachable today.
@@ -440,5 +440,5 @@ patch.
 
 The move is **on by default**. `options(stan4bart.ridge_move = FALSE)` turns it
 off, which is how the two columns above were measured and is the only reason to
-reach for it. `skip`'s `"stan"` element stays where it was, default 1, as the
+reach for it. `skip`'s `"parametric"` element stays where it was, default 1, as the
 escape hatch for anything the move does not reach.

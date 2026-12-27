@@ -34,7 +34,7 @@ fit5 <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (
                   seed = NULL,
                   chains = 2, cores = 1)
 expect_identical(fit5$bart_train, fit2$bart_train)
-expect_identical(fit5$stan, fit2$stan)
+expect_identical(fit5$parametric, fit2$parametric)
 
 # stan4bart with fixed seed is reproducible
 fit1 <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2),
@@ -79,13 +79,13 @@ fitSkip1 <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1)
                       df,
                       verbose = -1L, warmup = 7, iter = 13,
                       bart_args = list(n.trees = 11),
-                      seed = 12345L, skip = c(bart = 1L, stan = 1L),
+                      seed = 12345L, skip = c(bart = 1L, parametric = 1L),
                       chains = 2, cores = 1)
 fitSkip3 <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2),
                       df,
                       verbose = -1L, warmup = 7, iter = 13,
                       bart_args = list(n.trees = 11),
-                      seed = 12345L, skip = c(bart = 1L, stan = 3L),
+                      seed = 12345L, skip = c(bart = 1L, parametric = 3L),
                       chains = 2, cores = 1)
 
 expect_equal(fitSkip1$bart_train, fit1$bart_train)

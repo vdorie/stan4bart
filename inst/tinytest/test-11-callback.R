@@ -93,12 +93,12 @@ expect_equal(unname(ev), unname(indiv.fixef + indiv.ranef + indiv.bart))
 expect_true(is.null(fit$bart_train))
 expect_true(is.null(fit$bart_test))
 expect_true(is.null(fit$bart_varcount))
-expect_true(is.null(fit$stan))
+expect_true(is.null(fit$parametric))
 expect_true(is.null(fit$par_names))
 expect_true(is.null(fit$warmup$bart_train))
 expect_true(is.null(fit$warmup$bart_test))
 expect_true(is.null(fit$warmup$bart_varcount))
-expect_true(is.null(fit$warmup$stan))
+expect_true(is.null(fit$warmup$parametric))
 
 
 # callback works with multiple threads
@@ -221,11 +221,11 @@ for (chain in 1:2) {
   expect_identical(unname(values["iteration", ]), as.double(4:108), info = info)
   expect_identical(unname(values[3:4, ]), unname(kept$bart_train[1:2, , chain]), info = info)
   expect_identical(unname(values[5:6, ]), unname(kept$bart_test[1:2, , chain]), info = info)
-  expect_identical(unname(values["aux", ]), unname(kept$stan["aux.1", , chain]), info = info)
+  expect_identical(unname(values["aux", ]), unname(kept$parametric["aux.1", , chain]), info = info)
   warmup <- kept$warmup$callback[, , chain]
   expect_identical(unname(warmup["iteration", ]), as.double(1:3), info = info)
   expect_identical(unname(warmup[3:4, ]), unname(kept$warmup$bart_train[1:2, , chain]), info = info)
-  expect_identical(unname(warmup["aux", ]), unname(kept$warmup$stan["aux.1", , chain]), info = info)
+  expect_identical(unname(warmup["aux", ]), unname(kept$warmup$parametric["aux.1", , chain]), info = info)
 }
 expect_identical(dimnames(kept$callback)[[1L]],
                  c("chain", "iteration", "", "", "", "", "aux"))
@@ -298,7 +298,7 @@ shaped <- fit_long(shape, chains = 1L, cores = 1L, save_warmup = TRUE)
 expect_identical(names(drawn), c("yhatTrain", "yhatTest", "parameters", "chain", "iteration", "isWarmup"))
 expect_identical(drawn$yhatTrain, shaped$warmup$bart_train[, 1L, 1L])
 expect_identical(unname(drawn$yhatTest), unname(shaped$warmup$bart_test[, 1L, 1L]))
-expect_identical(drawn$parameters, shaped$warmup$stan[, 1L, 1L])
+expect_identical(drawn$parameters, shaped$warmup$parametric[, 1L, 1L])
 expect_identical(drawn[c("chain", "iteration", "isWarmup")], list(chain = 1L, iteration = 1L, isWarmup = TRUE))
 expect_identical(unname(shaped$warmup$callback[, , 1L]), matrix(1, 3L, 3L))
 expect_identical(unname(shaped$callback[, , 1L]), rbind(rep(0, 105L), 1, 1))
@@ -398,9 +398,9 @@ keeper <- function(draw) {
 kept <- fit_long(keeper, chains = 1L, cores = 1L, save_warmup = TRUE)
 expect_identical(unname(first$draw$yhatTrain), unname(kept$warmup$bart_train[, 1L, 1L]))
 expect_identical(unname(first$draw$yhatTest), unname(kept$warmup$bart_test[, 1L, 1L]))
-common <- intersect(names(first$draw$parameters), rownames(kept$warmup$stan))
+common <- intersect(names(first$draw$parameters), rownames(kept$warmup$parametric))
 # PRECONDITION: the fit stores the parametric values the callback sees
 expect_true(length(common) > 2L)
-expect_identical(first$draw$parameters[common], kept$warmup$stan[common, 1L, 1L])
+expect_identical(first$draw$parameters[common], kept$warmup$parametric[common, 1L, 1L])
 expect_identical(first$draw[c("chain", "iteration", "isWarmup")],
                  list(chain = 1L, iteration = 1L, isWarmup = TRUE))

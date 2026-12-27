@@ -79,7 +79,7 @@ for (name in names(priors)) for (response in names(responses)) {
   fixef <- extract(fit, "fixef")
   expect_identical(dimnames(fixef)[[1L]], c("x1", "x2"), info = info)
   expect_true(all(is.finite(fixef)) && length(unique(fixef["x1", ])) > 1L, info = info)
-  expect_false(any(grepl(latent, rownames(fit$stan))), info = info)
+  expect_false(any(grepl(latent, rownames(fit$parametric))), info = info)
   expect_false(any(grepl("local|caux|lambda", capture.output(print(summary(fit))))), info = info)
   expect_identical(fit$prior$dist, name, info = info)
 
@@ -95,12 +95,12 @@ for (name in names(priors)) for (response in names(responses)) {
   op <- options(stan4bart.save_raw_parameters = TRUE)
   raw <- responses[[response]](name, cores = 2L)
   options(op)
-  expect_identical(raw$stan[rownames(fit$stan), , ], fit$stan[, , ], info = info)
+  expect_identical(raw$parametric[rownames(fit$parametric), , ], fit$parametric[, , ], info = info)
   expect_identical(raw$bart_train, fit$bart_train, info = info)
-  sigma <- if (response == "continuous") raw$stan["aux.1", , ] else 1
-  rebuilt <- rebuild_beta(raw$stan, raw$prior, sigma)
+  sigma <- if (response == "continuous") raw$parametric["aux.1", , ] else 1
+  rebuilt <- rebuild_beta(raw$parametric, raw$prior, sigma)
   for (k in 1:2)
-    expect_equal(rebuilt[[k]], raw$stan[paste0("beta.", k), , ], tolerance = 1e-10, info = info)
+    expect_equal(rebuilt[[k]], raw$parametric[paste0("beta.", k), , ], tolerance = 1e-10, info = info)
   expect_false(any(grepl(latent, raw$par_names$tpar)), info = info)
 }
 
@@ -111,7 +111,7 @@ for (name in names(priors)) {
   one <- default_fit(y ~ x1 + (1 | g) + bart(xb))
   expect_true(all(is.finite(extract(one, "fixef"))), info = name)
   none <- default_fit(y ~ (1 | g) + bart(xb))
-  expect_identical(none$stan, fit_call(y ~ (1 | g) + bart(xb))$stan, info = name)
+  expect_identical(none$parametric, fit_call(y ~ (1 | g) + bart(xb))$parametric, info = name)
   rotated <- NULL
   expect_identical(said(rotated <- default_fit(QR = TRUE)), character(), info = name)
   expect_identical(dimnames(extract(rotated, "fixef"))[[1L]], c("x1", "x2"), info = name)
@@ -136,8 +136,8 @@ for (name in names(priors)) {
 # a list made by hand, as rstanarm's constructors make it, is the same prior
 expect_identical(
   fit_call(prior = list(dist = "hs", df = 1, location = 0, scale = 1, global_df = 1,
-                        global_scale = 0.01, slab_df = 4, slab_scale = 2.5))$stan,
-  fit_call(prior = hs(autoscale = FALSE))$stan)
+                        global_scale = 0.01, slab_df = 4, slab_scale = 2.5))$parametric,
+  fit_call(prior = hs(autoscale = FALSE))$parametric)
 
 # ---- the scale from the data ----------------------------------------------
 # Two calls whose data or scales differ by a rounding draw differently after a

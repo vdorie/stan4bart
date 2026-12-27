@@ -105,7 +105,7 @@ fit_one <- function(d, skip_stan, seed, iter, warmup, n.trees,
   tm <- system.time(fit <- stan4bart(
     y ~ bart(x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9 + x10) + (1 | g),
     data = d$df, iter = iter, warmup = warmup, chains = 1L, cores = 1L,
-    verbose = -1L, skip = c(bart = 1L, stan = skip_stan),
+    verbose = -1L, skip = c(bart = 1L, parametric = skip_stan),
     bart_args = list(n.trees = n.trees)))
   Sigma <- extract(fit, type = "Sigma")[["g"]]
   tau <- sqrt(as.numeric(Sigma[1L, 1L, ]))

@@ -23,7 +23,7 @@ fit <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1
 
 # no intercept parameter was included
 expect_true(!("(Intercept)" %in% colnames(fit$X)))
-expect_true(!any(startsWith("gamma", dimnames(fit$stan)$parameters)))
+expect_true(!any(startsWith("gamma", dimnames(fit$parametric)$parameters)))
 
 # extract matches fitted in causal setting model
 samples.ev.train <- extract(fit)
@@ -68,7 +68,7 @@ for (grouping_factor in grouping_factors) {
 # default fit stores no warmup draws but keeps tuning summaries
 # slim parametric store: only the two LIVE diagnostics (lp__, stepsize__) and
 # the transformed block (aux, beta, b, theta_L); no raw rows, no placeholders
-stan_rows <- dimnames(fit$stan)$parameters
+stan_rows <- dimnames(fit$parametric)$parameters
 expect_equal(fit$par_names$diagnostic, c("lp__", "stepsize__"))
 expect_length(fit$par_names$upar, 0L)
 expect_false(any(grepl("^(z_beta|z_b|z_T|rho|zeta|tau|aux_unscaled)\\.", stan_rows)))
@@ -80,11 +80,11 @@ expect_true(any(startsWith(stan_rows, "beta.")) && any(startsWith(stan_rows, "b.
 # no full warmup, but adaptation summaries + a thinned trace are present
 expect_null(fit[["warmup"]])
 expect_false(is.null(fit$adaptation))
-n_chains <- dim(fit$stan)[3L]
+n_chains <- dim(fit$parametric)[3L]
 expect_length(fit$adaptation$step_size, n_chains)
 expect_equal(dim(fit$adaptation$inv_mass)[2L], n_chains)
 expect_equal(dim(fit$adaptation$snapshot), c(length(stan_rows), n_chains))
-expect_equal(dim(fit$adaptation$trace$stan), c(length(stan_rows), 7L, n_chains))
+expect_equal(dim(fit$adaptation$trace$parametric), c(length(stan_rows), 7L, n_chains))
 expect_equal(dim(fit$adaptation$trace$sigma), c(7L, n_chains))
 
 # mean leapfrog / eval per transition, per chain, for each phase (the
@@ -100,7 +100,7 @@ expect_error(extract(fit, "fixef", include_warmup = "only"), "save_warmup = FALS
 expect_error(as.array(fit, include_warmup = TRUE), "save_warmup = FALSE")
 # and points to the thinned trace the fit keeps in its place
 expect_error(extract(fit, "fixef", include_warmup = TRUE), "'fit$adaptation$trace'", fixed = TRUE)
-expect_identical(dim(fit$adaptation$trace$stan)[3L], n_chains)
+expect_identical(dim(fit$adaptation$trace$parametric)[3L], n_chains)
 
 # extract include_samples works correctly with save_warmup = TRUE
 # local() so the warmup-storing refit does not displace the shared 'fit'
@@ -109,7 +109,7 @@ local({
                    cores = 2, verbose = -1L, chains = 3, warmup = 7, iter = 13,
                    bart_args = list(n.trees = 11), save_warmup = TRUE,
                    treatment = z)
-  expect_false(is.null(fit$warmup$stan))
+  expect_false(is.null(fit$warmup$parametric))
 
   sample <- extract(fit, "fixef", combine_chains = FALSE, include_warmup = FALSE)
   warmup <- extract(fit, "fixef", combine_chains = FALSE, include_warmup = "only")
@@ -149,15 +149,15 @@ local({
   fit_raw <- stan4bart(y ~ bart(. - g.1 - g.2 - X4 - z) + X4 + z + (1 + X4 | g.1) + (1 | g.2), df,
                        cores = 1, verbose = -1L, chains = 2, warmup = 7, iter = 13,
                        bart_args = list(n.trees = 11), seed = 0)
-  raw_rows <- dimnames(fit_raw$stan)$parameters
+  raw_rows <- dimnames(fit_raw$parametric)$parameters
   expect_true(any(startsWith(raw_rows, "z_beta.")))
   expect_true(all(c("accept_stat__", "divergent__") %in% raw_rows))
   expect_true(length(fit_raw$par_names$upar) > 0L)
-  # extract(fit, "stan") surfaces the raw rows behind the opt-in
-  expect_true(any(startsWith(rownames(extract(fit_raw, "stan")), "z_beta.")))
+  # extract(fit, "parametric") surfaces the raw rows behind the opt-in
+  expect_true(any(startsWith(rownames(extract(fit_raw, "parametric")), "z_beta.")))
   # the transformed draws are identical to the slim store (storage is neutral)
   expect_equal(unname(extract(fit_raw, "fixef", combine_chains = FALSE)),
-               unname(extract(fit_raw, "stan", combine_chains = FALSE)[startsWith(raw_rows, "beta."),,,drop=FALSE]))
+               unname(extract(fit_raw, "parametric", combine_chains = FALSE)[startsWith(raw_rows, "beta."),,,drop=FALSE]))
 })
 
 # extract varcount works

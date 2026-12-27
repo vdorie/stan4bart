@@ -69,9 +69,9 @@ local({
 
   expect_false(isTRUE(all.equal(fit_lo$adaptation$step_size,
                                 fit_hi$adaptation$step_size)))
-  expect_false(isTRUE(all.equal(fit_lo$stan, fit_hi$stan)))
+  expect_false(isTRUE(all.equal(fit_lo$parametric, fit_hi$parametric)))
   expect_identical(fit_default$adaptation$step_size, fit_unset$adaptation$step_size)
-  expect_identical(fit_default$stan, fit_unset$stan)
+  expect_identical(fit_default$parametric, fit_unset$parametric)
 })
 
 # a fit with no deprecated args produces no warning

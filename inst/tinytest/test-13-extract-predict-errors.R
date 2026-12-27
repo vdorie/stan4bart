@@ -142,7 +142,7 @@ expect_equal(dim(predict(fit.trees, df, type = "ppd")), dim(predictions))
 # the same for extract() and fitted(), whose default is the first type as well
 
 extract_types <- c("ev", "ppd", "fixef", "indiv.fixef", "ranef", "indiv.ranef", "indiv.bart",
-                   "sigma", "Sigma", "k", "varcount", "stan", "trees", "callback")
+                   "sigma", "Sigma", "k", "varcount", "parametric", "trees", "callback")
 fitted_types <- setdiff(extract_types, "trees")
 
 for (case in list(list(f = extract, types = extract_types), list(f = fitted, types = fitted_types)))

@@ -17,6 +17,13 @@
             \code{adapt_window}, \code{stepsize}, \code{stepsize_jitter},
             \code{max_treedepth}) are ignored with a warning, and
             \code{prior_intercept} is dropped with a warning.
+      \item What was named \code{stan} for the parametric part is now named
+            \code{parametric}: \code{skip = c(bart = 1, parametric = 3)},
+            \code{extract(fit, "parametric")}, \code{fit$parametric} and
+            \code{fit$warmup$parametric}. The old names still work, each with
+            a warning once per session, and will be removed in a future
+            release. \code{names(fit)} has the new name alone. Fits saved by
+            0.0-13 can be read by either name.
       \item \code{bart_args} follows \pkg{dbarts} 1.0-0: \code{node.prior} is
             now \code{leaf.prior} (an error naming the new spelling),
             and the residual model arguments (\code{sigma},
@@ -137,7 +144,7 @@
       \item \code{print}, \code{summary} and \code{residuals} methods for
             fitted models; the first two say so when the parametric sampler
             took many steps per draw.
-      \item \code{skip} accepts a \code{"stan"} element to take several
+      \item The parametric element of \code{skip} now takes several
             parametric transitions per BART sweep, which improves mixing of the
             random effect standard deviations.
       \item Factors in the \code{bart} component are split by level subsets

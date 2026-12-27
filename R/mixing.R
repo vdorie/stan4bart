@@ -70,7 +70,7 @@ set_rhat <- function(result, name, rhat)
 fit_mixing <- function(object)
 {
   result <- numeric()
-  draws <- object$stan %ORifNULL% object$kept_pars
+  draws <- object$parametric %ORifNULL% object$kept_pars
   parameters <- as.character(dimnames(draws)[[1L]])
   if ("aux.1" %in% parameters)
     result["sigma"] <- split_rhat(extract(object, "sigma", combine_chains = FALSE))

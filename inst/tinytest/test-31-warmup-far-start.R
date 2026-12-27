@@ -168,7 +168,7 @@ if (at_home()) local({
     stan4bart(y ~ x1 + x2 + bart(xb), df, init_r = 30, chains = 2L, warmup = warmup, iter = warmup + 1L,
               seed = 1L, cores = 1L, verbose = -1L, bart_args = list(n.trees = 20L), ...)
   fit <- fit_warmup(1L, save_warmup = TRUE)
-  first_step <- fit$warmup$stan["stepsize__", 1L, ]
+  first_step <- fit$warmup$parametric["stepsize__", 1L, ]
   expect_true(all(first_step == searched),
               info = sprintf("first warmup row's step %s, searched %g", paste(format(first_step), collapse = ", "),
                              searched))

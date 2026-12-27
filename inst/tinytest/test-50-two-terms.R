@@ -54,7 +54,7 @@ for (terms in names(models)) {
   factors <- vapply(model, `[[`, "", 1L)
   predictors <- lapply(model, `[`, -1L)
 
-  stored <- fit$stan[startsWith(dimnames(fit$stan)[[1L]], "b."), , ]
+  stored <- fit$parametric[startsWith(dimnames(fit$parametric)[[1L]], "b."), , ]
   effect_names <- unlist(Map(function(name, columns) {
     # the groups of h:g as lme4 lists them, by h and then by g
     groups <- if (name == "h:g") {
@@ -86,7 +86,7 @@ for (terms in names(models)) {
   Sigma <- extract(fit, "Sigma")
   expect_identical(names(Sigma), if (anyDuplicated(factors)) make.names(factors, unique = TRUE) else factors,
                    info = terms)
-  theta <- matrix(fit$stan[startsWith(dimnames(fit$stan)[[1L]], "theta_L."), , ], ncol = 14L)
+  theta <- matrix(fit$parametric[startsWith(dimnames(fit$parametric)[[1L]], "theta_L."), , ], ncol = 14L)
   size <- lengths(predictors)
   ends <- cumsum(size * (size + 1L) / 2L)
   for (j in seq_along(size)) {
@@ -108,8 +108,8 @@ for (terms in names(models)) {
   expect_identical(unname(lapply(fit$prior_covariance$predictor_scale, names)), predictors, info = terms)
 
   # an R callback's parameters are the stored ones, under their stored names
-  expect_equal(extract(fit, "callback"), extract(fit, "stan"), check.attributes = FALSE, info = terms)
-  expect_identical(dimnames(fit$callback)[[1L]], dimnames(fit$stan)[[1L]], info = terms)
+  expect_equal(extract(fit, "callback"), extract(fit, "parametric"), check.attributes = FALSE, info = terms)
+  expect_identical(dimnames(fit$callback)[[1L]], dimnames(fit$parametric)[[1L]], info = terms)
 
   # Zb from the names alone; a group with no stored effect adds nothing
   zb <- function(data) {

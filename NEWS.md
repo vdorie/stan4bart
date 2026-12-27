@@ -109,7 +109,7 @@
 ## Storage
 
 * Warmup draws are no longer stored by default (`save_warmup = FALSE`), and the
-  returned parametric ("stan") store keeps only the transformed rows every
+  returned parametric draws (`fit$parametric`) keep only the transformed rows every
   consumer reads (`beta`, `b`, `theta_L`, `aux`) plus the two live diagnostics
   (`lp__`, `stepsize__`). The raw unconstrained rows (`z_beta`, `z_b`, `z_T`,
   `rho`, `zeta`, `tau`, `aux_unscaled`) and the five constant-zero placeholder
@@ -172,6 +172,15 @@
   `k = chi(2, Inf)` forwarded this way now resolves); `adapt_delta`,
   `init_r` and `QR` are plain values. As in rstanarm, `prior = NULL` and
   `prior_aux = NULL` give a flat prior.
+
+* What was named `stan` for the parametric part is now named `parametric`: the
+  element of `skip`, as in `skip = c(bart = 1, parametric = 3)`; the type of
+  `extract()` and `fitted()`; and the component of a fit and of its warmup,
+  `fit$parametric` and `fit$warmup$parametric`. The old names are deprecated
+  and kept for one release, each with a warning once per session. A fit can be
+  read by either name with `$`, `[[` and `[`, and assigned to with `$` and
+  `[[`; `names(fit)` has the new name alone. Fits saved by 0.0-13 can be read
+  by either name.
 
 * `stan_args` is deprecated, kept for one release. Each entry named `prior`,
   `prior_aux`, `prior_covariance`, `QR`, `adapt_delta` or `init_r` is used as
@@ -837,7 +846,7 @@
   notably the residual standard deviation, which pays the BART-versus-parametric
   alternation whether or not there is a random-effect block.
 
-* Fixed the `"stan"` element of `skip` reaching the sampler and being consumed
+* Fixed the parametric element of `skip` (`"stan"` in 0.0-13) reaching the sampler and being consumed
   by nothing: the parametric block took one transition per BART sweep whatever
   it was set to, while the `"bart"` element had been honored throughout. It now
   takes that many parametric transitions per sweep during sampling and keeps the
@@ -847,9 +856,9 @@
   a diagonal metric cannot rescale, so that one direction of the parametric
   block mixes an order of magnitude slower than the rest. On a 20-group,
   100-observations-per-group Gaussian random intercept fit,
-  `skip = c(bart = 1, stan = 8)` takes the scale's lag-1 autocorrelation from
+  `skip = c(bart = 1, parametric = 8)` takes the scale's lag-1 autocorrelation from
   about 0.96 to about 0.77 and its ESS from about 14 to about 115 per 1000 kept
-  draws at 1.4x wall time, and `stan = 16` to about 0.63 and 250 at 2.0x. Warmup
+  draws at 1.4x wall time, and `parametric = 16` to about 0.63 and 250 at 2.0x. Warmup
   keeps one parametric transition per sweep at any `skip`, so that the
   parametric block cannot outrun the still-growing forest and park the response
   mean in the random intercepts. Draws at the default `skip = 1` are unchanged,

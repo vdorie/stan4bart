@@ -207,7 +207,7 @@ if (level_move_supported(family = binomial)) {
   expect_true(any(on$bart_train[, 1L, ] != off$bart_train[, 1L, ]))
 } else {
   expect_identical(on$bart_train, off$bart_train)
-  expect_identical(on$stan, off$stan)
+  expect_identical(on$parametric, off$parametric)
 }
 
 # ---- the logit reference ---------------------------------------------------
@@ -223,7 +223,7 @@ with_reference <- function(value, expr) {
 }
 if (at_home()) local({
   same_draws <- function(on, off, what) {
-    expect_identical(on$stan, off$stan, info = what)
+    expect_identical(on$parametric, off$parametric, info = what)
     expect_identical(on$bart_train, off$bart_train, info = what)
   }
   same_draws(with_reference(TRUE, small_fit()), with_reference(FALSE, small_fit()), "probit")
@@ -284,7 +284,7 @@ if (at_home()) local({
     draws <- with_reference(reference, stan4bart:::stan4bart_fit(
       object, object$family, numeric(n), 1, NULL, -1L, 5500L, 500L, 1L, 4L, 2L, 0L, 39L, TRUE, FALSE,
       NULL, NULL, NULL, list(n.trees = 5L, k = 1000), environment()))
-    beta <- sapply(draws, function(chain) chain$sample$stan["beta.1", ])
+    beta <- sapply(draws, function(chain) chain$sample$parametric["beta.1", ])
     # 100 batches of 50 draws a chain give the mean's standard error
     batches <- colMeans(array(beta, c(50L, 100L * ncol(beta))))
     error <- sd(batches) / sqrt(length(batches))

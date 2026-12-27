@@ -82,7 +82,7 @@ census <- function(link, seeds, outfile, control = CONTROL, chains = CENSUS_CHAI
     wall <- proc.time()[["elapsed"]] - started
     if (!identical(fit$family$link, link)) stop("the fit's link is ", fit$family$link, ", not ", link)
     step <- fit$adaptation$step_size
-    lp <- fit$stan["lp__", , , drop = FALSE]
+    lp <- fit$parametric["lp__", , , drop = FALSE]
     ess <- vapply(seq_len(dim(lp)[3L]), function(cc) posterior::ess_bulk(lp[1L, , cc]), 0)
     par_ess <- parameter_ess(fit)
     stuck_plan <- step < STEP_FRACTION * median(step) | ess < ESS_FLOOR

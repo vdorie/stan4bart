@@ -147,7 +147,7 @@ check_move_ran <- function(spec, seed, warmup) {
   on <- fit_cell(spec, "on", seed, warmup, warmup + 1L)
   off <- fit_cell(spec, "off", seed, warmup, warmup + 1L)
   same_adaptation <- identical(on$adaptation$step_size, off$adaptation$step_size)
-  first <- function(fit) fit$stan[, 1L, , drop = TRUE]
+  first <- function(fit) fit$parametric[, 1L, , drop = TRUE]
   moved <- !identical(first(on), first(off))
   if (!same_adaptation || !moved)
     stop(sprintf("cell %s seed %d: the move did not run as asked (adaptation equal %s, first draw moved %s)",

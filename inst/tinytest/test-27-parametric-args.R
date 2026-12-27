@@ -79,7 +79,7 @@ local({
   literal <- fit_call(prior = normal(0, 1.5), prior_aux = exponential(rate = 2),
                       prior_covariance = decov(2, 1, 1, 1), QR = TRUE,
                       adapt_delta = 0.9, init_r = 1)
-  expect_false(identical(literal$stan, fit_call()$stan))
+  expect_false(identical(literal$parametric, fit_call()$parametric))
   with_locals <- function(call_it) {
     s <- 1.5; rate <- 2; reg <- 2; ad <- 0.9; ir <- 1
     qr <- TRUE
@@ -88,7 +88,7 @@ local({
             adapt_delta = ad, init_r = ir)
   }
   for (layers in list(fit_call, wrap1, wrap2))
-    expect_identical(with_locals(layers)$stan, literal$stan)
+    expect_identical(with_locals(layers)$parametric, literal$parametric)
   # a prior held in a local of the caller, by name
   literal_prior <- fit_call(prior = normal(0, 1.5))
   with_named <- function(call_it) {
@@ -96,7 +96,7 @@ local({
     call_it(prior = p)
   }
   for (layers in list(fit_call, wrap2))
-    expect_identical(with_named(layers)$stan, literal_prior$stan)
+    expect_identical(with_named(layers)$parametric, literal_prior$parametric)
   # stan_args forwarded the same way
   with_stan_args <- function(call_it) {
     s <- 1.5
@@ -105,7 +105,7 @@ local({
   for (layers in list(fit_call, wrap2)) {
     reset_session()
     seen <- catch(with_stan_args(layers))
-    expect_identical(seen$value$stan, literal_prior$stan)
+    expect_identical(seen$value$parametric, literal_prior$parametric)
   }
 })
 
@@ -116,10 +116,10 @@ local({
                         prior_aux = exponential(autoscale = TRUE),
                         prior_covariance = decov(1, 1, 1, 1), QR = FALSE,
                         adapt_delta = 0.8, init_r = 2)
-  expect_identical(fit_named$stan, fit_unset$stan)
+  expect_identical(fit_named$parametric, fit_unset$parametric)
   expect_identical(fit_named$bart_train, fit_unset$bart_train)
-  expect_identical(fit_call(prior = normal(), prior_aux = exponential())$stan, fit_unset$stan)
-  expect_identical(fit_call(prior_aux = exponential(1, autoscale = TRUE))$stan, fit_unset$stan)
+  expect_identical(fit_call(prior = normal(), prior_aux = exponential())$parametric, fit_unset$parametric)
+  expect_identical(fit_call(prior_aux = exponential(1, autoscale = TRUE))$parametric, fit_unset$parametric)
 })
 
 # QR, as rstanarm has it, and the flat prior a NULL names
@@ -183,7 +183,7 @@ local({
     expect_identical(length(seen$warnings), 1L, info = name)
     expect_true(grepl(paste0("'stan_args' is deprecated.*'", name, "'"), seen$warnings), info = name)
     new <- do.call(fit_call, routes[[name]])
-    expect_identical(old$stan, new$stan, info = name)
+    expect_identical(old$parametric, new$parametric, info = name)
     expect_identical(old$bart_train, new$bart_train, info = name)
   }
 
@@ -268,19 +268,17 @@ local({
   op <- options(stan4bart.save_raw_parameters = TRUE)
   on.exit(options(op))
   fit_raw <- fit_call()
-  expect_true(any(startsWith(dimnames(fit_raw$stan)$parameters, "z_beta.")))
+  expect_true(any(startsWith(dimnames(fit_raw$parametric)$parameters, "z_beta.")))
 })
 
 # skip names the BART and the parametric element; a misspelled name is refused,
 # as stan_args refuses one, where it was dropped and the element took its default
 local({
   expect_error(fit_call(skip = c(bart = 1, stam = 8)),
-               "'skip' has unrecognized name: 'stam'; it accepts 'bart' and 'stan'")
-  expect_error(fit_call(skip = c(parametric = 2, bart = 1)),
-               "'skip' has unrecognized name: 'parametric'")
+               "'skip' has unrecognized name: 'stam'; it accepts 'bart' and 'parametric'")
   expect_error(fit_call(skip = c(a = 1, b = 2)), "'skip' has unrecognized names: 'a', 'b'")
-  expect_inherits(fit_call(skip = c(bart = 1, stan = 2)), "stan4bartFit")
-  expect_inherits(fit_call(skip = c(stan = 2)), "stan4bartFit")
+  expect_inherits(fit_call(skip = c(bart = 1, parametric = 2)), "stan4bartFit")
+  expect_inherits(fit_call(skip = c(parametric = 2)), "stan4bartFit")
   expect_inherits(fit_call(skip = c(1, 2)), "stan4bartFit")
   expect_inherits(fit_call(skip = 2), "stan4bartFit")
 })
@@ -321,6 +319,6 @@ local({
   for (argument in c("prior", "prior_aux")) {
     by_hand <- do.call(fit, structure(list(list(dist = "cauchy", scale = 1)), names = argument))
     built <- do.call(fit, structure(list(quote(cauchy(scale = 1))), names = argument))
-    expect_identical(by_hand$stan, built$stan, info = argument)
+    expect_identical(by_hand$parametric, built$parametric, info = argument)
   }
 })

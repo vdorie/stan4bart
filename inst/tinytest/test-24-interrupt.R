@@ -55,7 +55,7 @@ for (threads in 1:2) {
   # a fresh fit afterwards is the fit it would have been
   after <- fitOnce(chains = threads, cores = threads)
   expect_equal(after$bart_train, before$bart_train)
-  expect_equal(after$stan, before$stan)
+  expect_equal(after$parametric, before$parametric)
 }
 
 # the probe for the level move runs one sweep of its own: an interrupt inside it

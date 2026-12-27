@@ -25,7 +25,7 @@ fit_type <- function(link, rhs, offset = "o", type = "default", data = d, ..., t
   eval(call)
 }
 same_draws <- function(a, b)
-  identical(a$stan, b$stan) && identical(a$bart_train, b$bart_train) &&
+  identical(a$parametric, b$parametric) && identical(a$bart_train, b$bart_train) &&
     identical(extract(a, "ev"), extract(b, "ev"))
 
 # In place of the fixed or the random effects, the fit is the one of the formula
@@ -52,15 +52,15 @@ for (link in names(links)) for (offset in c("o", "zero")) {
 for (link in names(links)) for (offset in c("o", "zero")) {
   a <- fit_type(link, "x + (1 | g) + bart(u + v)", offset, "bart")
   b <- fit_type(link, "x + (1 | g) + bart(s)", offset, "bart", trees = 11L)
-  expect_identical(a$stan, b$stan, info = paste(link, offset))
+  expect_identical(a$parametric, b$parametric, info = paste(link, offset))
   # PRECONDITION: the forests differ
   expect_false(identical(a$bart_train, b$bart_train))
   # nor on the response of a row of weight zero
   flipped <- d
   flipped$z[d$w == 0] <- 1 - flipped$z[d$w == 0]
   flipped$y[d$w == 0] <- 100
-  expect_identical(fit_type(link, "x + (1 | g) + bart(u + v)", offset, "bart", data = flipped)$stan,
-                   a$stan, info = paste(link, offset))
+  expect_identical(fit_type(link, "x + (1 | g) + bart(u + v)", offset, "bart", data = flipped)$parametric,
+                   a$parametric, info = paste(link, offset))
 }
 
 # And their posterior is the one integration gives. With one coefficient, whose
@@ -208,13 +208,13 @@ for (link in c("identity", "probit")) for (type in names(kept)) {
                                     "fit", if ("indiv.fixef" %in% kept[[type]]) c("x coef", "s coef")),
                info = info)
   expect_identical(bare$mixing, fit$mixing, info = info)
-  expect_identical(as.vector(fit$callback), as.vector(fit$stan), info = info)
+  expect_identical(as.vector(fit$callback), as.vector(fit$parametric), info = info)
   expect_identical(bare$callback, fit$callback, info = info)
-  rows <- grepl("^(aux|beta|theta_L)\\.", rownames(fit$stan))
-  expect_identical(as.vector(bare$kept_pars), if (any(rows)) as.vector(fit$stan[rows, , ]), info = info)
+  rows <- grepl("^(aux|beta|theta_L)\\.", rownames(fit$parametric))
+  expect_identical(as.vector(bare$kept_pars), if (any(rows)) as.vector(fit$parametric[rows, , ]), info = info)
   # the compiled test callback writes 12 other values first
-  compiled <- fit_two(callback = copy, n.callback.values = 12L + nrow(fit$stan))
-  expect_identical(as.vector(compiled$callback[-(1:12), , ]), as.vector(fit$stan), info = info)
+  compiled <- fit_two(callback = copy, n.callback.values = 12L + nrow(fit$parametric))
+  expect_identical(as.vector(compiled$callback[-(1:12), , ]), as.vector(fit$parametric), info = info)
   for (part in setdiff(c("fixef", "indiv.fixef", "ranef", "indiv.ranef", "Sigma"),
                        c(kept[[type]], sub("indiv.", "", kept[[type]], fixed = TRUE),
                          if ("indiv.ranef" %in% kept[[type]]) "Sigma")))

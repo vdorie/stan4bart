@@ -32,6 +32,7 @@ warn_unused_arguments <- function(dots, takes)
 ## The whole default vector still means its first element, and so does NULL.
 match_type <- function(type, choices)
 {
+  type <- read_type_name(type, choices)
   if (is.character(type) && length(type) != 1L && !identical(type, choices))
     stop("'type' must be a single string, one of ",
          paste0("'", choices, "'", collapse = ", "), "; it has length ", length(type),
@@ -78,7 +79,7 @@ as.array.stan4bartFit <- function (x, include_warmup = FALSE, ...)
 {
   # get_samples()'s warmup-expression rewriter only recognizes an object
   # literally named 'object' (matching extract.stan4bartFit's argument);
-  # alias so include_warmup actually reaches x$warmup$stan instead of
+  # alias so include_warmup actually reaches x$warmup$parametric instead of
   # silently re-reading the post-warmup samples
   object <- x
   include_warmup_orig <- include_warmup
@@ -92,12 +93,12 @@ as.array.stan4bartFit <- function (x, include_warmup = FALSE, ...)
   } else {
     only_warmup <- FALSE
   }
-  if (is.null(x$stan))
+  if (is.null(x$parametric))
     stop("as.array() and as.matrix() read the fit's draws, which keep_fits = FALSE does not store",
          call. = FALSE)
   check_warmup_stored(x, include_warmup_orig)
 
-  result <- get_samples(object$stan[grep("^(?:gamma|beta|b|aux)\\.", dimnames(object$stan)[[1L]], perl = TRUE),,,drop = FALSE], include_warmup, only_warmup)
+  result <- get_samples(object$parametric[grep("^(?:gamma|beta|b|aux)\\.", dimnames(object$parametric)[[1L]], perl = TRUE),,,drop = FALSE], include_warmup, only_warmup)
   
   # none in a binary fit whose offset replaced the whole parametric part
   par_names <- as.character(dimnames(result)[[1L]])
@@ -202,7 +203,7 @@ get_samples <- function(expr, include_warmup, only_warmup)
   get_warmup_expression <- function(expr) {
     if (length(expr) == 3L) {
       if ((expr[[1L]] == "$" || expr[[1L]] == "[[") && expr[[2L]] == "object") {
-        lhs <- expr[[2L]] # it can be x$stan or object$stan, depending on context
+        lhs <- expr[[2L]] # it can be x$parametric or object$parametric, depending on context
         expr[[2L]] <- quote(object$warmup)
         expr[[2L]][[2L]] <- lhs
         expr[[3L]] <- get_warmup_expression(expr[[3L]])
@@ -349,7 +350,7 @@ require_kept_trees <- function(object, what) {
 # coefficients, and the BART component alone is replayed from the kept trees,
 # at the rows asked for.
 refuse_unstored_draws <- function(object, type, verb) {
-  if (!is.null(object$stan) || type == "callback" ||
+  if (!is.null(object$parametric) || type == "callback" ||
       (type %in% c("fixef", "indiv.fixef", "sigma", "Sigma") && !is.null(object$kept_pars)))
     return(invisible(NULL))
   if (type != "indiv.bart")
@@ -361,7 +362,7 @@ refuse_unstored_draws <- function(object, type, verb) {
 # The parts a fit's expected value is made of: those the model has and its
 # offset does not replace.
 model_parts <- function(object)
-  c(fixef = any(grepl("^(beta|gamma)\\.", dimnames(object$stan %ORifNULL% object$kept_pars)[[1L]])) &&
+  c(fixef = any(grepl("^(beta|gamma)\\.", dimnames(object$parametric %ORifNULL% object$kept_pars)[[1L]])) &&
       !offset_replaces(object, "fixef"),
     ranef = length(object$reTrms) > 0L && !offset_replaces(object, "ranef"),
     bart  = !offset_replaces(object, "bart"))
@@ -427,12 +428,12 @@ predict_bart_chains <- function(object, X) {
 # The sampling run's draw x chain counts, read off whichever per-draw BART
 # component the fit retained. store = "fits" keeps bart_train and it is the
 # authoritative source; store = "trees" drops it but always keeps varcount (and
-# the parametric "stan" block), which carry the same two counts. keep_fits =
+# the parametric draws), which carry the same two counts. keep_fits =
 # FALSE keeps none of them, and its kept trees are counted by the control of
 # the sampler holding them. Used wherever the readers previously indexed
 # dim(object$bart_train)[2:3].
 bart_sample_chain_dims <- function(object) {
-  for (comp in list(object$bart_train, object$bart_varcount, object$stan, object$kept_pars)) {
+  for (comp in list(object$bart_train, object$bart_varcount, object$parametric, object$kept_pars)) {
     d <- dim(comp)
     if (!is.null(d)) return(c(d[2L], d[3L]))
   }
@@ -525,7 +526,7 @@ draw_ppd <- function(object, result, weights) {
 extract.stan4bartFit <-
   function(object,
            type = c("ev", "ppd", "fixef", "indiv.fixef", "ranef", "indiv.ranef",
-                    "indiv.bart", "sigma", "Sigma", "k", "varcount", "stan",
+                    "indiv.bart", "sigma", "Sigma", "k", "varcount", "parametric",
                     "trees", "callback"),
            sample = c("train", "test"),
            combine_chains = TRUE,
@@ -594,7 +595,7 @@ extract.stan4bartFit <-
     stop("cannot extract 'k': model was not fit with leaf sensitivity as a modeled parameter")
   
   # keep_fits = FALSE keeps a few parametric draws alone, in kept_pars
-  draws <- if (is.null(object$stan)) "kept_pars" else "stan"
+  draws <- if (is.null(object$parametric)) "kept_pars" else "parametric"
   parameters <- as.character(dimnames(object[[draws]])[[1L]])
   fixef_parameters <- grep("^(beta|gamma)\\.", parameters)
   ranef_parameters <- startsWith(parameters, "b.")
@@ -612,7 +613,7 @@ extract.stan4bartFit <-
     if (!any(ranef_parameters))
       stop("cannot extract ranef for model with no modeled parameters")
     
-    ranef <- get_samples(object$stan[ranef_parameters,,,drop = FALSE],
+    ranef <- get_samples(object$parametric[ranef_parameters,,,drop = FALSE],
                          include_warmup, only_warmup)
     
     # An array for each grouping factor, the predictors of all of its terms in
@@ -648,14 +649,14 @@ extract.stan4bartFit <-
     result <- get_samples(object[[draws]][sigma_parameters,,,drop = FALSE],
                           include_warmup, only_warmup)
     result <- matrix(result, dim(result)[2L], dim(result)[3L], dimnames = dimnames(result)[2L:3L])
-  } else if (type %in% c("varcount", "k", "stan")) {
+  } else if (type %in% c("varcount", "k", "parametric")) {
     if (type %in% "varcount")
       result <- get_samples(object$bart_varcount, include_warmup, only_warmup)
     else
       result <- get_samples(object[[type]], include_warmup, only_warmup)
   }
   # return parametric components early, as they don't require building model matrices
-  if (type %in% c("fixef", "ranef", "sigma", "Sigma", "k", "varcount", "stan")) {
+  if (type %in% c("fixef", "ranef", "sigma", "Sigma", "k", "varcount", "parametric")) {
     if (combine_chains) {
       if (is.list(result)) {
         result <- lapply(result, combine_chains_f)
@@ -910,7 +911,7 @@ nudge_if_bart_store_large <- function(bytes) {
 fitted.stan4bartFit <-
   function(object,
            type = c("ev", "ppd", "fixef", "indiv.fixef", "ranef", "indiv.ranef",
-                    "indiv.bart", "sigma", "Sigma", "k", "varcount", "stan",
+                    "indiv.bart", "sigma", "Sigma", "k", "varcount", "parametric",
                     "callback"),
            sample = c("train", "test"),
            sample_new_levels = TRUE,
@@ -1090,8 +1091,8 @@ fitted_fixed <- function(object, x, include_warmup)
 # its spread, which leaves two effects correlated at -1 to rounding.
 group_covariance_factors <- function(object, include_warmup)
 {
-  theta_rows <- grep("^theta_L\\.", dimnames(object$stan)[[1L]])
-  theta <- get_samples(object$stan[theta_rows,,,drop = FALSE], !isFALSE(include_warmup),
+  theta_rows <- grep("^theta_L\\.", dimnames(object$parametric)[[1L]])
+  theta <- get_samples(object$parametric[theta_rows,,,drop = FALSE], !isFALSE(include_warmup),
                        identical(include_warmup, "only"))
   p <- lengths(object$reTrms$cnms, use.names = FALSE)
   term_end <- cumsum(p * (p + 1L) / 2L)
@@ -1117,14 +1118,14 @@ fitted_random <- function(object, reTrms, include_warmup, sample_new_levels)
   term_levels <- function(reTrms) lapply(reTrms$flist, levels)[attr(reTrms$flist, "assign")]
   # quick version if the new data have the same form as that fitted in the model
   if (identical(reTrms$cnms, object$reTrms$cnms) && identical(term_levels(reTrms), term_levels(object$reTrms))) {
-    b_rows <- grep("^b\\.", dimnames(object$stan)[[1L]])
+    b_rows <- grep("^b\\.", dimnames(object$parametric)[[1L]])
     # the draws asked for: the sampling ones, the warmup ones, or both
-    b_draws <- get_samples(object$stan[b_rows,,,drop = FALSE], !isFALSE(include_warmup),
+    b_draws <- get_samples(object$parametric[b_rows,,,drop = FALSE], !isFALSE(include_warmup),
                            identical(include_warmup, "only"))
     b_mat <- matrix(b_draws, length(b_rows), prod(dim(b_draws)[-1L]))
     return(array(
       Matrix::crossprod(reTrms$Zt, b_mat), c(ncol(reTrms$Zt), dim(b_draws)[2L:3L]),
-        dimnames = list(observation = NULL, iterations = NULL, chain = dimnames(object$stan)$chain)
+        dimnames = list(observation = NULL, iterations = NULL, chain = dimnames(object$parametric)$chain)
     ))
   }
 
@@ -1166,9 +1167,9 @@ fitted_random <- function(object, reTrms, include_warmup, sample_new_levels)
   b <- aperm(array(unlist(lapply(re_new, function(x) aperm(x, c(3L, 4L, 1L, 2L)))),
              c(n_samples, n_chains, sum(n_groups_at_level.test * n_ranef_at_level.test))), c(3L, 1L, 2L))
   
-  # b_rows <- grep("^b\\.", rownames(object$chain_results[[1L]]$sample$stan$raw))
-  # all(b[,,1] == object$chain_results[[1L]]$sample$stan$raw[b_rows,])
-  # all(b[,,2] == object$chain_results[[2L]]$sample$stan$raw[b_rows,])
+  # b_rows <- grep("^b\\.", rownames(object$chain_results[[1L]]$sample$parametric$raw))
+  # all(b[,,1] == object$chain_results[[1L]]$sample$parametric$raw[b_rows,])
+  # all(b[,,2] == object$chain_results[[2L]]$sample$parametric$raw[b_rows,])
   
   b_mat <- matrix(b, dim(b)[1L], prod(dim(b)[-1L]))
   Zb <- Matrix::crossprod(reTrms$Zt, b_mat) # getting a memory error on this
@@ -1474,8 +1475,8 @@ print.stan4bartFit <- function(x, ...)
   cat("formula: ", paste(deparse(written_formula(x)), collapse = " "), "\n", sep = "")
   cat("family:  ", family_label(x$family), "\n", sep = "")
   writeLines(format_replaced(x))
-  if (!is.null(x$stan)) {
-    dims <- dim(x$stan)
+  if (!is.null(x$parametric)) {
+    dims <- dim(x$parametric)
     cat(dims[3L], " chains, ", dims[2L], " samples per chain\n", sep = "")
   }
   writeLines(format_priors(x))
@@ -1493,7 +1494,7 @@ summary.stan4bartFit <- function(object, ...)
                  family = family_label(object$family), replaced = format_replaced(object),
                  prior = object[["prior"]], prior_aux = object[["prior_aux"]],
                  prior_covariance = object[["prior_covariance"]],
-                 dim = if (!is.null(object$stan)) dim(object$stan)[2L:3L] else NULL,
+                 dim = if (!is.null(object$parametric)) dim(object$parametric)[2L:3L] else NULL,
                  adaptation = object$adaptation[intersect(
                    c("step_size", "mean_leapfrog", "mean_leapfrog_warmup"),
                    names(object$adaptation))],

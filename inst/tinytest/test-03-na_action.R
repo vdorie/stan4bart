@@ -160,7 +160,7 @@ local({
     # the draws are those of the complete rows
     reference <- short(complete, with_wo, dot = dot)
     fit <- short(holed, with_wo, dot = dot)
-    expect_identical(unname(fit$stan), unname(reference$stan), info = info)
+    expect_identical(unname(fit$parametric), unname(reference$parametric), info = info)
     expect_identical(unname(fit$bart_train), unname(reference$bart_train), info = info)
     expect_identical(fit$range.bart, reference$range.bart, info = info)
     expect_identical(extract(fit, "ev"), extract(reference, "ev"), info = info)
@@ -171,7 +171,7 @@ local({
     # the residuals and the predictive draws are missing on the dropped rows,
     # and a component is missing only where its own value is
     excluded <- short(holed, with_wo, na.exclude, dot)
-    expect_identical(unname(excluded$stan), unname(reference$stan), info = info)
+    expect_identical(unname(excluded$parametric), unname(reference$parametric), info = info)
     ev <- tryCatch(suppressWarnings(extract(excluded, "ev")), error = function(e) NULL)
     expect_identical(dim(ev), c(n, ncol(extract(reference, "ev"))), info = info)
     if (!identical(nrow(ev), n)) next
@@ -253,7 +253,7 @@ local({
     expect_error(short(holed, na.fail), "missing values in object", info = column)
 
     excluded <- short(holed, na.exclude)
-    expect_identical(unname(excluded$stan), unname(reference$stan), info = column)
+    expect_identical(unname(excluded$parametric), unname(reference$parametric), info = column)
     # a part is missing where a value of its own is, and the offset() term
     # is the fixed part's
     missing_in <- list(ev = dropped, indiv.fixef = if (column != "u") dropped else integer(),

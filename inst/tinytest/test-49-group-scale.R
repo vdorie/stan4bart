@@ -133,7 +133,7 @@ readings <- function(fit, data, from = 0, unit = 1) {
        Sigma = apply(Sigma, 3L, function(S) back %*% S %*% t(back)),
        warmup = apply(extract(fit, "ranef", include_warmup = "only")$g, 3L, function(b) back %*% b),
        callback = apply(fit$callback, 2:3, function(b) back %*% matrix(b, 2L)),
-       fixef = extract(fit, "fixef") * unit, sigma = fit$stan["aux.1", , ])
+       fixef = extract(fit, "fixef") * unit, sigma = fit$parametric["aux.1", , ])
 }
 gap <- function(a, b) max(mapply(function(a, b) max(abs(a - b)) / max(1, abs(b)), a, b))
 
@@ -199,10 +199,10 @@ local({
                                       keep_fits = FALSE))
   expect_equal(extract(brief, "Sigma"), extract(whole, "Sigma"), tolerance = 1e-12)
   own <- fit_it(form, bart_range = pair)
-  rows <- startsWith(dimnames(own$stan)[[1L]], "b.")
+  rows <- startsWith(dimnames(own$parametric)[[1L]], "b.")
   back <- function(b) rbind(c(1, 2020), c(0, 5)) %*% matrix(b, 2L)
-  expect_true(gap(list(back(whole$adaptation$snapshot[rows, ]), back(whole$adaptation$trace$stan[rows, , ])),
-                  list(matrix(own$adaptation$snapshot[rows, ], 2L), matrix(own$adaptation$trace$stan[rows, , ], 2L))) < 1e-7)
+  expect_true(gap(list(back(whole$adaptation$snapshot[rows, ]), back(whole$adaptation$trace$parametric[rows, , ])),
+                  list(matrix(own$adaptation$snapshot[rows, ], 2L), matrix(own$adaptation$trace$parametric[rows, , ], 2L))) < 1e-7)
   qr_form <- y ~ bart(w1 + w2) + x + tr + (1 + x | g)
   rotated <- function(data) list(extract(fit_it(qr_form, data, QR = TRUE, bart_range = pair)))
   expect_true(gap(rotated(d), rotated(df)) < 1e-7)
@@ -210,7 +210,7 @@ local({
 
 # (3) as written ------------------------------------------------------------
 
-draws <- c("stan", "bart_train", "range.bart", "range.info", "adaptation")
+draws <- c("parametric", "bart_train", "range.bart", "range.info", "adaptation")
 local({
   for (terms in c("(1 | g)", "tr + (1 + tr | g)", "f + (1 + f | g)", "(0 + f | g)", "(1 | f/g)"))
     for (response in c("y", "yb")) {

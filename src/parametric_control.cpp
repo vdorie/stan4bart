@@ -1,7 +1,7 @@
 /// \file parametric_control.cpp
 /// \brief De-Stanned R-marshaling seam for the parametric conditional's
 ///        sampler: parse the sampler control list, print it, and re-emit the
-///        stored draws as the R `stan` results object.
+///        stored draws as the R `parametric` results object.
 ///
 /// These three routines used to live in stan_sampler.cpp alongside the Stan
 /// model marshaling; they carry no Stan dependency (only rc/misc + the shared

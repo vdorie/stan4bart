@@ -67,11 +67,11 @@ if (at_home()) local({
   expect_false(is.null(fit_trees$sampler.bart))
   # everything else that is NOT the n x draws block is still stored
   expect_false(is.null(fit_trees$bart_varcount))
-  expect_false(is.null(fit_trees$stan))
+  expect_false(is.null(fit_trees$parametric))
 
   # PRECONDITION: storage does not touch sampling, so with the same seed the
   # parametric draws and variable counts are bit-identical across the two stores
-  expect_identical(fit_trees$stan,          fit_fits$stan)
+  expect_identical(fit_trees$parametric,          fit_fits$parametric)
   expect_identical(fit_trees$bart_varcount, fit_fits$bart_varcount)
 })
 
@@ -117,7 +117,7 @@ if (at_home()) local({
   fit_trees <- fit_store("trees", df_b)
 
   expect_equal(fit_trees$family$family, "binomial")
-  expect_identical(fit_trees$stan, fit_fits$stan)
+  expect_identical(fit_trees$parametric, fit_fits$parametric)
 
   # ev is pnorm(bart + fixef + ranef): fitted must transform per-draw before
   # averaging, which the streamed path does block-by-block
@@ -146,7 +146,7 @@ if (at_home()) local({
                         bart_args = list(n.trees = 15L, keepTrees = TRUE))
 
   expect_true("X1" %in% rownames(fit_trees$bart_varcount))
-  expect_identical(fit_trees$stan,          fit_fits$stan)
+  expect_identical(fit_trees$parametric,          fit_fits$parametric)
   expect_identical(fit_trees$bart_varcount, fit_fits$bart_varcount)
 
   for (smp in c("train", "test")) {
