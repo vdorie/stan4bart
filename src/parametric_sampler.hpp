@@ -26,7 +26,7 @@
 namespace stan4bart {
 
 /// \brief The parametric sampler's control knobs. random_seed, init_radius,
-///        skip, ridge_move, adapt_delta (the step-size acceptance-rate
+///        skip, ridge_move, coef_move, adapt_delta (the step-size acceptance-rate
 ///        target) and max_energy_error (the bound on a step's change in
 ///        energy) reach WALNUTS; the remaining NUTS-specific fields are
 ///        accepted-but-ignored (parsed from the R control list, never consumed)
@@ -55,6 +55,7 @@ struct StanControl {
   bool save_raw;     // save_raw_parameters: keep the raw unconstrained rows
   bool ridge_move;   // the random-effect scale ridge move, on by default
   bool level_move;   // the shared level move with the forest, on by default
+  bool coef_move;    // the coefficients' draw given their scales, and back, on by default
   double max_energy_error;
 };
 
@@ -78,10 +79,17 @@ struct ParametricSampler {
   virtual void run(bool isWarmup) = 0;
 
   /// \brief One slice draw of every random-effect block's scale along the
-  ///        curve that holds the linear predictor fixed, then rebuild the
-  ///        frozen sampler at the moved position. Valid only after freeze();
-  ///        a no-op when the model carries no random-effect block.
+  ///        curve that holds the linear predictor fixed; the next run()
+  ///        starts from the moved position. Valid only after freeze(); a no-op
+  ///        when the model carries no random-effect block.
   virtual void ridgeMove() = 0;
+
+  /// \brief A draw of the coefficients given the scales of their prior, and of
+  ///        the scales given the coefficients (CoefficientDraw), under the
+  ///        offset, response and weights in force; the next run() starts from
+  ///        the drawn position. Valid only after freeze(); a no-op under the
+  ///        priors that have no such draw.
+  virtual void coefficientMove() = 0;
 
   /// \brief The Gaussian factor, at the current position, on the amount S by
   ///        which the random-effect blocks with a level direction lower their
@@ -96,9 +104,8 @@ struct ParametricSampler {
   ///        by: splits it across the blocks (ParametricModel::splitLevel,
   ///        from the chain's generator), lowers each block's level by its
   ///        part, raises the offset by \p shift so that the linear predictor
-  ///        plus offset is unchanged, and marks the frozen sampler for a
-  ///        rebuild at the moved position, which a ridgeMove() that moves, or
-  ///        else the next run(), performs. Valid only after freeze() and
+  ///        plus offset is unchanged; the next run() starts from the moved
+  ///        position. Valid only after freeze() and
   ///        directly after a levelFactor() that returned true with finite
   ///        values.
   virtual void levelShift(double shift) = 0;

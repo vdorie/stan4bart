@@ -4,7 +4,9 @@
 
 #include "walnuts_sampler.hpp"
 #include "parametric_model_io.hpp"
+#include "coefficient_draw.hpp"
 #include "normal_above.hpp"
+#include "slice_draw.hpp"
 
 #include <cassert>   // assert
 #include <cmath>     // exp, log, sqrt, isfinite, fabs
@@ -241,6 +243,7 @@ struct LatestDraw {
   double lp = 0.0;
   double step_size = 0.0;
   Eigen::VectorXd inv_mass;
+  bool density_failed = false;  ///< a log density was not finite since this was cleared
   void on_sample(const Eigen::VectorXd& p, double l) { position = p; lp = l; }
   void on_warmup(const Eigen::VectorXd& p, double l, double s, const Eigen::VectorXd& m) {
     position = p; lp = l; step_size = s; inv_mass = m;
@@ -249,47 +252,12 @@ struct LatestDraw {
   // Required by the SampleHandler concept. The vendored NoExceptLogpGrad
   // reports a thrown log density here and then returns -inf with a zero
   // gradient, which is the divergence the model's own domain_error already
-  // means; nothing further is recorded, and this must not throw because the
-  // caller is noexcept.
-  void on_logp_exception(const Eigen::VectorXd&, const std::exception&) noexcept {}
+  // means. This must not throw because the caller is noexcept.
+  void on_logp_exception(const Eigen::VectorXd&, const std::exception&) noexcept { density_failed = true; }
 };
 
 using Adapter = walnutpie::AdaptiveWalnuts<ParametricModel, std::mt19937_64, LatestDraw>;
 using Sampler = walnutpie::WalnutsSampler<ParametricModel, std::mt19937_64, LatestDraw>;
-
-/// \brief One draw from a scalar log-concave density by Neal's (2003)
-///        stepping-out slice sampler.
-///
-/// `logDensity` need be correct only up to an additive constant and must be
-/// finite at `x0`, where its value is `logp0`. `width` must not depend on the
-/// current position: the interval it seeds is what makes the draw reversible.
-/// Log-concavity bounds both loops; their caps are guards, not policy.
-template <class F, class RNG>
-double sliceDraw(const F& logDensity, double x0, double logp0, double width,
-                 RNG& rng) {
-  std::uniform_real_distribution<double> unif(0.0, 1.0);
-  std::exponential_distribution<double> expo(1.0);
-  const double level = logp0 - expo(rng);
-
-  // Figure 3: a window of the given width placed uniformly around x0, stepped
-  // out at most m times with the budget split at random between the two sides.
-  const int m = 64;
-  double lo = x0 - width * unif(rng);
-  double hi = lo + width;
-  int left = static_cast<int>(m * unif(rng));
-  int right = m - 1 - left;
-  while (left > 0 && logDensity(lo) > level) { lo -= width; --left; }
-  while (right > 0 && logDensity(hi) > level) { hi += width; --right; }
-
-  // Figure 5: shrink until a point clears the slice, each rejection replacing
-  // the endpoint on its own side of x0 so that x0 stays inside the interval.
-  for (int iter = 0; iter < 200; ++iter) {
-    const double x = lo + unif(rng) * (hi - lo);
-    if (logDensity(x) > level) return x;
-    if (x < x0) lo = x; else hi = x;
-  }
-  return x0;  // the interval underflowed to a point; stay put
-}
 
 }  // namespace
 
@@ -342,29 +310,48 @@ struct WalnutsSampler::Impl {
   // the shift's split across their blocks; sized on first use.
   std::vector<ParametricModel::LevelBlock> level_factors;
   std::vector<double> level_split;
-  // Set by levelShift(), which moves the position: the next rebuild, by a
-  // ridgeMove() that moves or else by run(), places the frozen sampler there,
-  // one rebuild for both moves.
+  // Set by every move of the position between transitions: the next run()
+  // places the frozen sampler there first, by one rebuild for all of them.
   bool rebuild_pending = false;
+
+  // The draws of the coefficients and their scales, where the prior has them,
+  // and the position before the last one, to which the rebuild goes back
+  // should the density at the drawn position overflow.
+  std::optional<CoefficientDraw> coefficient_draw;
+  Eigen::VectorXd before_coefficients;
+  bool coefficients_drawn = false;
 
   explicit Impl(double max_energy_error)
       : sampling_cfg(walnutpie::SamplingConfigBuilder()
                          .max_hamiltonian_error(max_energy_error)
                          .build()) {}
 
-  // WALNUTS holds its position privately, so the setter is a rebuild at
-  // \c position with the tuning captured at freeze(). The base generator is
+  // Places the frozen sampler at \c position. WALNUTS holds its position
+  // privately, so the setter is a rebuild with the tuning captured at freeze(). The base generator is
   // held by reference and continues where it was; the rebuilt sampler's own
   // normal_distribution is fresh, and it caches a spare variate, so a sweep
   // that rebuilds is not bitwise what a persistent sampler would have drawn.
   // The constructor evaluates the log density and gradient at the position
   // under the live target, which is any refresh the sweep owed.
-  void rebuild() {
+  void place() {
+    handler.density_failed = false;
     sampler.emplace(rng, handler, model, position, frozen_inv_mass, frozen_macro_time,
                     frozen_max_nuts_depth, frozen_max_step_halvings, frozen_min_micro_steps,
                     frozen_max_error);
     logp_stale = false;
     rebuild_pending = false;
+  }
+
+  // The rebuild a move owes. A draw of the coefficients whose density no
+  // double holds is taken back: that is not exact, but only a value beyond
+  // about 1e308 leads there, and the fit would stop on it.
+  void rebuild() {
+    place();
+    if (coefficients_drawn && handler.density_failed) {
+      position = before_coefficients;
+      place();
+    }
+    coefficients_drawn = false;
   }
 
   // One transition of the live sampler under the live target, its position
@@ -379,6 +366,7 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
     : impl_(new Impl(max_energy_error)) {
   impl_->model = buildParametricModel(dataExpr);
   impl_->model.save_raw = save_raw;
+  if (CoefficientDraw::applies(impl_->model)) impl_->coefficient_draw.emplace(impl_->model);
   const int dim = impl_->model.dim();
 
   // Seed the WALNUTS rng from the per-chain seed exactly as Stan's was threaded
@@ -571,8 +559,7 @@ void WalnutsSampler::run(bool isWarmup) {
 }
 
 /// \brief One slice draw of every random-effect block's scale along the curve
-///        that holds the linear predictor fixed, then a rebuild of the frozen
-///        sampler at the moved position.
+///        that holds the linear predictor fixed.
 ///
 /// THE CURVE. Every block's Cholesky factor is homogeneous of degree one in
 /// that block's own scale. In ParametricModel::eval the scale is
@@ -620,8 +607,9 @@ void WalnutsSampler::run(bool isWarmup) {
 /// leaves the parametric conditional invariant wherever in the sweep it is
 /// applied. It runs at the top of the sweep, after the BART draw has set the
 /// offset (and, for binary responses, the latent response) and before the
-/// WALNUTS transitions, because that is where the rebuild's own log density
-/// and gradient evaluation is the one the stale cache already owed.
+/// WALNUTS transitions, because that is where the log density and gradient
+/// evaluation of the rebuild that follows is the one the stale cache already
+/// owed.
 void WalnutsSampler::ridgeMove() {
   Impl& impl = *impl_;
   const ParametricModel& model = impl.model;
@@ -658,21 +646,16 @@ void WalnutsSampler::ridgeMove() {
     const double x0 = theta[model.off_tau + i];
     const double logA = 2.0 * x0 + std::log(zz);
     const double coef = model.tau_shape[i] - static_cast<double>(q_i);
-    // Overflow in either exponential is the density underflowing to zero in
-    // one tail or the other, which is what -inf means to the slice.
     const auto logDensity = [coef, logA](double x) {
-      const double v = coef * x - std::exp(x) - 0.5 * std::exp(logA - 2.0 * x);
-      return std::isfinite(v) ? v : -std::numeric_limits<double>::infinity();
+      return coef * x - std::exp(x) - 0.5 * std::exp(logA - 2.0 * x);
     };
-    const double logp0 = logDensity(x0);
-    if (!std::isfinite(logp0)) continue;
 
     // -d^2/dx^2 = e^x + 2 A_i e^{-2x} is 2 q_i at the mode up to the scale's
     // own size, so a few posterior sds is a few over sqrt(q_i). The width is a
     // function of the block's geometry only: one that read the current
     // position would cost the draw its reversibility.
     const double width = 2.0 / std::sqrt(static_cast<double>(q_i));
-    const double x1 = sliceDraw(logDensity, x0, logp0, width, impl.rng);
+    const double x1 = sliceDraw(logDensity, x0, width, impl.rng);
     if (x1 == x0) continue;
 
     theta[model.off_tau + i] = x1;
@@ -698,7 +681,16 @@ void WalnutsSampler::ridgeMove() {
   }
 #endif
 
-  impl.rebuild();
+  impl.rebuild_pending = true;
+}
+
+void WalnutsSampler::coefficientMove() {
+  Impl& impl = *impl_;
+  if (!impl.sampler || !impl.coefficient_draw) return;
+  impl.before_coefficients = impl.position;
+  (*impl.coefficient_draw)(impl.position, impl.rng);
+  impl.coefficients_drawn = true;
+  impl.rebuild_pending = true;
 }
 
 bool WalnutsSampler::levelFactor(double* precision, double* location) {
@@ -762,29 +754,29 @@ void WalnutsSampler::levelShift(double shift) {
 #endif
 }
 
-WalnutsSampler::LevelMoveCheck WalnutsSampler::checkLevelMove(SEXP dataExpr, const double* position,
-                                                              unsigned int seed, double shift) {
-  // No warmup transition runs before freeze(), so the check runs under the
-  // adapter's initial tuning; the start these settings draw is then replaced.
+std::unique_ptr<WalnutsSampler> WalnutsSampler::makePlaced(SEXP dataExpr, const double* position,
+                                                           unsigned int seed) {
   const int numWarmup = 1;
   const bool saveRaw = false;
-  WalnutsSampler sampler(dataExpr, seed, StanControl::DEFAULT_INIT_RADIUS, numWarmup,
+  std::unique_ptr<WalnutsSampler> sampler(
+      new WalnutsSampler(dataExpr, seed, StanControl::DEFAULT_INIT_RADIUS, numWarmup,
                          StanControl::DEFAULT_ADAPT_DELTA, StanControl::DEFAULT_MAX_ENERGY_ERROR,
-                         saveRaw);
-  Impl& impl = *sampler.impl_;
+                         saveRaw));
+  sampler->sample_writer.resize(static_cast<size_t>(sampler->num_pars), 1);
+  sampler->freeze();
+  sampler->placeAt(position, seed);
+  return sampler;
+}
+
+void WalnutsSampler::placeAt(const double* position, unsigned int seed) {
+  seedChainRng(impl_->rng, seed);
+  impl_->position = Eigen::Map<const Eigen::VectorXd>(position, impl_->model.dim());
+  impl_->rebuild();
+}
+
+WalnutsSampler::TransitionCheck WalnutsSampler::checkTransition() {
+  Impl& impl = *impl_;
   const int dim = impl.model.dim();
-  sampler.sample_writer.resize(static_cast<size_t>(sampler.num_pars), 1);
-  sampler.freeze();
-  impl.position = Eigen::Map<const Eigen::VectorXd>(position, dim);
-  impl.rebuild();
-
-  LevelMoveCheck result;
-  if (!sampler.levelFactor(&result.precision, &result.location))
-    throw std::invalid_argument("the model has no block with a level direction");
-  sampler.levelShift(shift);
-  result.split = impl.level_split;
-  result.moved.assign(impl.position.data(), impl.position.data() + dim);
-
   std::mt19937_64 referenceRng(impl.rng);
   LatestDraw referenceHandler;
   Sampler reference(referenceRng, referenceHandler, impl.model, impl.position, impl.frozen_inv_mass,
@@ -792,29 +784,36 @@ WalnutsSampler::LevelMoveCheck WalnutsSampler::checkLevelMove(SEXP dataExpr, con
                     impl.frozen_max_step_halvings, impl.frozen_min_micro_steps,
                     impl.frozen_max_error);
   reference();
+
+  TransitionCheck result;
   result.reference.assign(referenceHandler.position.data(), referenceHandler.position.data() + dim);
   result.referenceLogDensity = referenceHandler.lp;
-
-  sampler.run(false);
+  run(false);
   result.next.assign(impl.handler.position.data(), impl.handler.position.data() + dim);
   result.nextLogDensity = impl.handler.lp;
   return result;
 }
 
+WalnutsSampler::LevelMoveCheck WalnutsSampler::checkLevelMove(SEXP dataExpr, const double* position,
+                                                              unsigned int seed, double shift) {
+  const std::unique_ptr<WalnutsSampler> sampler = makePlaced(dataExpr, position, seed);
+  const Impl& impl = *sampler->impl_;
+
+  LevelMoveCheck result;
+  if (!sampler->levelFactor(&result.precision, &result.location))
+    throw std::invalid_argument("the model has no block with a level direction");
+  sampler->levelShift(shift);
+  result.split = impl.level_split;
+  result.moved.assign(impl.position.data(), impl.position.data() + impl.position.size());
+  result.transition = sampler->checkTransition();
+  return result;
+}
+
 WalnutsSampler::RidgeMoveCheck WalnutsSampler::checkRidgeMove(SEXP dataExpr, const double* position,
                                                               unsigned int seed) {
-  // As in checkLevelMove, the sampler runs under the adapter's initial tuning.
-  const int numWarmup = 1;
-  const bool saveRaw = false;
-  WalnutsSampler sampler(dataExpr, seed, StanControl::DEFAULT_INIT_RADIUS, numWarmup,
-                         StanControl::DEFAULT_ADAPT_DELTA, StanControl::DEFAULT_MAX_ENERGY_ERROR,
-                         saveRaw);
-  Impl& impl = *sampler.impl_;
+  const std::unique_ptr<WalnutsSampler> sampler = makePlaced(dataExpr, position, seed);
+  Impl& impl = *sampler->impl_;
   const int dim = impl.model.dim();
-  sampler.sample_writer.resize(static_cast<size_t>(sampler.num_pars), 1);
-  sampler.freeze();
-  impl.position = Eigen::Map<const Eigen::VectorXd>(position, dim);
-  impl.rebuild();
 
   const auto linearPredictor = [&impl, dim](std::vector<double>& eta) {
     std::vector<double> constrained(static_cast<size_t>(impl.model.constrainedDim()));
@@ -828,9 +827,26 @@ WalnutsSampler::RidgeMoveCheck WalnutsSampler::checkRidgeMove(SEXP dataExpr, con
   RidgeMoveCheck result;
   result.before.assign(impl.position.data(), impl.position.data() + dim);
   linearPredictor(result.etaBefore);
-  sampler.ridgeMove();
+  sampler->ridgeMove();
   result.after.assign(impl.position.data(), impl.position.data() + dim);
   linearPredictor(result.etaAfter);
+  return result;
+}
+
+WalnutsSampler::CoefficientMoveCheck WalnutsSampler::checkCoefficientMove(
+    SEXP dataExpr, const double* position, unsigned int seed, const double* weights) {
+  const std::unique_ptr<WalnutsSampler> sampler = makePlaced(dataExpr, position, seed);
+  const Impl& impl = *sampler->impl_;
+  if (weights != nullptr) {
+    sampler->coefficientMove();
+    sampler->setWeights(weights);
+    sampler->placeAt(position, seed);
+  }
+
+  CoefficientMoveCheck result;
+  sampler->coefficientMove();
+  result.moved.assign(impl.position.data(), impl.position.data() + impl.position.size());
+  result.transition = sampler->checkTransition();
   return result;
 }
 

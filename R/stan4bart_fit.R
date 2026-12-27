@@ -216,6 +216,17 @@ stan4bart_fit_chains <- function(control.bart, data.bart, model.bart, data.stan,
   results
 }
 
+# Whether a move beside the parametric sampler runs, from its option
+# 'stan4bart.<name>', which is for measuring what the move buys.
+move_is_on <- function(name)
+{
+  option <- paste0("stan4bart.", name)
+  value <- getOption(option, TRUE)
+  if (!is.logical(value) || length(value) != 1L || is.na(value))
+    stop("option '", option, "' must be TRUE or FALSE")
+  value
+}
+
 # The value of a count option that only tests set: 0 when it is unset, else
 # one positive whole number.
 test_option_count <- function(name)
@@ -998,32 +1009,19 @@ stan4bart_fit <-
   data.bart    <- bart_spec$data
 
   
-  # The random-effect scale's ridge move: on by default, an off switch for
-  # measuring what it buys.
-  ridge_move <- getOption("stan4bart.ridge_move")
-  if (is.null(ridge_move)) {
-    ridge_move <- TRUE
-  } else if (!is.logical(ridge_move) || length(ridge_move) != 1L ||
-             is.na(ridge_move)) {
-    stop("option 'stan4bart.ridge_move' must be TRUE or FALSE")
-  }
-  # The level the forest shares with the group intercepts: on by default, an
-  # off switch for measuring what it buys. Where the offset replaces the BART
-  # part the forest is no part of the model, and shares nothing.
-  level_move <- getOption("stan4bart.level_move")
-  if (is.null(level_move)) {
-    level_move <- TRUE
-  } else if (!is.logical(level_move) || length(level_move) != 1L ||
-             is.na(level_move)) {
-    stop("option 'stan4bart.level_move' must be TRUE or FALSE")
-  }
-  level_move <- level_move && !replaces_bart
+  # The moves beside the parametric sampler, each on by default, with an off
+  # switch for measuring what it buys. Where the offset replaces the BART part
+  # the forest is no part of the model, and shares no level.
+  ridge_move <- move_is_on("ridge_move")
+  level_move <- move_is_on("level_move") && !replaces_bart
+  coef_move <- move_is_on("coef_move")
 
   control.stan <- list(
     init_r = stan_args[["init_r"]] %ORifNULL% 2.0,
     skip = skip.parametric,
     ridge_move = as.integer(ridge_move),
     level_move = as.integer(level_move),
+    coef_move = as.integer(coef_move),
     adapt_gamma = NULL,
     adapt_delta = stan_args[["adapt_delta"]],
     max_energy_error = stan_args[["max_energy_error"]],

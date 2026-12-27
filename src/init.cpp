@@ -38,7 +38,8 @@ using std::snprintf;
 #include "walnuts_sampler.hpp"
 
 // Gate surface (src/logdensity_export.cpp): internal .Call entries used by
-// inst/tinytest/test-17-gradient.R and test-37-level-move.R.
+// inst/tinytest/test-17-gradient.R, test-37-level-move.R and
+// test-55-coefficient-draw.R.
 extern "C" SEXP stan4bart_logdensity_grad(SEXP dataExpr, SEXP parExpr);
 extern "C" SEXP stan4bart_stored_row(SEXP dataExpr, SEXP parExpr, SEXP saveRawExpr);
 extern "C" SEXP stan4bart_initial_position(SEXP dataExpr, SEXP seedExpr, SEXP radiusExpr);
@@ -48,6 +49,8 @@ extern "C" SEXP stan4bart_level_factor(SEXP dataExpr, SEXP parExpr, SEXP dExpr);
 extern "C" SEXP stan4bart_ridge_move_check(SEXP dataExpr, SEXP parExpr, SEXP seedExpr);
 extern "C" SEXP stan4bart_level_move_check(SEXP dataExpr, SEXP parExpr, SEXP seedExpr,
                                            SEXP shiftExpr);
+extern "C" SEXP stan4bart_coef_move_check(SEXP dataExpr, SEXP parExpr, SEXP seedExpr,
+                                          SEXP weightsExpr);
 // Test surface (src/callback_test.cpp): the compiled callbacks of
 // inst/tinytest/test-36-compiled-callback.R.
 extern "C" SEXP stan4bart_testCallback(SEXP kindExpr);
@@ -486,7 +489,8 @@ namespace {
 
   /// The sweep hook. Before the first sweep of each iteration's n.thin it
   /// takes the chain's parametric step, which in sampling starts with the
-  /// shared level move and the scale's ridge move, and puts the BART chain
+  /// shared level move, the scale's ridge move and the coefficients' draw
+  /// given their scales, and puts the BART chain
   /// on what that drew: the parametric mean as its offset and, for a
   /// continuous response, the residual standard deviation. Nothing here
   /// calls R.
@@ -517,6 +521,12 @@ namespace {
       // estimator.
       if (!sampler.isWarmup && sampler.stanControl.ridge_move)
         parametric.ridgeMove();
+      // The coefficients given their scales, and the scales given them, both
+      // exact: the narrow and wide places of a shrinkage prior are what one
+      // step size cannot suit. Before the transitions, as the two above, for
+      // the row the BART chain is put on is written by the last of them.
+      if (!sampler.isWarmup && sampler.stanControl.coef_move)
+        parametric.coefficientMove();
       // skip transitions per iteration, of which the last is read out: this
       // thins the parametric block without changing the stored draw count,
       // and reaches what the ridge move does not, the residual sd among it.
@@ -1904,6 +1914,7 @@ static R_CallMethodDef R_callMethods[] = {
   DEF_FUNC("stan4bart_level_factor", stan4bart_level_factor, 3),
   DEF_FUNC("stan4bart_level_move_check", stan4bart_level_move_check, 4),
   DEF_FUNC("stan4bart_ridge_move_check", stan4bart_ridge_move_check, 3),
+  DEF_FUNC("stan4bart_coef_move_check", stan4bart_coef_move_check, 4),
   DEF_FUNC("stan4bart_normal_above", stan4bart_normal_above, 3),
   DEF_FUNC("stan4bart_level_move_supported", levelMoveSupported, 1),
   {NULL, NULL, 0}

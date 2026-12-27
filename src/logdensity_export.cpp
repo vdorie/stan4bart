@@ -29,6 +29,12 @@
 ///   stan4bart_ridge_move_check(data, par, seed) -> list
 ///       the position and the linear predictor X beta + Z b before and after
 ///       one ridge move (WalnutsSampler::checkRidgeMove); test-only.
+///   stan4bart_coef_move_check(data, par, seed, weights) -> list
+///       the position after one draw of the coefficients given their scales,
+///       and back, from an unconstrained position, and one transition after it
+///       against a sampler built at the moved position
+///       (WalnutsSampler::checkCoefficientMove); weights NULL or, for data with
+///       weights, those the sampler is given after a first draw; test-only.
 ///   stan4bart_normal_above(lower, n, seed) -> numeric
 ///       n draws of a standard normal given that it is above a finite lower
 ///       (NormalAbove), from a generator seeded as a chain's; test-only.
@@ -88,6 +94,14 @@ void setNames(SEXP list, const char* const* names, int length) {
   for (int i = 0; i < length; ++i) SET_STRING_ELT(namesExpr, i, Rf_mkChar(names[i]));
   Rf_setAttrib(list, R_NamesSymbol, namesExpr);
   UNPROTECT(1);
+}
+
+/// Puts the four parts of \p check into \p list from element \p first on.
+void setTransition(SEXP list, int first, const stan4bart::WalnutsSampler::TransitionCheck& check) {
+  SET_VECTOR_ELT(list, first, realVector(check.next.data(), check.next.size()));
+  SET_VECTOR_ELT(list, first + 1, Rf_ScalarReal(check.nextLogDensity));
+  SET_VECTOR_ELT(list, first + 2, realVector(check.reference.data(), check.reference.size()));
+  SET_VECTOR_ELT(list, first + 3, Rf_ScalarReal(check.referenceLogDensity));
 }
 
 /// The linear predictor X beta + Z b at an unconstrained position.
@@ -264,10 +278,7 @@ SEXP stan4bart_level_move_check(SEXP dataExpr, SEXP parExpr, SEXP seedExpr, SEXP
         SET_VECTOR_ELT(out, 1, Rf_ScalarReal(check.location));
         SET_VECTOR_ELT(out, 2, realVector(check.split.data(), check.split.size()));
         SET_VECTOR_ELT(out, 3, realVector(check.moved.data(), check.moved.size()));
-        SET_VECTOR_ELT(out, 4, realVector(check.next.data(), check.next.size()));
-        SET_VECTOR_ELT(out, 5, Rf_ScalarReal(check.nextLogDensity));
-        SET_VECTOR_ELT(out, 6, realVector(check.reference.data(), check.reference.size()));
-        SET_VECTOR_ELT(out, 7, Rf_ScalarReal(check.referenceLogDensity));
+        setTransition(out, 4, check.transition);
         setNames(out, names, 8);
         UNPROTECT(1);
       } catch (const std::exception& e) {
@@ -297,6 +308,36 @@ SEXP stan4bart_ridge_move_check(SEXP dataExpr, SEXP parExpr, SEXP seedExpr) {
         SET_VECTOR_ELT(out, 2, realVector(check.etaBefore.data(), check.etaBefore.size()));
         SET_VECTOR_ELT(out, 3, realVector(check.etaAfter.data(), check.etaAfter.size()));
         setNames(out, names, 4);
+        UNPROTECT(1);
+      } catch (const std::exception& e) {
+        std::snprintf(refusal, sizeof(refusal), "%s", e.what());
+      }
+    }
+  }
+  if (refusal[0] != '\0') Rf_error("%s", refusal);
+  return out;
+}
+
+SEXP stan4bart_coef_move_check(SEXP dataExpr, SEXP parExpr, SEXP seedExpr, SEXP weightsExpr) {
+  Refusal refusal = "";
+  SEXP out = R_NilValue;
+  {
+    const stan4bart::ParametricModel pm = stan4bart::buildParametricModel(dataExpr);
+    Eigen::VectorXd par;
+    if (!Rf_isNull(weightsExpr) && (TYPEOF(weightsExpr) != REALSXP || XLENGTH(weightsExpr) != pm.N)) {
+      std::snprintf(refusal, sizeof(refusal), "weights must be NULL or a double for each row");
+    } else if (readPosition(parExpr, pm.dim(), par, refusal)) {
+      try {
+        const stan4bart::WalnutsSampler::CoefficientMoveCheck check =
+          stan4bart::WalnutsSampler::checkCoefficientMove(
+            dataExpr, par.data(), static_cast<unsigned int>(Rf_asInteger(seedExpr)),
+            Rf_isNull(weightsExpr) ? nullptr : REAL(weightsExpr));
+        const char* const names[] = {"moved", "next", "next_log_density", "reference",
+                                     "reference_log_density"};
+        out = PROTECT(Rf_allocVector(VECSXP, 5));
+        SET_VECTOR_ELT(out, 0, realVector(check.moved.data(), check.moved.size()));
+        setTransition(out, 1, check.transition);
+        setNames(out, names, 5);
         UNPROTECT(1);
       } catch (const std::exception& e) {
         std::snprintf(refusal, sizeof(refusal), "%s", e.what());

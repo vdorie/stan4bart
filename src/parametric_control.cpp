@@ -26,8 +26,8 @@ namespace {
 // Hamiltonian's error over a step; the remaining NUTS-specific knobs
 // (adapt_gamma/kappa/t0/buffers/window, stepsize*, max_treedepth) have no
 // faithful WALNUTS analog and are accepted-but-ignored (parsed, never
-// consumed); seed, init_r, skip, ridge_move, level_move, adapt_delta and
-// max_energy_error reach the WALNUTS sampler.
+// consumed); seed, init_r, skip, ridge_move, level_move, coef_move, adapt_delta
+// and max_energy_error reach the WALNUTS sampler.
 const char* const controlNames[] = {
   "seed",
   "init_r",
@@ -45,6 +45,7 @@ const char* const controlNames[] = {
   "save_raw_parameters",
   "ridge_move",
   "level_move",
+  "coef_move",
   "max_energy_error"
 };
 
@@ -121,12 +122,14 @@ void initializeStanControlFromExpression(StanControl& control, SEXP controlExpr)
   control.save_raw = rc_getIntAt(controlExpr, matchPos[13], "save_raw_parameters",
     RC_VALUE | RC_DEFAULT, 0, RC_END) != 0;
   // Default ON: an absent name reads as the default, so a caller that predates
-  // the move still gets it.
+  // a move still gets it.
   control.ridge_move = rc_getIntAt(controlExpr, matchPos[14], "ridge_move",
     RC_VALUE | RC_DEFAULT, 1, RC_END) != 0;
   control.level_move = rc_getIntAt(controlExpr, matchPos[15], "level_move",
     RC_VALUE | RC_DEFAULT, 1, RC_END) != 0;
-  control.max_energy_error = rc_getDoubleAt(controlExpr, matchPos[16], "max_energy_error",
+  control.coef_move = rc_getIntAt(controlExpr, matchPos[16], "coef_move",
+    RC_VALUE | RC_DEFAULT, 1, RC_END) != 0;
+  control.max_energy_error = rc_getDoubleAt(controlExpr, matchPos[17], "max_energy_error",
     RC_VALUE | RC_GT, 0.0,
     RC_VALUE | RC_DEFAULT, StanControl::DEFAULT_MAX_ENERGY_ERROR, RC_END);
 }
@@ -170,6 +173,7 @@ void printStanControl(const StanControl& control)
           "  save_raw_parameters: %d\n"
           "  ridge_move: %d\n"
           "  level_move: %d\n"
+          "  coef_move: %d\n"
           "  max_energy_error: %f\n",
           control.random_seed, control.init_radius,
           control.skip, control.adapt_gamma, control.adapt_delta,
@@ -177,7 +181,8 @@ void printStanControl(const StanControl& control)
           control.adapt_window, control.adapt_t0, control.stepsize,
           control.stepsize_jitter, control.max_treedepth,
           control.save_raw ? 1 : 0, control.ridge_move ? 1 : 0,
-          control.level_move ? 1 : 0, control.max_energy_error);
+          control.level_move ? 1 : 0, control.coef_move ? 1 : 0,
+          control.max_energy_error);
 }
 
 }  // namespace stan4bart

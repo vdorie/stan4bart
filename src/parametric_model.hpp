@@ -136,6 +136,17 @@ inline double logOnePlusExp(double x) {
   return (x > 0.0 ? x : 0.0) + std::log1p(std::exp(-std::fabs(x)));
 }
 
+/// \brief A horseshoe coefficient's sd under the slab, per unit of its
+///        prior_scale, as logs: weight = c2 / (c2 + v) and sd = sqrt(v weight),
+///        v = exp(\p log_variance) its variance before the slab and c2 the
+///        slab's. On the log scale neither v nor c2 can overflow, as their
+///        product and sum can.
+struct SlabbedScale {
+  double log_weight, log_sd;
+  SlabbedScale(double log_variance, double log_c2)
+      : log_weight(-logOnePlusExp(log_variance - log_c2)), log_sd(0.5 * (log_variance + log_weight)) {}
+};
+
 /// \brief The family of the coefficients' prior. The values are those the R
 ///        side writes in the data's 'prior_dist'; cauchy is student_t.
 enum class CoefPrior : int {
@@ -337,6 +348,7 @@ struct ParametricModel {
   mutable Eigen::VectorXd g_b_, g_z_b_;                   // q
   mutable Eigen::VectorXd g_rho_, g_zeta_, g_tau_chain_, g_zT_chain_;
   mutable std::vector<Block> blocks_;                     // t
+  mutable Eigen::MatrixXd cross_product_;                 // see crossProduct()
 
   /// \brief Count of gradient evaluations on the leapfrog hot path - eval()
   ///        calls with constrained == nullptr, i.e. every operator() the WALNUTS
@@ -362,6 +374,17 @@ struct ParametricModel {
     if (has_weights) weights = Eigen::Map<const Eigen::VectorXd>(values, N);
     else             weights.resize(0);
     num_rows_in = has_weights ? static_cast<int>((weights.array() > 0.0).count()) : N;
+    cross_product_.resize(0, 0);
+  }
+
+  /// \brief X'WX (K x K), W the weights in force, formed when first read and
+  ///        kept until setWeights() changes them.
+  const Eigen::MatrixXd& crossProduct() const {
+    if (cross_product_.rows() != K) {
+      if (has_weights) cross_product_.noalias() = X.transpose() * weights.asDiagonal() * X;
+      else             cross_product_.noalias() = X.transpose() * X;
+    }
+    return cross_product_;
   }
 
   /// \brief hs or hs_plus.
@@ -588,13 +611,7 @@ struct ParametricModel {
       Eigen::Map<const Eigen::VectorXd> betaVec(betap, K);
       eta.noalias() += X * betaVec;
     }
-    if (includeRandom && t > 0) {
-      for (int i = 0; i < N; ++i) {
-        double acc = 0.0;
-        for (int k = Zu[i]; k < Zu[i + 1]; ++k) acc += Zw[k] * bp[Zv[k]];
-        eta[i] += acc;
-      }
-    }
+    if (includeRandom && t > 0) addGroupPart(bp, eta.data());
     std::memcpy(result, eta.data(), static_cast<size_t>(N) * sizeof(double));
   }
 
@@ -702,6 +719,36 @@ struct ParametricModel {
     for (Eigen::Index c = 0; c < L.cols(); ++c)
       if (L(c, c) < 0.0) L.col(c) = -L.col(c);
     return L;
+  }
+
+  /// \brief The group effects at the unconstrained point \p par, whose blocks
+  ///        buildFactors() has built: b_level = M_i z_b_level, into b_.
+  void formEffects(const Eigen::VectorXd& par) const {
+    const double* z_b_p = par.data() + off_z_b;
+    b_.resize(q);
+    for (const Block& bl : blocks_) {
+      const int nc = bl.nc;
+      for (int lev = 0; lev < bl.level_count; ++lev) {
+        const int base = bl.b_off + lev * nc;
+        for (int r = 0; r < nc; ++r) {
+          double acc = 0.0;
+          for (int c = 0; c < nc; ++c) acc += bl.M(r, c) * z_b_p[base + c];
+          b_[base + r] = acc;
+        }
+      }
+    }
+  }
+
+  /// \brief Adds Z b to \p eta, of N values.
+  void addGroupPart(const double* __restrict b, double* __restrict eta) const {
+    const double* __restrict Zwp = Zw.data();
+    const int* __restrict Zvp = Zv.data();
+    const int* __restrict Zup = Zu.data();
+    for (int i = 0; i < N; ++i) {
+      double acc = 0.0;
+      for (int k = Zup[i]; k < Zup[i + 1]; ++k) acc += Zwp[k] * b[Zvp[k]];
+      eta[i] += acc;
+    }
   }
 
   /// \brief The number of blocks with a level direction.
@@ -823,8 +870,6 @@ struct ParametricModel {
         break;
       case CoefPrior::hs:
       case CoefPrior::hs_plus: {
-        // On the log scale t^2 L_k^2 and c2 cannot overflow, as their product
-        // and sum can.
         const double* local = par.data() + off_local;
         const double log_t = par[off_global] + 0.5 * par[off_global + 1]
                              + std::log(global_prior_scale) + std::log(aux);
@@ -833,10 +878,9 @@ struct ParametricModel {
         for (int k = 0; k < K; ++k) {
           double log_L = 0.0;
           for (int j = 0; j < num_local; j += 2) log_L += local[j * K + k] + 0.5 * local[(j + 1) * K + k];
-          const double log_variance = 2.0 * (log_t + log_L);  // before the slab
-          const double log_weight = -logOnePlusExp(log_variance - log_c2);
-          slab_weight_[k] = std::exp(log_weight);
-          dbeta_dz_[k] = prior_scale[k] * std::exp(0.5 * (log_variance + log_weight));
+          const SlabbedScale slabbed(2.0 * (log_t + log_L), log_c2);
+          slab_weight_[k] = std::exp(slabbed.log_weight);
+          dbeta_dz_[k] = prior_scale[k] * std::exp(slabbed.log_sd);
           beta_[k] = z_beta_[k] * dbeta_dz_[k];
         }
         break;
@@ -967,20 +1011,9 @@ struct ParametricModel {
     transformCoefficients(par, aux);
     const Eigen::VectorXd& beta = beta_;
 
-    // --- forward make_b: b_level = M_i * z_b_level ---
-    b_.resize(q);
-    Eigen::VectorXd& b = b_;
-    for (const Block& bl : blocks) {
-      const int nc = bl.nc;
-      for (int lev = 0; lev < bl.level_count; ++lev) {
-        const int base = bl.b_off + lev * nc;
-        for (int r = 0; r < nc; ++r) {
-          double acc = 0.0;
-          for (int c = 0; c < nc; ++c) acc += bl.M(r, c) * z_b_p[base + c];
-          b[base + r] = acc;
-        }
-      }
-    }
+    // --- forward make_b ---
+    formEffects(par);
+    const Eigen::VectorXd& b = b_;
 
     // --- constrained re-emission (constrainedParamNames order): only when the
     //     caller wants the stored draw, not on the leapfrog hot path. theta_L
@@ -1019,18 +1052,7 @@ struct ParametricModel {
     eta_ = offset_;
     Eigen::VectorXd& eta = eta_;
     if (K > 0) eta.noalias() += X * beta;
-    {
-      double* __restrict etap = eta_.data();
-      const double* __restrict bp = b_.data();
-      const double* __restrict Zwp = Zw.data();
-      const int* __restrict Zvp = Zv.data();
-      const int* __restrict Zup = Zu.data();
-      for (int i = 0; i < N; ++i) {
-        double acc = 0.0;
-        for (int k = Zup[i]; k < Zup[i + 1]; ++k) acc += Zwp[k] * bp[Zvp[k]];
-        etap[i] += acc;
-      }
-    }
+    addGroupPart(b_.data(), eta_.data());
 
     g_eta_.resize(N);
     Eigen::VectorXd& g_eta = g_eta_;

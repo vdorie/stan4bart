@@ -18,6 +18,7 @@
 
 #include <ext/Rinternals.h>  // SEXP
 
+#include <memory>
 #include <vector>
 
 #include "parametric_sampler.hpp"
@@ -43,6 +44,7 @@ struct WalnutsSampler : public ParametricSampler {
 
   void run(bool isWarmup) override;
   void ridgeMove() override;
+  void coefficientMove() override;
   bool levelFactor(double* precision, double* location) override;
   void levelShift(double shift) override;
   void freeze() override;
@@ -61,22 +63,26 @@ struct WalnutsSampler : public ParametricSampler {
   void setWeights(const double* weights) override;
   void setVerbose(int level) override;
 
-  /// \brief What the level move's rebuild check reads: a frozen sampler is
-  ///        placed at a position, takes levelFactor() and levelShift(), and
-  ///        then one transition through run(), against one transition of a
-  ///        sampler built afresh at the moved position under the moved
-  ///        target from the same generator state. The two transitions agree
-  ///        bit for bit exactly when the move left the frozen sampler at the
-  ///        moved position with that position's cached log density and
-  ///        gradient.
-  struct LevelMoveCheck {
-    double precision, location;        ///< levelFactor() at the position
-    std::vector<double> split;         ///< the shift's part per level-direction block
-    std::vector<double> moved;         ///< the position after levelShift()
+  /// \brief One transition through run() after a move, against one of a
+  ///        sampler built afresh at the moved position under the moved target
+  ///        from the same generator state. The two agree bit for bit exactly
+  ///        when the move left the frozen sampler at the moved position with
+  ///        that position's cached log density and gradient.
+  struct TransitionCheck {
     std::vector<double> next;          ///< the position after run()
     double nextLogDensity;
     std::vector<double> reference;     ///< the fresh sampler's transition
     double referenceLogDensity;
+  };
+
+  /// \brief What the level move's check reads: a frozen sampler is placed at a
+  ///        position and takes levelFactor() and levelShift(), and then the
+  ///        transition.
+  struct LevelMoveCheck {
+    double precision, location;        ///< levelFactor() at the position
+    std::vector<double> split;         ///< the shift's part per level-direction block
+    std::vector<double> moved;         ///< the position after levelShift()
+    TransitionCheck transition;
   };
 
   /// \brief The test surface of the level move (stan4bart_level_move_check):
@@ -101,9 +107,33 @@ struct WalnutsSampler : public ParametricSampler {
   ///        seeded with \p seed.
   static RidgeMoveCheck checkRidgeMove(SEXP dataExpr, const double* position, unsigned int seed);
 
+  /// \brief What the check of the coefficients' draw reads.
+  struct CoefficientMoveCheck {
+    std::vector<double> moved;         ///< the position after coefficientMove()
+    TransitionCheck transition;
+  };
+
+  /// \brief The test surface of the coefficients' draw
+  ///        (stan4bart_coef_move_check): one coefficientMove() of a sampler
+  ///        placed at \p position, the generator seeded with \p seed, and then
+  ///        the transition. With \p weights not null the sampler has made one
+  ///        such draw under the data's weights before it is given these and
+  ///        placed again, which is to leave no trace.
+  static CoefficientMoveCheck checkCoefficientMove(SEXP dataExpr, const double* position,
+                                                   unsigned int seed, const double* weights);
+
  private:
   struct Impl;
   Impl* impl_;
+
+  /// \brief A sampler for a check: frozen under the adapter's initial tuning,
+  ///        with no warmup transition taken, and placed by placeAt().
+  static std::unique_ptr<WalnutsSampler> makePlaced(SEXP dataExpr, const double* position,
+                                                    unsigned int seed);
+  /// \brief Places a frozen sampler at \p position, its generator as that of a
+  ///        chain seeded with \p seed starts.
+  void placeAt(const double* position, unsigned int seed);
+  TransitionCheck checkTransition();
 };
 
 }  // namespace stan4bart
