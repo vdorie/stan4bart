@@ -264,7 +264,7 @@ sweep.
   position, to the bit. Parameters drawn from their priors, with data given them, still have
   their priors after a draw and a transition, over the priors, links, weights with zeros,
   locations of sigma's prior, designs with more coefficients than rows and with equal columns.
-  New weights are the ones used. Factors that fail and sds that overflow.
+  A new offset, response and weights are the ones used. Factors that fail and sds that overflow.
 - `benchmarks/R/compare-rstanarm-shrinkage.R`: the posterior against rstanarm's, for each prior.
 
 ## 8. Why `normal` and `laplace` go without

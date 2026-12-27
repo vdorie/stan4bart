@@ -50,7 +50,7 @@ extern "C" SEXP stan4bart_ridge_move_check(SEXP dataExpr, SEXP parExpr, SEXP see
 extern "C" SEXP stan4bart_level_move_check(SEXP dataExpr, SEXP parExpr, SEXP seedExpr,
                                            SEXP shiftExpr);
 extern "C" SEXP stan4bart_coef_move_check(SEXP dataExpr, SEXP parExpr, SEXP seedExpr,
-                                          SEXP weightsExpr);
+                                          SEXP otherExpr);
 // Test surface (src/callback_test.cpp): the compiled callbacks of
 // inst/tinytest/test-36-compiled-callback.R.
 extern "C" SEXP stan4bart_testCallback(SEXP kindExpr);
@@ -490,10 +490,9 @@ namespace {
   /// The sweep hook. Before the first sweep of each iteration's n.thin it
   /// takes the chain's parametric step, which in sampling starts with the
   /// shared level move, the scale's ridge move and the coefficients' draw
-  /// given their scales, and puts the BART chain
-  /// on what that drew: the parametric mean as its offset and, for a
-  /// continuous response, the residual standard deviation. Nothing here
-  /// calls R.
+  /// given their scales, and puts the BART chain on what that drew: the
+  /// parametric mean as its offset and, for a continuous response, the
+  /// residual standard deviation. Nothing here calls R.
   int stepParametric(void* context, dbarts_chain_view* view, std::size_t sweepIndex,
                      int /* isBurnIn */) noexcept
   {

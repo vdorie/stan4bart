@@ -25,6 +25,8 @@
 
 namespace stan4bart {
 
+struct ParametricModel;
+
 struct WalnutsSampler : public ParametricSampler {
   /// \param dataExpr the marshaled Stan data list (built by the R side).
   /// \param random_seed the per-chain seed (threaded exactly as Stan's was).
@@ -116,11 +118,12 @@ struct WalnutsSampler : public ParametricSampler {
   /// \brief The test surface of the coefficients' draw
   ///        (stan4bart_coef_move_check): one coefficientMove() of a sampler
   ///        placed at \p position, the generator seeded with \p seed, and then
-  ///        the transition. With \p weights not null the sampler has made one
-  ///        such draw under the data's weights before it is given these and
-  ///        placed again, which is to leave no trace.
+  ///        the transition. With \p other not null, a model of the same shape,
+  ///        the sampler has made one such draw under the data before it is
+  ///        given the offset, response and weights of \p other and placed
+  ///        again, which is to leave no trace.
   static CoefficientMoveCheck checkCoefficientMove(SEXP dataExpr, const double* position,
-                                                   unsigned int seed, const double* weights);
+                                                   unsigned int seed, const ParametricModel* other);
 
  private:
   struct Impl;

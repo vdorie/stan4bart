@@ -29,12 +29,13 @@
 ///   stan4bart_ridge_move_check(data, par, seed) -> list
 ///       the position and the linear predictor X beta + Z b before and after
 ///       one ridge move (WalnutsSampler::checkRidgeMove); test-only.
-///   stan4bart_coef_move_check(data, par, seed, weights) -> list
+///   stan4bart_coef_move_check(data, par, seed, other) -> list
 ///       the position after one draw of the coefficients given their scales,
 ///       and back, from an unconstrained position, and one transition after it
 ///       against a sampler built at the moved position
-///       (WalnutsSampler::checkCoefficientMove); weights NULL or, for data with
-///       weights, those the sampler is given after a first draw; test-only.
+///       (WalnutsSampler::checkCoefficientMove); other NULL or the same data
+///       list with another offset, response and weights, which the sampler is
+///       given after a first draw; test-only.
 ///   stan4bart_normal_above(lower, n, seed) -> numeric
 ///       n draws of a standard normal given that it is above a finite lower
 ///       (NormalAbove), from a generator seeded as a chain's; test-only.
@@ -46,6 +47,7 @@
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -318,20 +320,22 @@ SEXP stan4bart_ridge_move_check(SEXP dataExpr, SEXP parExpr, SEXP seedExpr) {
   return out;
 }
 
-SEXP stan4bart_coef_move_check(SEXP dataExpr, SEXP parExpr, SEXP seedExpr, SEXP weightsExpr) {
+SEXP stan4bart_coef_move_check(SEXP dataExpr, SEXP parExpr, SEXP seedExpr, SEXP otherExpr) {
   Refusal refusal = "";
   SEXP out = R_NilValue;
   {
     const stan4bart::ParametricModel pm = stan4bart::buildParametricModel(dataExpr);
+    std::optional<stan4bart::ParametricModel> other;
+    if (!Rf_isNull(otherExpr)) other = stan4bart::buildParametricModel(otherExpr);
     Eigen::VectorXd par;
-    if (!Rf_isNull(weightsExpr) && (TYPEOF(weightsExpr) != REALSXP || XLENGTH(weightsExpr) != pm.N)) {
-      std::snprintf(refusal, sizeof(refusal), "weights must be NULL or a double for each row");
+    if (other && (other->N != pm.N || other->dim() != pm.dim() || other->has_weights != pm.has_weights)) {
+      std::snprintf(refusal, sizeof(refusal), "the other data must have the shape of the first");
     } else if (readPosition(parExpr, pm.dim(), par, refusal)) {
       try {
         const stan4bart::WalnutsSampler::CoefficientMoveCheck check =
           stan4bart::WalnutsSampler::checkCoefficientMove(
             dataExpr, par.data(), static_cast<unsigned int>(Rf_asInteger(seedExpr)),
-            Rf_isNull(weightsExpr) ? nullptr : REAL(weightsExpr));
+            other ? &*other : nullptr);
         const char* const names[] = {"moved", "next", "next_log_density", "reference",
                                      "reference_log_density"};
         out = PROTECT(Rf_allocVector(VECSXP, 5));

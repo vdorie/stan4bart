@@ -835,12 +835,14 @@ WalnutsSampler::RidgeMoveCheck WalnutsSampler::checkRidgeMove(SEXP dataExpr, con
 }
 
 WalnutsSampler::CoefficientMoveCheck WalnutsSampler::checkCoefficientMove(
-    SEXP dataExpr, const double* position, unsigned int seed, const double* weights) {
+    SEXP dataExpr, const double* position, unsigned int seed, const ParametricModel* other) {
   const std::unique_ptr<WalnutsSampler> sampler = makePlaced(dataExpr, position, seed);
   const Impl& impl = *sampler->impl_;
-  if (weights != nullptr) {
+  if (other != nullptr) {
     sampler->coefficientMove();
-    sampler->setWeights(weights);
+    sampler->setOffset(other->offset_.data());
+    sampler->setResponse(other->y_.data());
+    if (other->has_weights) sampler->setWeights(other->weights.data());
     sampler->placeAt(position, seed);
   }
 

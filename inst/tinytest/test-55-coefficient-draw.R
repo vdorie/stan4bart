@@ -6,14 +6,15 @@
 #   (2) parameters drawn from their priors, data drawn given them, and then one
 #       draw and one transition at those data: the parameters still have their
 #       priors, and the residuals their distribution given them;
-#   (3) weights given to a running sampler are the ones in force;
+#   (3) an offset, a response and weights given to a running sampler are the
+#       ones in force;
 #   (4) designs and scales no double can factor, or hold;
 #   (5) the fit: the draw runs from the first sampling draw, not in warmup, and
 #       changes nothing under the other priors.
 
 source(system.file("common", "parametricData.R", package = "stan4bart"), local = TRUE)
-coef_move_check <- function(d, par, seed, weights = NULL)
-  .Call(stan4bart:::C_stan4bart_coef_move_check, d, par, seed, weights)
+coef_move_check <- function(d, par, seed, other = NULL)
+  .Call(stan4bart:::C_stan4bart_coef_move_check, d, par, seed, other)
 HS <- 3L; HS_PLUS <- 4L; LASSO <- 6L
 
 # N rows, K coefficients that differ in every argument of their prior, a
@@ -190,6 +191,9 @@ models <- list(
   # sds of the order of the slab's, and coefficients many times what the data
   # leave open
   "hs, wide" = model_data(HS, N = 20L, global_scale = 5, slab_scale = 5, aux = exponential_aux(1)),
+  # the slab binds, and nine coefficients say more of sigma than six rows do
+  "hs, bound by the slab" =
+    model_data(HS, N = 6L, K = 9L, groups = FALSE, twin = TRUE, global_scale = 50, slab_scale = 2, aux = exponential_aux(0.8)),
   "hs, logit" = model_data(HS, 2L),
   "hs_plus, probit, weights" = model_data(HS_PLUS, 1L, weights = as.numeric(row_weights > 0)),
   "lasso, weights" = model_data(LASSO, weights = row_weights, aux = exponential_aux(0.8)),
@@ -224,16 +228,21 @@ for (nm in names(models)) {
 for (nm in c("hs, weights, sigma's prior above 0", "lasso, more coefficients than rows, weights")) {
   d <- models[[nm]]
   par <- drop(draw_from_priors(d, 1L))
-  other <- rev(d$weights) + 0.1
-  # the transition after differs, its tuning being from the first weights
-  from_new <- coef_move_check(replace(d, "weights", list(other)), par, 3L)$moved
-  expect_identical(coef_move_check(d, par, 3L, other)$moved, from_new, info = nm)
-  expect_false(identical(coef_move_check(d, par, 3L)$moved, from_new), info = nm)
+  d$y <- rnorm(d$N)
+  others <- list(offset_ = rnorm(d$N), y = rnorm(d$N), weights = rev(d$weights) + 0.1)
+  first <- coef_move_check(d, par, 3L)$moved
+  for (changed in c(as.list(names(others)), list(names(others)))) {
+    other <- replace(d, changed, others[changed])
+    # the transition after differs, its tuning being from the first data
+    from_new <- coef_move_check(other, par, 3L)$moved
+    expect_identical(coef_move_check(d, par, 3L, other)$moved, from_new, info = paste(c(nm, changed), collapse = ", "))
+    expect_false(identical(first, from_new), info = paste(c(nm, changed), collapse = ", "))
+  }
 }
 
 # (4) Two equal columns, and more columns than rows, at sds near 1e10 times
-# sigma's: the coefficients stay where they are. At 1e6 they move. The lasso's own scale is held near its degrees of freedom, by
-# their number.
+# sigma's: the coefficients stay where they are. At 1e6 they move. The lasso's own
+# scale is held near its degrees of freedom, by their number.
 for (K in c(3L, 9L)) for (scale in c(1e6, 1e10)) {
   d <- model_data(LASSO, N = 6L, K = K, groups = FALSE, twin = TRUE, scale = rep(scale / 1e6, K), lasso_df = 1e6,
                   aux = exponential_aux(1))
