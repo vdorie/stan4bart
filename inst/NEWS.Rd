@@ -354,7 +354,12 @@
             their values from the fit, where 0.0-13 read them again; a column of
             the new rows with the name is read first. A term that makes values
             for the training rows itself, as
-            \code{x + rep(0:1, each = 30)} does, stops too.
+            \code{x + rep(0:1, each = 30)} does, stops too. So does one where a
+            new row is the first to use an object that holds values for the
+            training rows, even for one number: \code{ifelse(is.na(x),
+            mean(d$x), x)}, fit to rows with no missing \code{x}, stops on a new
+            row without \code{x}, where 0.0-13 used the mean. Write \code{m <-
+            mean(d$x)} first and use \code{m}.
       \item \code{predict()} of a type that is one part of the model, such as
             \code{"indiv.bart"}, needs the variables of that part alone in
             \code{newdata}.

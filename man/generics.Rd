@@ -71,9 +71,8 @@
   use \code{fitted} for the training rows. It also stops where a term makes
   values for the training rows itself, as \code{x + rep(0:1, each = 30)} does.
   The rule, and the few uses that it cannot tell apart, are those of
-  \code{\link[dbarts]{newdataVars}}.
-  A type that is one part of the
-  model needs the variables of that part alone.}
+  \code{\link[dbarts]{bart}}, under \code{newdata}. A type that is one part of
+  the model needs the variables of that part alone.}
   \item{offset}{optional vector added to the predictions at \code{newdata}:
   one number, or one per row of \code{newdata}, none missing; a one-column
   matrix or \pkg{Matrix} value is read as its vector, as are \code{weights}.

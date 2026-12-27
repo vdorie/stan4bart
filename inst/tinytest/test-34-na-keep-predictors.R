@@ -359,8 +359,8 @@ expect_equal(predict(f_bterm, dtt5, type = "ev", offset = 0.5), extract(f_badd, 
 f_vec <- fit_it(dof, y ~ bart(x1 + x2) + z, offset = quote(ov))
 expect_error(predict(f_vec, dtt5),
              paste0("the fit's 'offset' was given as 'ov', which has one value for each training row and none for the ",
-                    "rows of 'newdata'; give predict an 'offset' for them, or leave 'newdata' out if they are the ",
-                    "training rows"), fixed = TRUE)
+                    "rows of 'newdata'; give predict an 'offset' to use in its place, or leave 'newdata' out if ",
+                    "they are the training rows"), fixed = TRUE)
 expect_inherits(predict(f_vec, dtt5, offset = 3), "array")
 # a plain vector belongs to the training rows: it is never copied onto other
 # rows, as many as the training ones or not, and an offset given for the new

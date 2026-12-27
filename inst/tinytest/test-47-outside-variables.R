@@ -243,7 +243,7 @@ expect_equal(length(fitted(fit)), n)
 fills <- "ifelse(is.na(id), v, x)"
 gaps <- transform(new, id = replace(id, 1:3, NA))
 unread <- "'v' has one value for each training row and none for new rows; add a column 'v' to the new rows"
-read_as <- paste0("cannot be evaluated on the rows of '%s': ", unread, ", or give %s for them")
+read_as <- paste0("cannot be evaluated on the rows of '%s': ", unread, ", or give %s")
 for (part in names(parts)) {
   fit <- fit_part(part, fills)
   column <- fit_part(part, fills, data = cbind(df, v = v))
@@ -260,9 +260,9 @@ for (part in names(parts)) {
     expect_equal(predict(fit, gaps[4:7, ], type = parts[[part]][[3L]]), predict(fit, new[4:7, ], type = parts[[part]][[3L]]), info = part)
 }
 fit <- fit_with(y ~ x + bart(z), offset = ifelse(is.na(id), v, x))
-expect_error(predict(fit, gaps), sprintf(read_as, "newdata", "predict an 'offset'"), fixed = TRUE)
+expect_error(predict(fit, gaps), sprintf(read_as, "newdata", "predict an 'offset' to use in its place"), fixed = TRUE)
 expect_error(fit_with(y ~ x + bart(z), offset = ifelse(is.na(id), v, x), test = gaps),
-             sprintf(read_as, "test", "'offset_test'"), fixed = TRUE)
+             sprintf(read_as, "test", "'offset_test' for them"), fixed = TRUE)
 expect_equal(predict(fit, cbind(gaps, v = there$v)), predict(fit, new) + ifelse(is.na(gaps$id), there$v - new$x, 0))
 expect_equal(dim(predict(fit, gaps, offset = 1)), c(n, 6L))
 fit <- fit_with(y ~ x + bart(z), weights = ifelse(is.na(id), w, exp(x)))
