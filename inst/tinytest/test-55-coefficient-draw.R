@@ -265,13 +265,12 @@ local({
   d$global_prior_scale <- 1
   log_scale <- function(par) par[3L] + par[4L] / 2 + par[5L] + par[7L] / 2  # of the first, beside 1e308
   par <- replace(double(model_dim(d)), 1:2, c(1, 0.5))
-  checks <- lapply(1:20, function(seed) coef_move_check(d, par, seed))
+  checks <- lapply(1:100, function(seed) coef_move_check(d, par, seed))
   overflows <- vapply(checks, function(check) is.infinite(1e308 * exp(log_scale(check$moved))), NA)
   expect_true(any(overflows) && !all(overflows))
-  for (check in checks[overflows]) {
-    expect_identical(check$reference_log_density, -Inf)
-    expect_true(is.finite(check$next_log_density) && is.finite(1e308 * exp(log_scale(check$`next`))))
-  }
+  expect_true(all(vapply(checks[overflows], function(check) check$reference_log_density == -Inf, NA)))
+  expect_true(all(vapply(checks[overflows], function(check)
+    is.finite(check$next_log_density) && is.finite(1e308 * exp(log_scale(check$`next`))), NA)))
 })
 
 # (5) The draw is switched through an unexported option.
