@@ -327,7 +327,7 @@ local({
   expect_equal(unname(results(fit(d, double))[[1L]]), unname(results(fit(doubled, na.omit))[[1L]]))
   repeated <- function(object) { object <- na.omit(object); object[c(1L, seq_len(nrow(object))), ] }
   expect_identical(length(fitted(fit(d, repeated))), nrow(na.omit(d)) + 1L)
-  expect_error(fit(d, function(object) object), "only a bart\\(\\) predictor may have")
+  expect_error(fit(d, function(object) object), "only bart\\(\\) predictors may be missing")
   expect_error(fit(d, function(object) object[0L, ]), "dropped every row")
   expect_error(fit(d, function(object) 1), "must return a data frame")
   expect_error(fit(d, function(object) object[complete.cases(object), -2L]), "must return the columns")
@@ -373,4 +373,130 @@ local({
   f <- stan4bart(y ~ x + offset(om) + bart(x) + (1 | g), d, chains = 1L, cores = 1L, warmup = 2L, iter = 4L,
                  verbose = -1L, seed = 1L, bart_args = list(n.trees = 3L, keepTrees = TRUE), bart_range = "response")
   expect_equal(unname(predict(f, new)), unname(extract(f)[1:4, ]))
+})
+
+# A treatment fit's counterfactual rows are the fit's own: a na.action of the
+# user's is not called again for them, and an offset written with the treatment
+# is computed from what it returned
+local({
+  set.seed(11); n <- 40L
+  d <- data.frame(y = rnorm(n), x = rnorm(n), u = runif(n), z = rep(c(0, 1), 20L), g = gl(4L, 10L),
+                  w = runif(n, 0.5, 2), o = rnorm(n))
+  d$x[3L] <- NA
+  calls <- 0L
+  fit <- function(na.action, formula = y ~ x + bart(u + z) + (1 | g), data = d, treatment = "z", ...)
+    eval(bquote(stan4bart(formula, data, na.action = na.action, treatment = .(treatment), chains = 1L, cores = 1L,
+                          warmup = 2L, iter = 4L, verbose = -1L, seed = 1L,
+                          bart_args = list(n.trees = 3L, keepTrees = TRUE), bart_range = "response", ...)))
+  double <- function(object) { calls <<- calls + 1L; object <- na.omit(object); object$x <- 2 * object$x; object }
+  a <- fit(double)
+  expect_identical(calls, 1L)
+  expect_identical(a$bartData@x.test[, "u"], a$bartData@x[, "u"])
+  expect_identical(a$test$X[, "x"], a$X[, "x"])
+  # with a grouping variable and a fixed effect the fit dropped on rows of their own
+  e <- d
+  e$g[7L] <- NA
+  a <- fit(double, data = e)
+  expect_identical(a$test$X[, "x"], a$X[, "x"])
+  expect_identical(length(fitted(a, sample = "test")), 38L)
+  down <- function(object) { object <- na.omit(object); object[object$z == 1 | seq_len(nrow(object)) %% 2L == 0L, ] }
+  a <- fit(down)
+  expect_identical(length(fitted(a, sample = "test")), length(fitted(a)))
+  both <- function(object) { object <- na.omit(object); object[["(offset)"]] <- object[["(offset)"]] + 0; object[object[["(weights)"]] > 0, ] }
+  a <- fit(both, weights = d$w, offset = d$o)
+  expect_identical(unname(a$test$offset), unname(a$offset))
+
+  # an offset written with the treatment, on the rows and values returned
+  kept <- d[!is.na(d$x), ]
+  renumber <- function(object) { object <- na.omit(object); row.names(object) <- NULL; object }
+  check <- function(f, z, o, info) {
+    expect_equal(as.vector(f$offset), z * o, info = info)
+    expect_equal(as.vector(f$test$offset), (1 - z) * o, info = info)
+  }
+  seen <- NULL
+  look <- function(object) { seen <<- names(object); na.omit(object) }
+  written <- y ~ x + bart(u + z) + offset(z * o) + (1 | g)
+  check(fit(look, written), kept$z, kept$o, "term")
+  expect_true("o" %in% seen && !any(grepl("offset(", seen, fixed = TRUE)))
+  check(fit(renumber, written), kept$z, kept$o, "renumbered")
+  check(stan4bart(y ~ x + bart(u + z) + (1 | g), d, na.action = renumber, treatment = z, offset = z * o,
+                  chains = 1L, cores = 1L, warmup = 2L, iter = 4L, verbose = -1L, seed = 1L,
+                  bart_args = list(n.trees = 3L)), kept$z, kept$o, "argument")
+  triple <- function(object) { object <- na.omit(object); object$o <- 3 * object$o; object }
+  check(fit(triple, written), kept$z, 3 * kept$o, "changed")
+  missing <- d
+  missing$o[14L] <- NA
+  filling <- function(object) { object$o[is.na(object$o)] <- 0; na.omit(object) }
+  check(fit(filling, written, missing), kept$z, replace(kept$o, 13L, 0), "filled")
+  d$t <- d$z == 1
+  check(fit(renumber, y ~ x + bart(u + t) + offset(t * o) + (1 | g), treatment = "t"), kept$z, kept$o, "logical")
+  expect_error(fit(renumber, y ~ x + bart(u) + offset(x * o) + (1 | g), treatment = "x"), "treatment must")
+})
+
+# test rows with fewer levels than the fit's, or none dropped, are placed by name
+local({
+  set.seed(12); n <- 40L
+  d <- data.frame(y = rnorm(n), x = rnorm(n), u = runif(n), g = gl(4L, 10L), h = factor(rep(c("a", "b"), 20L)))
+  d$x[3L] <- NA
+  unused <- function(object) droplevels(na.exclude(object))
+  fit <- function(na.action, test)
+    stan4bart(y ~ x + h + bart(u) + (1 | g), d, na.action = na.action, test = test, chains = 1L, cores = 1L,
+              warmup = 2L, iter = 4L, verbose = -1L, seed = 1L, bart_args = list(n.trees = 3L),
+              bart_range = "response")
+  rows <- d[c(1L, 3L, 5L, 7L), ]
+  expect_identical(extract(fit(unused, rows), sample = "test"), extract(fit(na.exclude, rows), sample = "test"))
+})
+
+# the record a na.action leaves is kept whatever the values, as lm keeps it
+local({
+  set.seed(13); n <- 30L
+  d <- data.frame(y = rnorm(n), x = rnorm(n), u = runif(n), g = gl(3L, 10L))
+  d$x[c(4L, 9L)] <- NA
+  fit <- function(na.action, data = d)
+    stan4bart(y ~ x + bart(u) + (1 | g), data, na.action = na.action, chains = 1L, cores = 1L, warmup = 2L,
+              iter = 4L, verbose = -1L, seed = 1L, bart_args = list(n.trees = 3L), bart_range = "response")
+  scale_x <- function(object) { object <- na.exclude(object); object$x <- 2 * object$x; object }
+  a <- fit(scale_x)
+  expect_identical(length(fitted(a)), n)
+  expect_identical(which(is.na(unname(fitted(a)))), c(4L, 9L))
+  # rows dropped after na.exclude leave its record stale: every row left out
+  # is then padded
+  stale <- function(object) na.exclude(object)[-1L, ]
+  expect_identical(which(is.na(unname(fitted(fit(stale))))), c(1L, 4L, 9L))
+  # R's "1.1" for a row taken twice, which is another row's name here
+  e <- d
+  row.names(e)[2L] <- "1.1"
+  twice <- function(object) { object <- na.omit(object); object[c(1L, 1L, seq_len(nrow(object))[-(1:2)]), ] }
+  expect_identical(length(fitted(fit(twice, e))), 28L)
+})
+
+# through a wrapper's dots, treatment is as in the call itself
+local({
+  set.seed(14); n <- 20L
+  d <- data.frame(y = rnorm(n), x = rnorm(n), z = rep(c(0, 1), 10L), g = gl(2L, 10L))
+  wrapper <- function(...)
+    stan4bart(y ~ bart(x + z) + (1 | g), d, chains = 1L, cores = 1L, warmup = 1L, iter = 2L, verbose = -1L,
+              bart_args = list(n.trees = 2L), ...)
+  expect_null(wrapper(treatment = NULL)$treatment)
+  expect_error(wrapper(treatment = factor(z)), "naming a column of 'data'")
+})
+
+# a fit leaves the workspace, and 'weights' and 'offset' of the user's, alone
+local({
+  set.seed(15); n <- 20L
+  d <- data.frame(y = rnorm(n), x = rnorm(n), g = gl(2L, 10L), w = runif(n, 0.5, 2), o = rnorm(n))
+  home <- new.env()
+  home$d <- d
+  home$weights <- "mine"
+  formula <- y ~ bart(x) + (1 | g)
+  environment(formula) <- home
+  fit <- function() {
+    weights <- d$w; offset <- d$o
+    stan4bart(formula, d, weights = weights, offset = offset, chains = 1L, cores = 1L, warmup = 1L, iter = 2L,
+              verbose = -1L, bart_args = list(n.trees = 2L))
+  }
+  f <- fit()
+  expect_identical(sort(ls(home)), c("d", "weights"))
+  expect_identical(home$weights, "mine")
+  expect_identical(environment(formula(f)), home)
 })
