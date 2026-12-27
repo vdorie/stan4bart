@@ -19,7 +19,7 @@ HS <- 3L; HS_PLUS <- 4L; LAPLACE <- 5L; LASSO <- 6L
 # N rows, K coefficients that differ in every argument of their prior, a
 # correlated pair of group effects and one of a scalar term
 model_data <- function(prior, link = 0L, N = 12L, K = 3L, groups = TRUE, weights = NULL, twin = FALSE, aux = NULL,
-                       slab_scale = 2, scale = rep_len(c(1, 0.5, 2), K)) {
+                       slab_scale = 2, global_scale = 0.5, scale = rep_len(c(1, 0.5, 2), K)) {
   X <- scale(matrix(rnorm(N * K), N, K), scale = FALSE)
   if (twin) X[, K] <- X[, 1L]
   horseshoe <- prior %in% c(HS, HS_PLUS)
@@ -30,7 +30,7 @@ model_data <- function(prior, link = 0L, N = 12L, K = 3L, groups = TRUE, weights
                prior_dist = prior, prior_df = if (prior == LASSO) rep(3, K) else rep_len(c(3, 1, 2), K),
                prior_scale = scale, prior_mean = if (horseshoe) double(K) else rep_len(c(0, 0.5, -1), K),
                coef_coordinate_scale = scale * rep_len(c(1, 0.4, 1.5), K), global_prior_df = 1.5,
-               global_prior_scale = 0.5, slab_df = 4, slab_scale = slab_scale, prior_df2 = rep_len(c(2, 1), K))
+               global_prior_scale = global_scale, slab_df = 4, slab_scale = slab_scale, prior_df2 = rep_len(c(2, 1), K))
   do.call(build_stan_data, c(args, aux))
 }
 
@@ -187,6 +187,9 @@ models <- list(
   "hs, weights, sigma's prior above 0" = model_data(HS, weights = row_weights, aux = normal_aux(1.5, 0.7)),
   "hs, no slab, more coefficients than rows, no groups" =
     model_data(HS, N = 6L, K = 9L, groups = FALSE, twin = TRUE, slab_scale = Inf, aux = exponential_aux(0.8)),
+  # sds of the order of the slab's, and coefficients many times what the data
+  # leave open
+  "hs, wide" = model_data(HS, N = 20L, global_scale = 5, slab_scale = 5, aux = exponential_aux(1)),
   "hs, logit" = model_data(HS, 2L),
   "hs_plus, probit, weights" = model_data(HS_PLUS, 1L, weights = as.numeric(row_weights > 0)),
   "laplace, weights" = model_data(LAPLACE, weights = row_weights, aux = exponential_aux(0.8)),
