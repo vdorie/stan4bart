@@ -539,20 +539,21 @@ scaled ones with rstanarm's under the scaled numbers written by hand.
 
 ## The control-arg compatibility resolution (Q(c))
 
-The NUTS control vocabulary (`adapt_delta`, `adapt_gamma`, `adapt_kappa`,
-`adapt_t0`, `adapt_init_buffer`, `adapt_term_buffer`, `adapt_window`, `stepsize`,
+The NUTS control vocabulary (`adapt_gamma`, `adapt_kappa`, `adapt_t0`,
+`adapt_init_buffer`, `adapt_term_buffer`, `adapt_window`, `stepsize`,
 `stepsize_jitter`, `max_treedepth`) has no faithful WALNUTS analog (WALNUTS uses
 Adam step-size adaptation and a Nutpie-style diagonal mass estimator with its own
 warmup schedule). These are parsed into `StanControl`
 (src/parametric_control.cpp - the `controlNames` array, ~line 31) purely for
 accept-but-ignore source compatibility; `WalnutsSampler` never reads them. Before
-C5 this was silent - a script setting `adapt_delta` ran and nothing told the user
+C5 this was silent - a script setting `stepsize` ran and nothing told the user
 their setting had no effect. C5 adds `warn_ignored_nuts_args()`
 (R/stan4bart_fit.R), called as soon as `stan_args` is available (before any of the
 prior/QR/control processing that follows), issuing a single warning per fit
 naming every deprecated arg the caller supplied: `"'<arg>' is ignored by the
 gradient-based sampler and is deprecated; it will be removed in a future
-release"`. `init_r` is deliberately excluded - it still has an effect: it sizes
+release"`. `adapt_delta` is not among them: it is the acceptance rate the
+step size is tuned to. `init_r` is deliberately excluded - it still has an effect: it sizes
 the uniform half-width WALNUTS draws its initial unconstrained position from
 (`WalnutsSampler`'s ctor; the standardized group effects are then centered), mirroring
 Stan's `init_r` random-start radius. `seed`/`skip` are loop-level (threaded to the WALNUTS rng

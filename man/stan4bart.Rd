@@ -241,8 +241,8 @@ stan4bart(formula,
   \code{summary} say so when it is above 30.}
   \item{skip}{one or two positive integers. Every \code{skip} sample will be
   kept, while every other sample will be discarded. The default is 1: an
-  iteration draws the BART part once and then the parametric part once. A
-  single number is used for both parts of the model. In a pair without
+  iteration draws each part once. A single number is used for both parts of the
+  model. In a pair without
   names the first is for BART and the second for the parametric part. The two
   can be named, in either order, as in \code{skip = c(bart = 1, parametric =
   3)}; one that is left out is 1. Any other name is an
@@ -536,13 +536,13 @@ stan4bart(formula,
   tuned to, a value in \eqn{(0, 1)}, default \code{0.8}. A higher value
   gives a smaller step size and more gradient evaluations per transition; a
   lower value takes larger, cheaper steps. See \sQuote{Tuning the sampler}.}
-  \item{max_energy_error}{how closely the parametric sampler follows the
-  posterior: a positive, finite number, default \code{1}. Each draw follows a
-  path of steps along which the energy of Hamiltonian Monte Carlo would not
-  change if the steps were infinitely small. A step that changes it by more than
-  this is taken again as several smaller ones, in warmup and in sampling. Any
-  value gives the same posterior, and few models need another; see
-  \sQuote{Tuning the sampler}.}
+  \item{max_energy_error}{how large an error one step of the parametric sampler
+  may make before it is taken again as several smaller ones, in warmup and in
+  sampling: a positive, finite number, default \code{1}. The error is the change
+  in the energy of Hamiltonian Monte Carlo, which infinitely small steps would
+  leave as it is. The posterior is the same at any value, but a very small one,
+  under 0.01, can leave the chain hardly moving. Few models need another than
+  the default; see \sQuote{Tuning the sampler}.}
   \item{init_r}{half-width of the interval, centered at zero, that the
   parametric sampler's initial position is drawn from uniformly, on the
   unconstrained scale; at least zero, default \code{2}. The group effects
@@ -852,9 +852,7 @@ stan4bart(formula,
     \code{cores}, and chain \eqn{c} of a fit is the same at the same seed
     whatever the number of chains; chain 1 is the one-chain fit.
     An unseeded fit advances R's generator; a seeded one puts it back
-    afterwards. A seed in \code{bart_args} gives each chain's BART part its
-    own seed, derived from that value and the chain's number, as it does in
-    \pkg{dbarts}.
+    afterwards.
 
     A failure in a chain, such as a parametric draw that is not finite, stops
     every chain and is reported as an error naming the chain. An interrupt
@@ -1000,8 +998,9 @@ stan4bart(formula,
 
   \strong{What to look at first.} \code{summary} prints the R-hat of the
   coefficients, of the standard deviations and of the fit. Values near 1, below
-  1.01 say, mean that the chains agree. Then look at the quantity you will
-  report, such as a coefficient, an average prediction or a treatment effect.
+  1.01 say, mean that the chains agree; \code{sigma} and \code{fit} are often
+  above it. Then look at the quantity you will report, such as a coefficient, an
+  average prediction or a treatment effect.
   \code{\link[=stan4bart-generics]{extract}} with \code{combine_chains = FALSE}
   gives its draws by chain, \code{\link[dbarts]{rhat}} its R-hat, and
   \code{posterior::ess_bulk} its effective draws, of which 100 for each chain
@@ -1017,12 +1016,6 @@ stan4bart(formula,
     and \code{chains}. This helps every quantity, and the time grows in
     proportion. If R-hat falls as \code{iter} grows, the chains are only slow. If
     it does not, use the setting below that fits.
-    \item \emph{A higher \code{adapt_delta}}, 0.95 or 0.99: from the start
-    with the priors \code{hs()}, \code{hs_plus()}, \code{lasso()} and
-    \code{product_normal()}, and where the R-hat of a coefficient or a group
-    standard deviation stays high in a longer run. The parametric sampler takes
-    smaller steps, and more of them, so a draw takes longer. With the other
-    priors it often changes little.
     \item \emph{More parametric draws}, as in
     \code{skip = c(bart = 1, parametric = 3)}, when coefficients or group
     standard deviations are slow and the fitted values are not. Each iteration
@@ -1030,20 +1023,28 @@ stan4bart(formula,
     usually takes less time than drawing the trees, so this costs little
     with many trees, and more with many group effects. It does not help what waits
     for the trees, as \code{sigma} can.
+    \item \emph{A higher \code{adapt_delta}}, 0.95, where the R-hat of a
+    coefficient or a group standard deviation is still high. With the priors
+    \code{hs()}, \code{hs_plus()}, \code{lasso()} and \code{product_normal()}
+    try this first. The parametric sampler takes smaller steps, and more of them,
+    so a draw takes longer. Values nearer 1 can make a fit worse, since a path
+    has a limited number of steps.
     \item \emph{More for the trees}, when fitted values are slow, which no setting
     of the parametric part mends. More chains and iterations do most. More trees,
     \code{n.trees} in \code{bart_args}, often help the chains agree, but take
-    longer and are another model. \code{skip = c(bart = 5, parametric = 1)} takes
-    nearly as long as five times the iterations; what it saves is memory.
-    Averages over many rows settle much sooner than single rows.
-    \item \emph{Another \code{max_energy_error}}, seldom. Try a lower value, 0.5 or
-    0.2, when a chain lingers for long stretches where a group standard deviation
-    is large, most likely with few groups. The sampler then takes finer steps where
-    the posterior changes fast, and more time. A higher value can save a little
-    time, but the chain can then stay in such places longer.
+    longer and are another model. \code{skip = c(bart = 5, parametric = 1)} costs
+    less time and memory than five times the iterations, and gives fewer
+    effective draws. Averages over many rows settle much sooner than single rows.
+    \item \emph{Another \code{max_energy_error}}, seldom, for a posterior that
+    the settings above do not help. A lower value takes finer steps, and often
+    gives fewer effective draws; a higher one lets coarser steps stand. Compare
+    the effective draws of the quantity you will report before you keep either.
+    For a chain that stays long where a group standard deviation is large, more
+    parametric draws or a higher \code{adapt_delta} are the settings to try.
   }
   If a message says that the parametric sampler took many steps, see
-  \code{warmup} first.
+  \code{warmup} first. A high \code{adapt_delta} or a low
+  \code{max_energy_error} brings it too, and it is then no sign of trouble.
 }
 \value{
   Returns a list assigned class \code{stan4bartFit}. Has components below, some

@@ -151,8 +151,9 @@
             parametric transitions per BART sweep, which improves mixing of the
             random effect standard deviations. The default is still 1.
       \item \code{max_energy_error} is a new argument of \code{stan4bart()}: how
-            closely the parametric sampler follows the posterior. Few models need
-            another value than its default, 1.
+            large an error one step of the parametric sampler may make before it
+            is taken again in smaller ones. The posterior is the same at any
+            value, and few models need another than the default, 1.
       \item The help of \code{stan4bart} has a section, \dQuote{Tuning the
             sampler}, on what to look at after a fit and what to change when
             it has not converged.
@@ -181,6 +182,11 @@
   }
   \subsection{BUG FIXES}{
     \itemize{
+      \item \code{init_r} can be a whole number such as \code{1L}, which was
+            ignored in favor of the default, 2; the draws of such a fit change. A
+            value of \code{init_r} or \code{adapt_delta} that is not one number
+            in range, such as \code{"a"} or \code{NA}, is an error, where most
+            were ignored silently.
       \item The coefficient priors \code{hs}, \code{hs_plus}, \code{laplace},
             \code{lasso} and \code{product_normal} now work, for continuous
             and binary responses. In 0.0-13, for a continuous response,

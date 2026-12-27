@@ -106,6 +106,13 @@
   default is 1, where WALNUTS' own is 0.5; a larger one stops fewer paths short.
   Any fixed value leaves the posterior as it is. An infinite value is refused.
 
+* `adapt_delta`, `max_energy_error` and `init_r` are checked alike: each must be
+  one number in its range, and a value that is not stops with a sentence that
+  says what it must be. `init_r = 1L`, a whole number, is now used; it was
+  ignored and the fit ran at the default, 2, so the draws of such a fit change.
+  `"a"`, `NA` and the like were ignored too, and of several values the first was
+  taken.
+
 * `?stan4bart` has a section, "Tuning the sampler": what to look at after a fit,
   and what to change, and when, if it has not converged.
 
