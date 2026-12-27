@@ -1040,8 +1040,7 @@ stan4bart(formula,
     0.2, when a chain lingers for long stretches where a group standard deviation
     is large, most likely with few groups. The sampler then takes finer steps where
     the posterior changes fast, and more time. A higher value can save a little
-    time, but more moves are refused in such places, so the chain can linger there
-    longer.
+    time, but the chain can then stay in such places longer.
   }
   If a message says that the parametric sampler took many steps, see
   \code{warmup} first.
