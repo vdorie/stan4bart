@@ -766,13 +766,11 @@ WalnutsSampler::LevelMoveCheck WalnutsSampler::checkLevelMove(SEXP dataExpr, con
                                                               unsigned int seed, double shift) {
   // No warmup transition runs before freeze(), so the check runs under the
   // adapter's initial tuning; the start these settings draw is then replaced.
-  const double initRadius = 2.0;
   const int numWarmup = 1;
-  const double stepAcceptRateTarget = 0.8;
-  const double maxEnergyError = 1.0;
   const bool saveRaw = false;
-  WalnutsSampler sampler(dataExpr, seed, initRadius, numWarmup, stepAcceptRateTarget,
-                         maxEnergyError, saveRaw);
+  WalnutsSampler sampler(dataExpr, seed, StanControl::DEFAULT_INIT_RADIUS, numWarmup,
+                         StanControl::DEFAULT_ADAPT_DELTA, StanControl::DEFAULT_MAX_ENERGY_ERROR,
+                         saveRaw);
   Impl& impl = *sampler.impl_;
   const int dim = impl.model.dim();
   sampler.sample_writer.resize(static_cast<size_t>(sampler.num_pars), 1);
@@ -806,7 +804,11 @@ WalnutsSampler::LevelMoveCheck WalnutsSampler::checkLevelMove(SEXP dataExpr, con
 WalnutsSampler::RidgeMoveCheck WalnutsSampler::checkRidgeMove(SEXP dataExpr, const double* position,
                                                               unsigned int seed) {
   // As in checkLevelMove, the sampler runs under the adapter's initial tuning.
-  WalnutsSampler sampler(dataExpr, seed, 2.0, 1, 0.8, 1.0, false);
+  const int numWarmup = 1;
+  const bool saveRaw = false;
+  WalnutsSampler sampler(dataExpr, seed, StanControl::DEFAULT_INIT_RADIUS, numWarmup,
+                         StanControl::DEFAULT_ADAPT_DELTA, StanControl::DEFAULT_MAX_ENERGY_ERROR,
+                         saveRaw);
   Impl& impl = *sampler.impl_;
   const int dim = impl.model.dim();
   sampler.sample_writer.resize(static_cast<size_t>(sampler.num_pars), 1);

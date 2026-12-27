@@ -33,6 +33,12 @@ namespace stan4bart {
 ///        so scripts that set the old Stan args still run. The struct name is
 ///        historical.
 struct StanControl {
+  /// \brief The values of init_radius, adapt_delta and max_energy_error where
+  ///        the control list has none.
+  static constexpr double DEFAULT_INIT_RADIUS = 2.0;
+  static constexpr double DEFAULT_ADAPT_DELTA = 0.8;
+  static constexpr double DEFAULT_MAX_ENERGY_ERROR = 1.0;
+
   unsigned int random_seed;
   double init_radius;
   int skip;

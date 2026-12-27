@@ -67,12 +67,9 @@ void initializeStanControlFromExpression(StanControl& control, SEXP controlExpr)
   if (Rf_isNull(controlNamesExpr))
     Rf_error("names for stanControl object cannot be NULL");
 
-  // A direct scan; this used to run through misc_str_matchAllInArray, which
-  // built an adaptive radix tree to match a fixed list of fourteen names once
-  // per fit. R hands us a freshly built literal list (control.stan in
-  // R/stan4bart_fit.R), so the names are always unique and the quadratic scan
-  // is over at most 14x7. Assigning without breaking still reproduces the
-  // tree's duplicate handling - insert replaced, so the last occurrence won.
+  // A direct scan of two short lists, once per fit. R passes a literal list
+  // (control.stan in R/stan4bart_fit.R), so its names are unique; were one
+  // repeated, the last would be read.
   size_t numInputControlNames = rc_getLength(controlNamesExpr);
   size_t matchPos[numControlNames];
   for (size_t i = 0; i < numControlNames; ++i) {
@@ -88,7 +85,7 @@ void initializeStanControlFromExpression(StanControl& control, SEXP controlExpr)
   control.random_seed = static_cast<unsigned int>(rc_getInt0(VECTOR_ELT(controlExpr, matchPos[0]), "seed"));
   control.init_radius = rc_getDoubleAt(controlExpr, matchPos[1], "init_r",
     RC_VALUE | RC_GEQ, 0.0,
-    RC_VALUE | RC_DEFAULT, 2.0, RC_END);
+    RC_VALUE | RC_DEFAULT, StanControl::DEFAULT_INIT_RADIUS, RC_END);
   control.skip = rc_getIntAt(controlExpr, matchPos[2], "skip",
     RC_VALUE | RC_GT, 0,
     RC_NA | RC_YES, RC_END);
@@ -98,7 +95,7 @@ void initializeStanControlFromExpression(StanControl& control, SEXP controlExpr)
   control.adapt_delta = rc_getDoubleAt(controlExpr, matchPos[4], "adapt_delta",
     RC_VALUE | RC_GT, 0.0,
     RC_VALUE | RC_LT, 1.0,
-    RC_VALUE | RC_DEFAULT, 0.8, RC_END);
+    RC_VALUE | RC_DEFAULT, StanControl::DEFAULT_ADAPT_DELTA, RC_END);
   control.adapt_kappa = rc_getDoubleAt(controlExpr, matchPos[5], "adapt_kappa",
     RC_VALUE | RC_GEQ, 0.0,
     RC_VALUE | RC_DEFAULT, 0.75, RC_END);
@@ -131,7 +128,7 @@ void initializeStanControlFromExpression(StanControl& control, SEXP controlExpr)
     RC_VALUE | RC_DEFAULT, 1, RC_END) != 0;
   control.max_energy_error = rc_getDoubleAt(controlExpr, matchPos[16], "max_energy_error",
     RC_VALUE | RC_GT, 0.0,
-    RC_VALUE | RC_DEFAULT, 1.0, RC_END);
+    RC_VALUE | RC_DEFAULT, StanControl::DEFAULT_MAX_ENERGY_ERROR, RC_END);
 }
 
 SEXP createStanResultsExpr(const double_writer& sample_writer)
