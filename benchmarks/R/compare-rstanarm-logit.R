@@ -6,18 +6,32 @@
 # a logistic mixed model with a known offset, so
 #   stan4bart(y ~ bart(X1 + ... + X5) + Xfix + Xr1 + (1 + Xr1 | g) + (1 | g2),
 #             offset = o, offset_type = "bart", family = binomial)
-#   stan_glmer(y ~ 0 + Xfix + Xr1 + (1 + Xr1 | g) + (1 | g2) + offset(o),
+#   stan_glmer(y ~ 0 + Xfix_c + Xr1_c + (1 + Xr1_z | g) + (1 | g2) + offset(o),
 #              family = binomial)
 # are the same posterior under the same priors, both stated: normal(0, 2.5)
 # autoscaled coefficients and decov(1, 1, 1, 1). The data are the
 # binary_multilevel tier's design (n 400, g of 20 levels with an intercept and
 # a slope, g2 of 10) under the logit link, o the tier's Friedman term scaled to
-# sd 1. stan4bart takes its fixed-effect columns less their means, with the
-# forest replaced as without; stan_glmer does so only with an intercept, so
-# the columns are centered here, in both fits' data.
+# sd 1.
 #
-# Before any fit the script checks that the two priors agree: rstanarm's
-# autoscaled coefficient scales against stan4bart's, and rstanarm's
+# What makes the priors the same: each package is given its columns so that both
+# read them alike.
+#   coefficients  stan4bart takes its columns less their means, with the forest
+#                 replaced as without; stan_glmer does so only with an
+#                 intercept, so it is given Xfix_c and Xr1_c, less their means.
+#   group terms   stan4bart's decov() reads the slope's predictor from its mean
+#                 and over its sd; rstanarm's reads columns as they are, so it
+#                 is given Xr1_z = (Xr1 - mean) / sd. The prior's group
+#                 intercepts are then in both the groups' levels at the mean of
+#                 Xr1, not at 0, and its slopes those for one sd of Xr1.
+# rstanarm's draws of g's effects and covariance are taken back to the units of
+# Xr1, in which stan4bart reports: with m the mean and s the sd, slope b1 / s
+# and intercept b0 - b1 m / s. Xr1 runs from 0 to 2, so a reading that is not
+# centered, or not scaled, is another prior and fails.
+#
+# Before any long fit the script checks that the two priors agree: the center
+# and scale a short stan4bart fit says its decov() used against those of Xr1_z,
+# rstanarm's autoscaled coefficient scales against stan4bart's, and rstanarm's
 # bernoulli.stan building its covariance factor at dispersion 1, as
 # stan4bart's ParametricModel::buildFactors does for a binary response. A
 # mismatch stops the run.
@@ -52,7 +66,8 @@ friedman_f <- function(X)
 
 # The tier's design (record-posterior-baselines.R, binary_multilevel): its data
 # seed, its five forest columns, Xfix and Xr1 on [-1, 1], g of 20 levels and g2
-# of 10. The coefficients and effects are on the logit scale.
+# of 10. The coefficients and effects are on the logit scale. Xr1 is moved by 1
+# after y is drawn, so that 0 is not its mean.
 simulate_data <- function(seed = 20260719L, n = 400L) {
   set.seed(seed)
   X <- matrix(runif(n * 5), n, 5, dimnames = list(NULL, paste0("X", 1:5)))
@@ -69,7 +84,19 @@ simulate_data <- function(seed = 20260719L, n = 400L) {
   b <- matrix(rnorm(20L * 2L), 20L) %*% chol(Sigma)
   b2 <- rnorm(10L, 0, 0.6)
   eta <- o + 0.75 * Xfix - 0.5 * Xr1 + b[g, 1L] + Xr1 * b[g, 2L] + b2[g2]
-  data.frame(X, Xfix = Xfix, Xr1 = Xr1, g = g, g2 = g2, o = o, y = rbinom(n, 1L, plogis(eta)))
+  data.frame(X, Xfix = Xfix, Xr1 = Xr1 + 1, g = g, g2 = g2, o = o, y = rbinom(n, 1L, plogis(eta)))
+}
+
+# How stan4bart's decov() reads Xr1 in (1 + Xr1 | g).
+slope_units <- function(data) c(center = mean(data$Xr1), scale = sd(data$Xr1))
+
+# rstanarm's columns: see the head.
+rstanarm_data <- function(data) {
+  units <- slope_units(data)
+  data$Xfix_c <- data$Xfix - mean(data$Xfix)
+  data$Xr1_c <- data$Xr1 - mean(data$Xr1)
+  data$Xr1_z <- (data$Xr1 - units[["center"]]) / units[["scale"]]
+  data
 }
 
 n_cores <- function() {
@@ -77,8 +104,9 @@ n_cores <- function() {
   if (is.na(cores) || cores < 1L) 2L else cores
 }
 
-# Stops unless rstanarm's bernoulli model builds its covariance factor at
-# dispersion 1 and its autoscaled coefficient scales are stan4bart's.
+# Stops unless stan4bart's decov() reads Xr1 as rstanarm_data() gives it, rstanarm's
+# bernoulli model builds its covariance factor at dispersion 1 and its autoscaled
+# coefficient scales are stan4bart's.
 check_priors <- function(data, rstanarm_fit = NULL) {
   stan_file <- system.file("stan", "bernoulli.stan", package = "rstanarm")
   if (!nzchar(stan_file)) stop("rstanarm's bernoulli.stan was not found")
@@ -88,6 +116,13 @@ check_priors <- function(data, rstanarm_fit = NULL) {
   if (!all(found))
     stop("rstanarm's bernoulli.stan does not build theta_L at dispersion 1 as stan4bart does: missing ",
          paste(sQuote(needed[!found]), collapse = ", "))
+  used <- suppressWarnings(fit_stan4bart(data, iter = 1L, seed = 1L, warmup = 1L))$prior_covariance
+  used <- c(center = used$predictor_center[[1L]][["Xr1"]], scale = used$predictor_scale[[1L]][["Xr1"]])
+  if (!isTRUE(all.equal(used, slope_units(data))))
+    stop("stan4bart's decov() reads Xr1 from ", format(used[["center"]]), " and over ", format(used[["scale"]]),
+         ", not from its mean and over its sd, as rstanarm is given it")
+  cat(sprintf("prior check: stan4bart's decov() reads Xr1 from %.6g and over %.6g, as rstanarm is given it\n",
+              used[["center"]], used[["scale"]]))
   x <- as.matrix(data[c("Xfix", "Xr1")])
   ours <- c(stan4bart:::coef_prior_scale(rep(2.5, 2L), TRUE, NULL, x, FALSE))
   cat(sprintf("prior check: bernoulli.stan builds theta_L at dispersion 1; stan4bart's coefficient scales %s\n",
@@ -104,37 +139,44 @@ check_priors <- function(data, rstanarm_fit = NULL) {
 }
 
 fit_rstanarm <- function(data, iter, seed) {
-  rstanarm::stan_glmer(y ~ 0 + Xfix + Xr1 + (1 + Xr1 | g) + (1 | g2) + offset(o), data = data,
+  rstanarm::stan_glmer(y ~ 0 + Xfix_c + Xr1_c + (1 + Xr1_z | g) + (1 | g2) + offset(o), data = rstanarm_data(data),
                        family = binomial(), prior = rstanarm::normal(0, 2.5, autoscale = TRUE),
                        prior_covariance = rstanarm::decov(1, 1, 1, 1), QR = FALSE,
                        chains = 4L, cores = n_cores(), iter = WARMUP + iter, warmup = WARMUP, seed = seed,
                        refresh = 0)
 }
 
-fit_stan4bart <- function(data, iter, seed) {
+fit_stan4bart <- function(data, iter, seed, warmup = WARMUP) {
   stan4bart(y ~ bart(X1 + X2 + X3 + X4 + X5) + Xfix + Xr1 + (1 + Xr1 | g) + (1 | g2), data,
             family = binomial, offset = o, offset_type = "bart",
             prior = normal(0, 2.5, autoscale = TRUE), prior_covariance = decov(1, 1, 1, 1),
-            chains = 4L, cores = n_cores(), warmup = WARMUP, iter = WARMUP + iter, seed = seed,
+            chains = 4L, cores = n_cores(), warmup = warmup, iter = warmup + iter, seed = seed,
             verbose = -1L, bart_args = list(n.trees = 10L))
 }
 
-# Each summary's draws as an iterations x chains matrix.
-draws_rstanarm <- function(fit) {
+# Each summary's draws as an iterations x chains matrix. rstanarm's effects of g,
+# b0 and b1 for Xr1_z, are taken back to Xr1: b1 / s and b0 - b1 m / s.
+draws_rstanarm <- function(fit, units) {
   a <- as.array(fit)
   par <- dimnames(a)[[3L]]
   get <- function(name) a[, , name]
-  sd_g1 <- sqrt(get("Sigma[g:(Intercept),(Intercept)]"))
-  sd_g2 <- sqrt(get("Sigma[g:Xr1,Xr1]"))
-  intercepts <- function(factor) {
-    cols <- grep(sprintf("^b\\[\\(Intercept\\) %s:", factor), par, value = TRUE)
+  s <- units[["scale"]]
+  m_s <- units[["center"]] / s
+  v00 <- get("Sigma[g:(Intercept),(Intercept)]")
+  v01 <- get("Sigma[g:Xr1_z,(Intercept)]")
+  v11 <- get("Sigma[g:Xr1_z,Xr1_z]")
+  sd_g1 <- sqrt(v00 - 2 * m_s * v01 + m_s^2 * v11)
+  sd_g2 <- sqrt(v11) / s
+  effects_mean <- function(column, factor) {
+    cols <- grep(sprintf("b[%s %s:", column, factor), par, value = TRUE, fixed = TRUE)
     apply(a[, , cols, drop = FALSE], c(1L, 2L), mean)
   }
-  list(fixef_Xfix = get("Xfix"), fixef_Xr1 = get("Xr1"),
+  list(fixef_Xfix = get("Xfix_c"), fixef_Xr1 = get("Xr1_c"),
        sd_g_intercept = sd_g1, sd_g_Xr1 = sd_g2,
        sd_g2_intercept = sqrt(get("Sigma[g2:(Intercept),(Intercept)]")),
-       corr_g = get("Sigma[g:Xr1,(Intercept)]") / (sd_g1 * sd_g2),
-       mean_g_intercept = intercepts("g"), mean_g2_intercept = intercepts("g2"))
+       corr_g = (v01 - m_s * v11) / s / (sd_g1 * sd_g2),
+       mean_g_intercept = effects_mean("(Intercept)", "g") - m_s * effects_mean("Xr1_z", "g"),
+       mean_g2_intercept = effects_mean("(Intercept)", "g2"))
 }
 
 draws_stan4bart <- function(fit) {
@@ -198,8 +240,9 @@ run_all <- function(outdir, iter = 10000L, seeds = 1:4) {
   ref_fit <- fit_rstanarm(data, iter, seed = 20261217L)
   seconds <- proc.time()[["elapsed"]] - started
   check_priors(data, ref_fit)
-  saveRDS(list(summary = summarize_draws(draws_rstanarm(ref_fit)), chains = 4L, iter = iter, seconds = seconds,
-               version = as.character(utils::packageVersion("rstanarm"))), file.path(outdir, "rstanarm.rds"))
+  saveRDS(list(summary = summarize_draws(draws_rstanarm(ref_fit, slope_units(data))), chains = 4L, iter = iter,
+               seconds = seconds, version = as.character(utils::packageVersion("rstanarm"))),
+          file.path(outdir, "rstanarm.rds"))
   rm(ref_fit)
   for (seed in seeds) {
     started <- proc.time()[["elapsed"]]
