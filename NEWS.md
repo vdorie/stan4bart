@@ -993,6 +993,29 @@
 
 ## Bug fixes
 
+* A term that is not a formula operator, such as `m[, 1]` or `x[i]`, is read as
+  one term, in `bart()` and outside it; 0.0-13 stopped with 'argument "nb3" is
+  missing'.
+
+* `dbarts::bart(w)` in a formula is `bart(w)`. Other fitting functions of
+  `dbarts`, such as `bart2()`, stop with a message that says what to write;
+  0.0-13 stopped with an internal error.
+
+* A wrapper that passes `offset`, `weights`, `subset` or `treatment` through its
+  `...` is read as `lm` reads it, where the argument was written. 0.0-13 refused
+  `treatment` passed this way.
+
+* A `na.action` of your own is called once, on every variable of the model, and
+  the model is fit to what it returns. 0.0-13 called it for each part, which
+  stopped with a dimension mismatch for a function that left no record of the
+  rows it dropped.
+
+* Weights and offsets given as a one-column matrix or as a `Matrix` package
+  value are read as vectors, by the fit and by `predict()`.
+
+* `predict()` and `test` rows read `poly()`, `bs()` and other data-dependent
+  terms with what the fit's rows gave them; 0.0-13 stopped.
+
 * Compiles and fits under Eigen 5, which a coming release of RcppEigen
   brings; the package failed to compile there, and once compiled crashed when
   fitting. Report and fix thanks to Dirk Eddelbuettel.

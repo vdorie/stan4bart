@@ -73,7 +73,9 @@
   A type that is one part of the
   model needs the variables of that part alone.}
   \item{offset}{optional vector added to the predictions at \code{newdata}:
-  one number, or one per row of \code{newdata}, none missing. The fit's
+  one number, or one per row of \code{newdata}, none missing; a one-column
+  matrix or \pkg{Matrix} value is read as its vector, as are \code{weights}.
+  The fit's
   \code{offset()} terms and \code{offset} argument are evaluated on
   \code{newdata} as well, and this adds to them. In a fit whose offset
   replaces a part of the model, by \code{\link{stan4bart}}'s

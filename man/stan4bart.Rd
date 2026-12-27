@@ -61,7 +61,10 @@ stan4bart(formula,
   that type. Terms on the right-hand-side of the formula that are encased in
   a symbolic call to \code{bart()} will be used to create the non-parametric
   component. \code{bart()} takes only the predictors; settings for its trees go
-  in \code{bart_args}. A formula given as a string is read where the call is
+  in \code{bart_args}. \code{dbarts::bart()} is \code{bart()}; another fitting
+  function of \pkg{dbarts}, such as \code{bart2()}, stops the fit. A call that
+  is not a formula operator, such as \code{x[i]}, \code{m[, 1]} or
+  \code{ifelse(a, b, c)}, is one term. A formula given as a string is read where the call is
   made. Terms that use the \code{\link[lme4]{lmer}}-style grouping syntax
   will be added as parametric, hierarchical varying intercepts and slopes. All
   other terms will be added as fixed effects. A \code{|} inside a function
@@ -101,7 +104,11 @@ stan4bart(formula,
   with that model's leaf prior scale.}
   \item{subset, weights, na.action, offset, contrasts}{optional components
   adjusting the constructed model matrices and otherwise changing the linear
-  predictor. \code{na.action} cannot be \code{"na.pass"}. See
+  predictor. An offset or weights given as a one-column matrix, or as a value
+  of the \pkg{Matrix} package, is read as its vector. Passed through a
+  function's \code{...}, \code{offset}, \code{weights} and \code{subset} are
+  read where they were written, as with \code{lm}: a column of \code{data} is
+  not found by its name. \code{na.action} cannot be \code{"na.pass"}. See
   \code{\link{lm}} and \code{\link{model.matrix.default}}. The default,
   \code{\link[dbarts]{na.keepPredictors}}, keeps a row missing only a BART
   predictor, as \code{\link[dbarts]{bart}} does: the trees route its missing
@@ -114,10 +121,18 @@ stan4bart(formula,
   fixed effect, a variable of a random term or a group drops with it, missing
   weight or offset and all. Under \code{na.omit} a row with a missing value
   anywhere, the BART predictors included, is dropped and not reported; under
-  \code{na.exclude} it is dropped and reported as missing. The
+  \code{na.exclude} it is dropped and reported as missing. A
+  \code{na.action} of your own is called once, on a data frame of every
+  variable the model reads, with the weights and offset, and the model is fit
+  to what it returns, as \code{lm} fits it. It may drop rows or change values.
+  It may leave missing values only in \code{bart()} predictors. Where it
+  changes values or repeats or reorders rows, the results are on the rows it
+  returned. The
   same holds for \code{test} and \code{treatment} data; a missing BART
   predictor value in a test row is routed only for a predictor that had
-  missing values in the training rows, and is otherwise refused. A test row's
+  missing values in the training rows, and is otherwise refused. Your own
+  \code{na.action} is also called once on the test rows. There it may drop rows
+  or change values, and must keep the other rows in order. A test row's
   missing weight or \code{offset_test} stops the fit under the default unless a
   missing predictor drops the row; under \code{na.omit} and \code{na.exclude}
   the row drops from the test sample, as in training. Test rows read the
@@ -167,7 +182,8 @@ stan4bart(formula,
   written, so one that draws random numbers, \code{offset(o + rnorm(n))}, gets
   new draws on the counterfactual rows. \code{offset_test} adds to the
   terms so read and replaces the argument's. \code{treatment} is a column of
-  \code{data} given as a symbol or a string, not an expression. Only
+  \code{data} given as a symbol or a string, not an expression. Through a
+  function's \code{...}, a variable that holds the column's name is read too. Only
   one of \code{test} and \code{treatment} can be supplied.}
   \item{offset_test}{optional vector which will be added to the test
   predictions: one number, or one per row of \code{test}. A missing value on
