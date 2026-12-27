@@ -24,6 +24,9 @@
             a warning once per session, and will be removed in a future
             release. \code{names(fit)} has the new name alone. Fits saved by
             0.0-13 can be read by either name.
+      \item \code{skip} with a name for one of its two elements, as in
+            \code{c(bart = 1, 3)}, now stops. 0.0-13 dropped the element
+            without a name and used 1 in its place.
       \item \code{bart_args} follows \pkg{dbarts} 1.0-0: \code{node.prior} is
             now \code{leaf.prior} (an error naming the new spelling),
             and the residual model arguments (\code{sigma},
