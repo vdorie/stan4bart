@@ -910,7 +910,8 @@ extern "C" {
       chain.sampler.reset(new stan4bart::WalnutsSampler(
         stanDataExpr, chainSeed(sampler.stanControl.random_seed, c),
         sampler.stanControl.init_radius, sampler.defaultWarmup,
-        sampler.stanControl.adapt_delta, sampler.stanControl.save_raw));
+        sampler.stanControl.adapt_delta, sampler.stanControl.max_energy_error,
+        sampler.stanControl.save_raw));
       chain.sampler->setVerbose(sampler.verbose);
       chain.bartOffset.resize(n);
       if (!sampler.offsetReplacesBart) chain.stanOffset.resize(n);

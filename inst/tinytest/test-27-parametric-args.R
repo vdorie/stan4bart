@@ -1,5 +1,5 @@
 # The parametric part's arguments (prior, prior_aux, prior_covariance, QR,
-# adapt_delta, init_r) and the deprecated stan_args that routes to them.
+# adapt_delta, max_energy_error, init_r) and the deprecated stan_args that routes to them.
 
 source(system.file("common", "friedmanData.R", package = "stan4bart"), local = TRUE)
 
@@ -31,9 +31,9 @@ reset_session <- function() assign("stan_args", NULL, envir = stan4bart:::.messa
 # the new formals follow the old ones, so no positional call changes
 local({
   nms <- names(formals(stan4bart))
-  expect_identical(tail(nms, 7L),
+  expect_identical(tail(nms, 8L),
                    c("bart_range", "prior", "prior_aux", "prior_covariance", "QR",
-                     "adapt_delta", "init_r"))
+                     "adapt_delta", "max_energy_error", "init_r"))
   expect_identical(nms[match("bart_range", nms) - 1L], "bart_args")
   expect_true("stan_args" %in% nms)
 })
@@ -78,14 +78,14 @@ local({
   wrap2 <- function(...) wrap1(...)
   literal <- fit_call(prior = normal(0, 1.5), prior_aux = exponential(rate = 2),
                       prior_covariance = decov(2, 1, 1, 1), QR = TRUE,
-                      adapt_delta = 0.9, init_r = 1)
+                      adapt_delta = 0.9, max_energy_error = 0.2, init_r = 1)
   expect_false(identical(literal$parametric, fit_call()$parametric))
   with_locals <- function(call_it) {
-    s <- 1.5; rate <- 2; reg <- 2; ad <- 0.9; ir <- 1
+    s <- 1.5; rate <- 2; reg <- 2; ad <- 0.9; me <- 0.2; ir <- 1
     qr <- TRUE
     call_it(prior = normal(0, s), prior_aux = exponential(rate = rate),
             prior_covariance = decov(reg, 1, 1, 1), QR = qr,
-            adapt_delta = ad, init_r = ir)
+            adapt_delta = ad, max_energy_error = me, init_r = ir)
   }
   for (layers in list(fit_call, wrap1, wrap2))
     expect_identical(with_locals(layers)$parametric, literal$parametric)
@@ -115,11 +115,50 @@ local({
   fit_named <- fit_call(prior = normal(0, 2.5, autoscale = TRUE),
                         prior_aux = exponential(autoscale = TRUE),
                         prior_covariance = decov(1, 1, 1, 1), QR = FALSE,
-                        adapt_delta = 0.8, init_r = 2)
+                        adapt_delta = 0.8, max_energy_error = 1, init_r = 2)
   expect_identical(fit_named$parametric, fit_unset$parametric)
   expect_identical(fit_named$bart_train, fit_unset$bart_train)
   expect_identical(fit_call(prior = normal(), prior_aux = exponential())$parametric, fit_unset$parametric)
   expect_identical(fit_call(prior_aux = exponential(1, autoscale = TRUE))$parametric, fit_unset$parametric)
+})
+
+# max_energy_error reaches the sampler, through a wrapper and update() as well,
+# and where the offset leaves BART alone, with sigma or, in a binary fit, with
+# nothing for the parametric sampler to draw; 1, whole or not, is the default.
+# The fits are long enough that a step passes a bound of 0.05 on any platform.
+# A value the sampler has no reading of stops, an infinite one included.
+local({
+  df$yb <- as.integer(df$y > median(df$y))
+  own_fit <- function(formula, ...)
+    stan4bart(formula, df, cores = 1, verbose = -1L, chains = 1, warmup = 50, iter = 100, seed = 7L,
+              bart_args = list(n.trees = 3), ...)
+  mixed <- function(...) own_fit(y ~ bart(X1 + X2) + X4 + X5, ...)
+  wrap <- function(...) mixed(...)
+  no_effects <- function(formula, ...)
+    own_fit(formula, offset = rep(0, nrow(df)), offset_type = "parametric", ...)
+  bart_only <- function(...) no_effects(y ~ bart(X1 + X2) + X4, ...)
+  for (call_it in list(mixed, wrap, bart_only)) {
+    unset <- call_it()
+    expect_identical(call_it(max_energy_error = 1L)$parametric, unset$parametric)
+    expect_false(identical(call_it(max_energy_error = 0.05)$parametric, unset$parametric))
+  }
+  binary <- yb ~ bart(X1 + X2) + X4
+  expect_identical(no_effects(binary, max_energy_error = 0.05)$bart_train, no_effects(binary)$bart_train)
+
+  fit <- stan4bart(y ~ bart(X1 + X2) + X4 + X5, df, cores = 1, verbose = -1L, chains = 1, warmup = 50, iter = 100,
+                   seed = 7L, bart_args = list(n.trees = 3))
+  low <- update(fit, max_energy_error = 0.05)
+  expect_identical(low$call$max_energy_error, 0.05)
+  expect_identical(low$parametric, mixed(max_energy_error = 0.05)$parametric)
+  # a later update() keeps it
+  expect_identical(update(low, seed = 8L)$parametric,
+                   update(fit, seed = 8L, max_energy_error = 0.05)$parametric)
+
+  for (bad in list(0, -1, Inf, NaN, NA, NA_real_, "a", "1", TRUE, c(1, 2), numeric(0), list(1)))
+    expect_error(fit_call(max_energy_error = bad), "'max_energy_error' must be a positive, finite number",
+                 fixed = TRUE, info = deparse(bad))
+  # never one of stan_args'
+  expect_error(fit_call(stan_args = list(max_energy_error = 1)), "unrecognized name: 'max_energy_error'")
 })
 
 # QR, as rstanarm has it, and the flat prior a NULL names

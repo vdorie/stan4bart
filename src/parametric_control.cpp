@@ -22,11 +22,12 @@
 namespace {
 
 // The control vocabulary the R side passes. adapt_delta maps to WALNUTS'
-// step-size acceptance-rate target; the remaining NUTS-specific knobs
+// step-size acceptance-rate target and max_energy_error to its bound on the
+// Hamiltonian's error over a step; the remaining NUTS-specific knobs
 // (adapt_gamma/kappa/t0/buffers/window, stepsize*, max_treedepth) have no
 // faithful WALNUTS analog and are accepted-but-ignored (parsed, never
-// consumed); seed, init_r, skip, ridge_move, level_move and adapt_delta reach
-// the WALNUTS sampler.
+// consumed); seed, init_r, skip, ridge_move, level_move, adapt_delta and
+// max_energy_error reach the WALNUTS sampler.
 const char* const controlNames[] = {
   "seed",
   "init_r",
@@ -43,7 +44,8 @@ const char* const controlNames[] = {
   "max_treedepth",
   "save_raw_parameters",
   "ridge_move",
-  "level_move"
+  "level_move",
+  "max_energy_error"
 };
 
 constexpr size_t numControlNames = sizeof(controlNames) / sizeof(controlNames[0]);
@@ -127,6 +129,9 @@ void initializeStanControlFromExpression(StanControl& control, SEXP controlExpr)
     RC_VALUE | RC_DEFAULT, 1, RC_END) != 0;
   control.level_move = rc_getIntAt(controlExpr, matchPos[15], "level_move",
     RC_VALUE | RC_DEFAULT, 1, RC_END) != 0;
+  control.max_energy_error = rc_getDoubleAt(controlExpr, matchPos[16], "max_energy_error",
+    RC_VALUE | RC_GT, 0.0,
+    RC_VALUE | RC_DEFAULT, 1.0, RC_END);
 }
 
 SEXP createStanResultsExpr(const double_writer& sample_writer)
@@ -167,14 +172,15 @@ void printStanControl(const StanControl& control)
           "  max_treedepth: %d\n"
           "  save_raw_parameters: %d\n"
           "  ridge_move: %d\n"
-          "  level_move: %d\n",
+          "  level_move: %d\n"
+          "  max_energy_error: %f\n",
           control.random_seed, control.init_radius,
           control.skip, control.adapt_gamma, control.adapt_delta,
           control.adapt_kappa, control.adapt_init_buffer, control.adapt_term_buffer,
           control.adapt_window, control.adapt_t0, control.stepsize,
           control.stepsize_jitter, control.max_treedepth,
           control.save_raw ? 1 : 0, control.ridge_move ? 1 : 0,
-          control.level_move ? 1 : 0);
+          control.level_move ? 1 : 0, control.max_energy_error);
 }
 
 }  // namespace stan4bart

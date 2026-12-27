@@ -1,6 +1,6 @@
 # The parametric part's arguments: the priors and QR, as rstanarm spells them,
-# and the sampler's adapt_delta and init_r. Each is read off the call, so a
-# prior constructor written in one resolves with nothing attached.
+# and the sampler's adapt_delta, max_energy_error and init_r. Each is read off
+# the call, so a prior constructor written in one resolves with nothing attached.
 
 # The constructors a prior argument may call.
 parametric_constructors <- function()
@@ -34,9 +34,10 @@ stan_args_ignored <- c("prior_intercept", "adapt_gamma", "adapt_kappa",
 # prior_covariance and the deprecated stan_args the call supplied, the expression
 # as written and the environment it was written in (a wrapper's forwarded one
 # is already walked back to its writer), evaluated there with the constructors
-# bound; 'values' holds the plain ones the call supplied, QR, init_r and
-# adapt_delta, as their values. Returns what the fit reads: prior, prior_aux,
-# prior_covariance, QR, init_r, adapt_delta, and the two internal switches. An
+# bound; 'values' holds the plain ones the call supplied, QR, init_r,
+# adapt_delta and max_energy_error, as their values. Returns what the fit reads:
+# prior, prior_aux, prior_covariance, QR, init_r, adapt_delta and
+# max_energy_error, the last two NULL for the sampler's own default. An
 # argument the call does not name takes the default rstanarm has for it; NULL
 # for prior or prior_aux is rstanarm's flat prior.
 resolve_parametric_args <- function(exprs, values) {
@@ -53,7 +54,8 @@ resolve_parametric_args <- function(exprs, values) {
     prior_covariance = if (given("prior_covariance")) read("prior_covariance") else decov(),
     QR = if (given("QR")) read("QR") else FALSE,
     init_r = if (given("init_r")) read("init_r") else 2.0,
-    adapt_delta = if (given("adapt_delta")) read("adapt_delta") else NULL)
+    adapt_delta = if (given("adapt_delta")) read("adapt_delta") else NULL,
+    max_energy_error = if (given("max_energy_error")) read("max_energy_error") else NULL)
   explicit <- vapply(names(stan_args_homes), given, logical(1L))
 
   if (given("prior_covariance") && is.null(result$prior_covariance))
@@ -111,7 +113,17 @@ resolve_parametric_args <- function(exprs, values) {
   refuse_infinite_arguments(result$prior_covariance, "prior_covariance")
   refuse_prior_values(result$prior_covariance, "prior_covariance")
   refuse_covariance_autoscale(result$prior_covariance)
+  if (!is.null(result$max_energy_error))
+    result$max_energy_error <- read_max_energy_error(result$max_energy_error)
   result
+}
+
+# The bound on a step's change in energy as a double, which is what the sampler
+# reads; it has no reading of an infinite one.
+read_max_energy_error <- function(value) {
+  if (!is.numeric(value) || length(value) != 1L || !is.finite(value) || value <= 0)
+    stop("'max_energy_error' must be a positive, finite number", call. = FALSE)
+  as.double(value)
 }
 
 # Warns of a prior other than the default for effects the user's offset

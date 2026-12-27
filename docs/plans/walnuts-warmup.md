@@ -139,7 +139,8 @@ WARMUPCONFIG KNOBS THAT ARE LIVE IN THE MANUAL DRIVE (builder-settable, no patch
     speed; faster convergence -> good tuning in fewer warmup transitions.
 SamplingConfig (frozen phase, sampler.hpp): `max_trajectory_doublings` (5, caps
 macro steps at 32), `max_step_halvings` (5), `max_hamiltonian_error` (0.5),
-`min_micro_steps` (adaptation-overridden). All at defaults today.
+`min_micro_steps` (adaptation-overridden). All at defaults when this was written;
+`max_hamiltonian_error` is now the argument `max_energy_error`, 1 by default.
 
 OBSERVABILITY (what the fit already carries, sample-storage.md).
   - `getAdaptationInfo` (init.cpp:838-859) surfaces the frozen step size and

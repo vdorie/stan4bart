@@ -32,6 +32,7 @@ stan4bart <-
            prior_covariance = decov(1, 1, 1, 1),
            QR = FALSE,
            adapt_delta = 0.8,
+           max_energy_error = 1,
            init_r = 2)
 {
   call <- match.call(expand.dots = TRUE)
@@ -65,11 +66,12 @@ stan4bart <-
     if (is_dots_reference(found$expr)) found$expr <- promised[[name]]
     parametric_exprs[[name]] <- found
   }
-  # these three take no constructor: plain values, so a local the wrapper's
+  # these four take no constructor: plain values, so a local the wrapper's
   # caller named is found wherever the promise was made
   parametric_values <- c(
     if (!missing(QR)) list(QR = QR),
     if (!missing(adapt_delta)) list(adapt_delta = adapt_delta),
+    if (!missing(max_energy_error)) list(max_energy_error = max_energy_error),
     if (!missing(init_r)) list(init_r = init_r))
   parametric <- resolve_parametric_args(parametric_exprs, parametric_values)
   # the family, read as written in the same way; NULL follows the response

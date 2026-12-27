@@ -26,8 +26,9 @@
 namespace stan4bart {
 
 /// \brief The parametric sampler's control knobs. random_seed, init_radius,
-///        skip, ridge_move, and adapt_delta (the step-size acceptance-rate
-///        target) reach WALNUTS; the remaining NUTS-specific fields are
+///        skip, ridge_move, adapt_delta (the step-size acceptance-rate
+///        target) and max_energy_error (the bound on a step's change in
+///        energy) reach WALNUTS; the remaining NUTS-specific fields are
 ///        accepted-but-ignored (parsed from the R control list, never consumed)
 ///        so scripts that set the old Stan args still run. The struct name is
 ///        historical.
@@ -48,6 +49,7 @@ struct StanControl {
   bool save_raw;     // save_raw_parameters: keep the raw unconstrained rows
   bool ridge_move;   // the random-effect scale ridge move, on by default
   bool level_move;   // the shared level move with the forest, on by default
+  double max_energy_error;
 };
 
 void initializeStanControlFromExpression(StanControl& control, SEXP controlExpr);

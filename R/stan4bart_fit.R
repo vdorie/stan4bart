@@ -233,8 +233,8 @@ test_option_count <- function(name)
 # but never consumed by WalnutsSampler. init_r IS still consumed (it sizes
 # WALNUTS' uniform initial-position radius) and is deliberately excluded
 # here; adapt_delta is consumed too (it maps to WALNUTS' step-size
-# acceptance-rate target) and is likewise excluded; skip/seed are loop-level
-# and excluded as well.
+# acceptance-rate target) and is likewise excluded, as is max_energy_error, which
+# was never one of Stan's; skip/seed are loop-level and excluded as well.
 ignored_nuts_args <- c("adapt_gamma", "adapt_kappa", "adapt_t0",
                        "adapt_init_buffer", "adapt_term_buffer", "adapt_window",
                        "stepsize", "stepsize_jitter", "max_treedepth")
@@ -1026,6 +1026,7 @@ stan4bart_fit <-
     level_move = as.integer(level_move),
     adapt_gamma = NULL,
     adapt_delta = stan_args[["adapt_delta"]],
+    max_energy_error = stan_args[["max_energy_error"]],
     adapt_kappa = NULL,
     # opt-in raw rows for funnel forensics; default off, so the
     # stored parametric draw is only the transformed block consumers read

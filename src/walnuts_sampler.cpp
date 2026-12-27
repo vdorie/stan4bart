@@ -304,14 +304,13 @@ struct WalnutsSampler::Impl {
   // max_hamiltonian_error bounds the change in energy, the log joint density of
   // position and momentum, over one step of a trajectory. A step that changes
   // it by more is retried in halves, and where that cannot be undone from the
-  // other end the trajectory stops there. The library's bound of 0.5 stops many
-  // trajectories short. Any fixed bound leaves the target invariant. A larger
-  // one lets coarser steps stand, so where the target narrows sharply, as at
-  // large values of a group sd or in the tails of a horseshoe prior, more
-  // proposals carry a large error and are not taken: the chain enters such
-  // places less often and stays in them longer.
-  const walnutpie::SamplingConfig sampling_cfg =
-      walnutpie::SamplingConfigBuilder().max_hamiltonian_error(1.0).build();
+  // other end the trajectory stops there. The library's own 0.5 stops many
+  // trajectories short; the package's default is 1. Any fixed bound leaves the
+  // target invariant. A larger one lets coarser steps stand, so where the
+  // target narrows sharply, as at large values of a group sd or in the tails
+  // of a horseshoe prior, more proposals carry a large error and are not
+  // taken: the chain enters such places less often and stays in them longer.
+  const walnutpie::SamplingConfig sampling_cfg;
 
   std::optional<Adapter> adapter;   // live during warmup
   std::optional<Sampler> sampler;   // live after freeze()
@@ -348,6 +347,11 @@ struct WalnutsSampler::Impl {
   // one rebuild for both moves.
   bool rebuild_pending = false;
 
+  explicit Impl(double max_energy_error)
+      : sampling_cfg(walnutpie::SamplingConfigBuilder()
+                         .max_hamiltonian_error(max_energy_error)
+                         .build()) {}
+
   // WALNUTS holds its position privately, so the setter is a rebuild at
   // \c position with the tuning captured at freeze(). The base generator is
   // held by reference and continues where it was; the rebuilt sampler's own
@@ -370,8 +374,9 @@ struct WalnutsSampler::Impl {
 
 WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
                                double init_radius, int num_warmup,
-                               double step_accept_rate_target, bool save_raw) {
-  impl_ = new Impl();
+                               double step_accept_rate_target,
+                               double max_energy_error, bool save_raw)
+    : impl_(new Impl(max_energy_error)) {
   impl_->model = buildParametricModel(dataExpr);
   impl_->model.save_raw = save_raw;
   const int dim = impl_->model.dim();
@@ -764,8 +769,10 @@ WalnutsSampler::LevelMoveCheck WalnutsSampler::checkLevelMove(SEXP dataExpr, con
   const double initRadius = 2.0;
   const int numWarmup = 1;
   const double stepAcceptRateTarget = 0.8;
+  const double maxEnergyError = 1.0;
   const bool saveRaw = false;
-  WalnutsSampler sampler(dataExpr, seed, initRadius, numWarmup, stepAcceptRateTarget, saveRaw);
+  WalnutsSampler sampler(dataExpr, seed, initRadius, numWarmup, stepAcceptRateTarget,
+                         maxEnergyError, saveRaw);
   Impl& impl = *sampler.impl_;
   const int dim = impl.model.dim();
   sampler.sample_writer.resize(static_cast<size_t>(sampler.num_pars), 1);
@@ -799,7 +806,7 @@ WalnutsSampler::LevelMoveCheck WalnutsSampler::checkLevelMove(SEXP dataExpr, con
 WalnutsSampler::RidgeMoveCheck WalnutsSampler::checkRidgeMove(SEXP dataExpr, const double* position,
                                                               unsigned int seed) {
   // As in checkLevelMove, the sampler runs under the adapter's initial tuning.
-  WalnutsSampler sampler(dataExpr, seed, 2.0, 1, 0.8, false);
+  WalnutsSampler sampler(dataExpr, seed, 2.0, 1, 0.8, 1.0, false);
   Impl& impl = *sampler.impl_;
   const int dim = impl.model.dim();
   sampler.sample_writer.resize(static_cast<size_t>(sampler.num_pars), 1);

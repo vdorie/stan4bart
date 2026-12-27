@@ -240,7 +240,7 @@ whole radius, so a chain could start with the residual scale far below its
 posterior, where the log density's gradient on that coordinate is about the
 residual sum of squares over the squared scale, around 1e9 at init_r 8.
 Upstream's warmup rejects a macro step when the joint density changes by more
-than the maximum error (0.5) in either direction, so every step down that slope,
+than the maximum error (then 0.5) in either direction, so every step down that slope,
 which gains density, is rejected at every halving, the chain never moves, and
 Adam shrinks the step at its capped rate. The mass estimate discounts the past
 only slowly (an observation's final weight grows with its iteration), so the
@@ -332,6 +332,23 @@ far-start probe failed at init_r 30, 100 and 224, 4 and 18 of them stopping at
 the freeze with an inverse mass outside (0, inf), against 0, 0 and 13 under
 Stan's NUTS in 0.0-13. At `init_r` 10 and below none of those fits fail (the
 start section above has the counts).
+
+**The bound on a step's energy error.** WALNUTS takes a macro step again in
+halves when it changes the Hamiltonian by more than `max_hamiltonian_error`, and
+stops the trajectory where the halved step would not have been chosen from the
+far end. That is `stan4bart()`'s argument `max_energy_error`, 1 by default
+where the library has 0.5: more effective draws at the same time, with fewer
+trajectories cut short. The transition leaves the target invariant at any fixed
+positive bound (Bou-Rabee, Carpenter, Kleppe and Liu 2025, Theorem 3, resting
+on their Lemma 1, for any error threshold above 0). The library departs from
+the paper in reading the error at a step's end only and in ending the
+trajectory at a refused step; both decisions depend on the path alone and the
+check from the far end makes the choice symmetric, which is an argument, not a
+proof, and is the same at every bound. `WalnutsSampler`'s one `SamplingConfig`
+carries the bound, so warmup, the frozen sampler and its rebuilds share it.
+Warmup's early window holds a step to it on one side. The step size
+adaptation does not read it: Adam sees the error of the first, unhalved attempt
+at a step. The library refuses an infinite bound, and so does `stan4bart()`.
 
 **The non-finite throw-contract lesson** (the end of `ParametricModel::eval`): WALNUTS
 assumes Stan's `log_prob` contract that a non-finite result is signaled by a

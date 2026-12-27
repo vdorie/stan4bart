@@ -323,7 +323,8 @@ src/walnuts_sampler.cpp given the setting, so reproducing a row means rebuilding
 Both were probed on the bar's design at the default skip and the harness's own
 five seeds - 20260907, 7, 42, 1234, 99 - against the refreshed build, read the
 same way as the table above. The expectation was that neither would matter. One
-of them does.
+of them does. (Since then `max_hamiltonian_error` has become the argument
+`max_energy_error`, 1 by default; the table's default row is at 0.5.)
 
 | setting | acf1 median | acf1 worst | ESS median | ESS worst | leapfrog | seconds |
 | --- | --- | --- | --- | --- | --- | --- |

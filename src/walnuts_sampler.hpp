@@ -32,9 +32,13 @@ struct WalnutsSampler : public ParametricSampler {
   /// \param num_warmup the outer loop's warmup sweep count.
   /// \param step_accept_rate_target the Adam step-size acceptance-rate target
   ///        (Stan's adapt_delta analog); 0.8 reproduces the prior fixed default.
+  /// \param max_energy_error the largest change in energy a step of a trajectory
+  ///        may make before it is retried in halves, in warmup and in sampling;
+  ///        positive and finite.
   /// \param save_raw keep the raw unconstrained rows in the stored draw.
   WalnutsSampler(SEXP dataExpr, unsigned int random_seed, double init_radius,
-                 int num_warmup, double step_accept_rate_target, bool save_raw);
+                 int num_warmup, double step_accept_rate_target,
+                 double max_energy_error, bool save_raw);
   ~WalnutsSampler() override;
 
   void run(bool isWarmup) override;
