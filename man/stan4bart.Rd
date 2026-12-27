@@ -454,7 +454,10 @@ stan4bart(formula,
   responses only): \code{exponential(rate = NULL, autoscale = is.null(rate))},
   the default, or \code{normal}, \code{student_t} or \code{cauchy}, of which
   the part above zero counts;
-  \code{NULL} is a flat (improper) prior, as in \code{rstanarm}. As for
+  \code{NULL} is a flat (improper) prior, as in \code{rstanarm}. If the
+  location is far from what the data say and the scale is small beside it, all
+  the chains can stay near the location, with R-hat values near 1; to check,
+  fit again with a wider scale. As for
   \code{prior}, one written without a scale follows the data: its scale is the
   standard deviation of the response over the rows of positive weight, and for
   \code{exponential} the rate is 1 over it. To give a prior in the response's

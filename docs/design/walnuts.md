@@ -158,11 +158,13 @@ A prior narrow beside its location and far from the data can leave the posterior
 modes, one near each, and most chains then stay near the location and agree, though the
 data's mode may hold the mass. Under `student_t(3, m, s)` with data of sd 1 and `m` from 2
 to 100 it was so at `s / m` of 0.003 and below with 50 rows, 3e-4 and below with 500; at
-0.01 it was at most 6 chains of 64 and at 0.03 none. Under a normal it was seen at a
-location 20 to 100 times the data's sd, at a number of rows in a narrow range:
-`normal(20, 1)` had it at 80 and 90 rows, not at 70 or 110. The wider start of `r = 1`
-left fewer chains there under the `student_t` (up to 42 of 64) and as many under the
-normal.
+0.01 it was at most 6 chains of 64 and at 0.03 none. Those figures are for 3 df: more df,
+or fewer rows, widen the range. Under `student_t(7, 10, 0.1)` with 20 rows every draw of
+32 chains was near the location, at an R-hat of 1.00, where 0.001 of the mass is. Under a
+normal it was seen at a location 20 to 100 times the data's sd, at a number of rows in a
+narrow range: `normal(20, 1)` had it at 80 and 90 rows, not at 70 or 110. The wider start
+of `r = 1` left fewer chains there under the `student_t` (up to 42 of 64) and as many
+under the normal.
 
 ## The hand adjoint and its two-oracle validation history
 
