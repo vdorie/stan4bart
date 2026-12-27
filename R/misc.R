@@ -19,6 +19,17 @@ has_bart_settings <- function(expr) {
 # whose code holds no term of a formula.
 is_function_code <- function(expr) is.call(expr) && identical(expr[[1L]], quote(`function`))
 
+# The parts of a call or a list, less the empty ones, as in x[1, ], and the
+# source that a function written out keeps.
+parts_of <- function(expr)
+{
+  parts <- as.list(expr)
+  # a formula's class, or a list's, has no say here
+  attributes(parts) <- NULL
+  if (is_function_code(expr)) parts <- parts[2:3]
+  parts[!vapply(parts, identical, NA, quote(expr = ))]
+}
+
 # Every symbol appearing in function position anywhere in an expression.
 called_names <- function(expr) {
   if (!is.call(expr)) return(character())
