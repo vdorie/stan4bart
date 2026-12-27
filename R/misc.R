@@ -215,8 +215,10 @@ read_bart_calls <- function(formula)
       found <- get0(as.character(head), envir = env, mode = "function")
       if (is.null(found) || identical(environment(found), asNamespace("dbarts"))) refuse(term)
     }
+    # only calls are put back: an empty argument cannot be passed on, and
+    # assigning NULL would remove one
     for (i in seq_along(term)[-1L])
-      if (!identical(term[[i]], quote(expr = ))) term[[i]] <- walk(term[[i]])
+      if (is.call(term[[i]])) term[[i]] <- walk(term[[i]])
     term
   }
   if (!is.call(formula)) return(formula)

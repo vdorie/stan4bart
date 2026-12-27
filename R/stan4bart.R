@@ -95,7 +95,8 @@ stan4bart <-
   }
   # dbarts::bart() is bart(); print() keeps the formula as written
   formula_written <- formula
-  if (!identical(formula <- read_bart_calls(formula), formula_written))
+  formula <- read_bart_calls(formula)
+  if (!identical(formula, formula_written))
     gl_call$formula <- formula
   # An offset, weights or subset handed on through a wrapper's dots is taken as
   # lm takes it: evaluated where it was written, and passed on as its value.
