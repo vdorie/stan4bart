@@ -100,6 +100,15 @@
   (more gradient evaluations, finer geometry tracking); a lower value takes
   larger, cheaper steps. Setting it no longer warns.
 
+* `max_energy_error` is a new argument of `stan4bart()`: the largest change in
+  energy over one step of the parametric sampler's path, in warmup and in
+  sampling, past which the step is taken again as several smaller ones. Its
+  default is 1, where WALNUTS' own is 0.5; a larger one stops fewer paths short.
+  Any fixed value leaves the posterior as it is. An infinite value is refused.
+
+* `?stan4bart` has a section, "Tuning the sampler": what to look at after a fit,
+  and what to change, and when, if it has not converged.
+
 * `fitted(type = "ppd")` notes, once per session, that the posterior-predictive
   mean equals the expected-value mean, so `type = "ev"` computes it exactly
   and faster. The computation itself is unchanged: under a fixed seed,
@@ -852,19 +861,12 @@
   by nothing: the parametric block took one transition per BART sweep whatever
   it was set to, while the `"bart"` element had been honored throughout. It now
   takes that many parametric transitions per sweep during sampling and keeps the
-  last, at no change to the number of draws returned. This is the available
-  remedy for a poorly mixing random-effect standard deviation: the non-centered
-  block ties the log scale to the standardized effects on a product ridge, which
-  a diagonal metric cannot rescale, so that one direction of the parametric
-  block mixes an order of magnitude slower than the rest. On a 20-group,
-  100-observations-per-group Gaussian random intercept fit,
-  `skip = c(bart = 1, parametric = 8)` takes the scale's lag-1 autocorrelation from
-  about 0.96 to about 0.77 and its ESS from about 14 to about 115 per 1000 kept
-  draws at 1.4x wall time, and `parametric = 16` to about 0.63 and 250 at 2.0x. Warmup
+  last, at no change to the number of draws returned. It helps where
+  coefficients or random-effect standard deviations mix slowly; `?stan4bart`,
+  "Tuning the sampler", says when. Warmup
   keeps one parametric transition per sweep at any `skip`, so that the
   parametric block cannot outrun the still-growing forest and park the response
-  mean in the random intercepts. Draws at the default `skip = 1` are unchanged,
-  so the remedy has to be asked for.
+  mean in the random intercepts. The default is still one of each.
 
 * Fixed `dbarts_results.structSize` never being set by the dbarts 1.0
   flat-C-API port, which caused the versioned-struct field gate to skip

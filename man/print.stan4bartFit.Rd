@@ -68,8 +68,9 @@
   single bar says whether a fit is usable. Averaged estimands, such as the
   mean prediction over a subgroup or a contrast between two subgroups, mix far
   better, so read R-hat on the estimand you report. A coefficient you report is
-  such an estimand: a value well above 1 says that its chains disagree, so run
-  the fit longer or raise \code{adapt_delta}. \code{extract} with
+  such an estimand: a value well above 1 says that its chains disagree.
+  \sQuote{Tuning the sampler} in \code{\link{stan4bart}} says what to change
+  then. \code{extract} with
   \code{combine_chains = FALSE} gives each chain's draws of the expected
   value; the example computes R-hat of a contrast of subgroup means with them
   and \code{dbarts::rhat}. Call both with the \code{dbarts::} prefix, as

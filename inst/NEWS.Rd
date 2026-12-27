@@ -149,7 +149,13 @@
             took many steps per draw.
       \item The parametric element of \code{skip} now takes several
             parametric transitions per BART sweep, which improves mixing of the
-            random effect standard deviations.
+            random effect standard deviations. The default is still 1.
+      \item \code{max_energy_error} is a new argument of \code{stan4bart()}: how
+            closely the parametric sampler follows the posterior. Few models need
+            another value than its default, 1.
+      \item The help of \code{stan4bart} has a section, \dQuote{Tuning the
+            sampler}, on what to look at after a fit and what to change when
+            it has not converged.
       \item Factors in the \code{bart} component are split by level subsets
             rather than indicator columns, so \code{extract(type = "varcount")}
             reports one row per factor.
