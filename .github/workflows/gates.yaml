@@ -5,12 +5,18 @@
 #   exactness (recompute-exactness.R) is DETERMINISTIC - a store = "trees" fit
 #     recomputes its BART surfaces to within 1e-10 of the stored ones, or it
 #     does not. It cannot flake, so it gates every pull request.
+#     The job also checks that stan4bart's autoscaled priors read the
+#     columns as rstanarm was given them (compare-rstanarm-logit.R priors), an
+#     equality of numbers too.
 #   posterior (compare-posterior.R) is STATISTICAL - per tier and summary, it
 #     compares the median of 4 test runs against the center of a many-seed
 #     reference, within 4 times the reference's run-to-run spread scaled for
 #     the two medians. A true regression fails it, but so, occasionally, will
 #     chance. It runs nightly and on demand, where a human reads the result,
 #     rather than blocking a pull request on a coin flip.
+#     The job also compares a logit fit with a recorded one of rstanarm's
+#     (compare-rstanarm-logit.R run). Its seeds are fixed, so its verdict
+#     changes only when the code, the compiler or the platform does.
 #
 # Both need the same non-CRAN dbarts as R-CMD-check; see the note there.
 name: gates
@@ -92,6 +98,11 @@ jobs:
       - name: Recompute-exactness gate
         run: Rscript benchmarks/R/recompute-exactness.R all
 
+      # rstanarm is not needed: its side is recorded in benchmarks/baselines.
+      - name: Priors read the columns as rstanarm was given them
+        if: ${{ !cancelled() }}
+        run: Rscript benchmarks/R/compare-rstanarm-logit.R priors
+
   posterior:
     # statistical: nightly and on demand only, never blocking a pull request
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -110,8 +121,9 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           needs: check
+          # posterior is for compare-rstanarm-logit.R; the github:: ref is
           # TEMPORARY, until dbarts 1.0-0 is on CRAN; see check-standard.yaml
-          extra-packages: any::remotes, github::vdorie/dbarts@main
+          extra-packages: any::remotes, any::posterior, github::vdorie/dbarts@main
           # TEMPORARY, same cause: with no pandoc on the PATH the action
           # re-solves DESCRIPTION from the repositories alone to decide whether
           # it needs one, and that solve cannot see dbarts 1.0-0, so it fails
@@ -163,6 +175,12 @@ jobs:
 
       - name: Posterior comparison
         run: Rscript benchmarks/R/compare-posterior.R compare-all ${{ steps.baseline.outputs.path }}
+
+      # A logit fit with the forest known, at four seeds, against rstanarm's
+      # recorded summaries; about a minute.
+      - name: Logit fit against rstanarm's
+        if: ${{ !cancelled() }}
+        run: Rscript benchmarks/R/compare-rstanarm-logit.R run "$RUNNER_TEMP/rstanarm-logit"
 
       # stan4bart carries its own copies of rstanarm's prior constructors; a
       # change of rstanarm's formals fails here, naming the constructors. It

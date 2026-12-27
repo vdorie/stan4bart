@@ -29,37 +29,62 @@
 # and intercept b0 - b1 m / s. Xr1 runs from 0 to 2, so a reading that is not
 # centered, or not scaled, is another prior and fails.
 #
-# Before any long fit the script checks that the two priors agree: the center
-# and scale a short stan4bart fit says its decov() used against those of Xr1_z,
-# rstanarm's autoscaled coefficient scales against stan4bart's, and rstanarm's
-# bernoulli.stan building its covariance factor at dispersion 1, as
-# stan4bart's ParametricModel::buildFactors does for a binary response. A
-# mismatch stops the run.
+# The rstanarm side is recorded once, in benchmarks/baselines/logit-reference.rds:
+# its summaries, the data and priors it was fit to, its sampler's settings and
+# the versions. It is recorded only if rstanarm's bernoulli.stan builds its
+# covariance factor at dispersion 1, as stan4bart's ParametricModel::buildFactors
+# does for a binary response, every R-hat is at most 1.01, every bulk effective
+# size at least 1000, and at most 0.1% of its transitions diverged.
 #
-# Pass rule, per stan4bart seed against the one rstanarm run, every summary:
+# Before any long fit the script checks that the script's priors and simulated
+# data are the recorded ones, that the center and scale a short stan4bart fit
+# says its decov() used are those of the recorded Xr1_z, and that stan4bart's
+# autoscaled coefficient scales are those rstanarm used. A mismatch stops the
+# run. The check alone is the mode 'priors': it takes seconds.
+#
+# Pass rule, per stan4bart seed against the recorded summaries, every summary:
 #   |mean_s4b - mean_rstanarm| <= 4 sqrt(mcse_mean_s4b^2 + mcse_mean_rstanarm^2)
 #   |sd_s4b - sd_rstanarm|     <= 4 sqrt(mcse_sd_s4b^2 + mcse_sd_rstanarm^2)
-# (posterior's mcse_mean and mcse_sd). Summaries: each coefficient, each group
-# standard deviation, g's correlation and each factor's intercepts' mean; lp__
-# is left out, its constants differing.
+#   its R-hat at most 1.01 and its bulk effective size at least 1000
+# (posterior's mcse_mean, mcse_sd, rhat and ess_bulk). Summaries: each
+# coefficient, each group standard deviation, g's correlation and each factor's
+# intercepts' mean; lp__ is left out, its constants differing.
+# That is 64 differences over four seeds. For a correct build, one or more is
+# outside the band by chance for under 1% of sets of draws. The seeds are
+# fixed, so the draws, and with them the verdict, change only when the code, the
+# compiler or the platform does.
 #
 # Usage:
 #   Rscript benchmarks/R/compare-rstanarm-logit.R run <outdir> [iter [seeds]]
 #   Rscript benchmarks/R/compare-rstanarm-logit.R summarize <outdir>
+#   Rscript benchmarks/R/compare-rstanarm-logit.R priors
 #   Rscript benchmarks/R/compare-rstanarm-logit.R smoke
-# run fits rstanarm once (4 chains) and stan4bart at each seed (4 chains),
-# warmup 1000 and iter kept draws per chain (default 10000), seeds an R
-# expression (default 1:4), writing <outdir>/rstanarm.rds and
-# <outdir>/stan4bart-<seed>.rds, then prints the verdict. Cores: at most
-# STAN4BART_BENCH_CORES (default 2) chains run at once in either package.
+#   Rscript benchmarks/R/compare-rstanarm-logit.R record <reference.rds> <rstanarm tarball> [iter]
+# run fits stan4bart at each seed (4 chains, warmup 1000, iter kept draws a
+# chain, default 10000; seeds an R expression, default 1:4), writes
+# <outdir>/stan4bart-<seed>.rds and prints the verdict. outdir may not hold runs
+# already, so that a verdict is on one build. summarize prints a finished run
+# again. record makes the reference again (iter kept draws a chain, default
+# 160000); the tarball is the CRAN source of the installed rstanarm, whose
+# checksum is kept. Only record needs rstanarm and rstan, and only priors does
+# without posterior. At most STAN4BART_BENCH_CORES (default 2) chains run at once.
 
-suppressMessages({
-  library(stan4bart)
-  library(posterior)
-})
+suppressMessages(library(stan4bart))
 
 K_BAND <- 4
+MAX_RHAT <- 1.01
+MIN_ESS <- 1000
+MAX_DIVERGENT <- 0.001
+CHAINS <- 4L
 WARMUP <- 1000L
+REFERENCE_SEED <- 20261217L
+
+# Both packages' priors: the arguments of normal() and decov().
+PRIORS <- list(coefficient = list(location = 0, scale = 2.5, autoscale = TRUE),
+               covariance = list(regularization = 1, concentration = 1, shape = 1, scale = 1))
+
+SCRIPT <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1L])
+REFERENCE_FILE <- file.path(dirname(dirname(SCRIPT)), "baselines", "logit-reference.rds")
 
 friedman_f <- function(X)
   10 * sin(pi * X[, 1] * X[, 2]) + 20 * (X[, 3] - 0.5)^2 + 10 * X[, 4] + 5 * X[, 5]
@@ -104,10 +129,9 @@ n_cores <- function() {
   if (is.na(cores) || cores < 1L) 2L else cores
 }
 
-# Stops unless stan4bart's decov() reads Xr1 as rstanarm_data() gives it, rstanarm's
-# bernoulli model builds its covariance factor at dispersion 1 and its autoscaled
-# coefficient scales are stan4bart's.
-check_priors <- function(data, rstanarm_fit = NULL) {
+# Stops unless rstanarm's bernoulli model builds its covariance factor at
+# dispersion 1.
+check_rstanarm_program <- function() {
   stan_file <- system.file("stan", "bernoulli.stan", package = "rstanarm")
   if (!nzchar(stan_file)) stop("rstanarm's bernoulli.stan was not found")
   code <- paste(readLines(stan_file, warn = FALSE), collapse = "\n")
@@ -116,41 +140,45 @@ check_priors <- function(data, rstanarm_fit = NULL) {
   if (!all(found))
     stop("rstanarm's bernoulli.stan does not build theta_L at dispersion 1 as stan4bart does: missing ",
          paste(sQuote(needed[!found]), collapse = ", "))
-  used <- suppressWarnings(fit_stan4bart(data, iter = 1L, seed = 1L, warmup = 1L))$prior_covariance
+}
+
+# Stops unless the script's priors and data are those of the reference, and
+# stan4bart reads the columns as rstanarm was given them.
+check_priors <- function(reference) {
+  if (!identical(PRIORS, reference$priors)) stop("the script's priors are not those its reference was fit under")
+  if (!isTRUE(all.equal(simulate_data(), reference$data)))
+    stop("the simulated data are not those the reference was fit to")
+  used <- suppressWarnings(fit_stan4bart(reference$data, iter = 1L, seed = 1L, warmup = 1L))$prior_covariance
   used <- c(center = used$predictor_center[[1L]][["Xr1"]], scale = used$predictor_scale[[1L]][["Xr1"]])
-  if (!isTRUE(all.equal(used, slope_units(data))))
+  if (!isTRUE(all.equal(used, reference$units)))
     stop("stan4bart's decov() reads Xr1 from ", format(used[["center"]]), " and over ", format(used[["scale"]]),
-         ", not from its mean and over its sd, as rstanarm is given it")
-  cat(sprintf("prior check: stan4bart's decov() reads Xr1 from %.6g and over %.6g, as rstanarm is given it\n",
+         ", and rstanarm was given it from ", format(reference$units[["center"]]), " and over ",
+         format(reference$units[["scale"]]))
+  cat(sprintf("prior check: stan4bart's decov() reads Xr1 from %.6g and over %.6g, as rstanarm was given it\n",
               used[["center"]], used[["scale"]]))
-  x <- as.matrix(data[c("Xfix", "Xr1")])
-  ours <- c(stan4bart:::coef_prior_scale(rep(2.5, 2L), TRUE, NULL, x, FALSE))
-  cat(sprintf("prior check: bernoulli.stan builds theta_L at dispersion 1; stan4bart's coefficient scales %s\n",
+  x <- as.matrix(reference$data[c("Xfix", "Xr1")])
+  ours <- c(stan4bart:::coef_prior_scale(rep(PRIORS$coefficient$scale, 2L), TRUE, NULL, x, FALSE))
+  if (!isTRUE(all.equal(ours, reference$coefficient_scales)))
+    stop("stan4bart's coefficient scales (", paste(format(ours), collapse = ", "), ") are not rstanarm's (",
+         paste(format(reference$coefficient_scales), collapse = ", "), ")")
+  cat(sprintf("prior check: the coefficient scales %s are rstanarm's\n",
               paste(sprintf("%.6g", ours), collapse = ", ")))
-  if (!is.null(rstanarm_fit)) {
-    theirs <- rstanarm::prior_summary(rstanarm_fit)$prior$adjusted_scale
-    if (is.null(theirs) || length(theirs) != 2L || any(abs(theirs / ours - 1) > 1e-10))
-      stop("rstanarm's adjusted coefficient scales (", paste(format(theirs), collapse = ", "),
-           ") are not stan4bart's (", paste(format(ours), collapse = ", "), ")")
-    cat(sprintf("prior check: rstanarm's adjusted scales %s agree\n",
-                paste(sprintf("%.6g", theirs), collapse = ", ")))
-  }
-  invisible(ours)
 }
 
 fit_rstanarm <- function(data, iter, seed) {
   rstanarm::stan_glmer(y ~ 0 + Xfix_c + Xr1_c + (1 + Xr1_z | g) + (1 | g2) + offset(o), data = rstanarm_data(data),
-                       family = binomial(), prior = rstanarm::normal(0, 2.5, autoscale = TRUE),
-                       prior_covariance = rstanarm::decov(1, 1, 1, 1), QR = FALSE,
-                       chains = 4L, cores = n_cores(), iter = WARMUP + iter, warmup = WARMUP, seed = seed,
+                       family = binomial(), prior = do.call(rstanarm::normal, PRIORS$coefficient),
+                       prior_covariance = do.call(rstanarm::decov, PRIORS$covariance), QR = FALSE,
+                       chains = CHAINS, cores = n_cores(), iter = WARMUP + iter, warmup = WARMUP, seed = seed,
                        refresh = 0)
 }
 
 fit_stan4bart <- function(data, iter, seed, warmup = WARMUP) {
   stan4bart(y ~ bart(X1 + X2 + X3 + X4 + X5) + Xfix + Xr1 + (1 + Xr1 | g) + (1 | g2), data,
             family = binomial, offset = o, offset_type = "bart",
-            prior = normal(0, 2.5, autoscale = TRUE), prior_covariance = decov(1, 1, 1, 1),
-            chains = 4L, cores = n_cores(), warmup = warmup, iter = warmup + iter, seed = seed,
+            prior = do.call(stan4bart:::normal, PRIORS$coefficient),
+            prior_covariance = do.call(stan4bart:::decov, PRIORS$covariance),
+            chains = CHAINS, cores = n_cores(), warmup = warmup, iter = warmup + iter, seed = seed,
             verbose = -1L, bart_args = list(n.trees = 10L))
 }
 
@@ -196,65 +224,92 @@ draws_stan4bart <- function(fit) {
 summarize_draws <- function(draws)
   do.call(rbind, lapply(names(draws), function(name) {
     x <- as.matrix(draws[[name]])
-    data.frame(summary = name, mean = mean(x), sd = sd(c(x)), mcse_mean = mcse_mean(x), mcse_sd = mcse_sd(x),
-               ess_bulk = ess_bulk(x), rhat = rhat(x), stringsAsFactors = FALSE)
+    data.frame(summary = name, mean = mean(x), sd = sd(c(x)), mcse_mean = posterior::mcse_mean(x),
+               mcse_sd = posterior::mcse_sd(x),
+               ess_bulk = posterior::ess_bulk(x), rhat = posterior::rhat(x), stringsAsFactors = FALSE)
   }))
 
+# FALSE where a diagnostic is missing, as it is for constant draws
+well_mixed <- function(summary) !is.na(summary$rhat) & summary$rhat <= MAX_RHAT &
+  !is.na(summary$ess_bulk) & summary$ess_bulk >= MIN_ESS
+
 compare <- function(reference, run) {
-  m <- merge(reference, run, by = "summary", suffixes = c("_ref", "_s4b"))
-  m$z_mean <- (m$mean_s4b - m$mean_ref) / sqrt(m$mcse_mean_s4b^2 + m$mcse_mean_ref^2)
-  m$z_sd <- (m$sd_s4b - m$sd_ref) / sqrt(m$mcse_sd_s4b^2 + m$mcse_sd_ref^2)
-  m$pass <- abs(m$z_mean) <= K_BAND & abs(m$z_sd) <= K_BAND
+  stopifnot(identical(reference$summary, run$summary))
+  z <- function(stat) {
+    mcse <- paste0("mcse_", stat)
+    (run[[stat]] - reference[[stat]]) / sqrt(run[[mcse]]^2 + reference[[mcse]]^2)
+  }
+  m <- data.frame(summary = reference$summary, mean_ref = reference$mean, mean_s4b = run$mean, z_mean = z("mean"),
+                  sd_ref = reference$sd, sd_s4b = run$sd, z_sd = z("sd"), ess_s4b = run$ess_bulk,
+                  rhat_s4b = run$rhat)
+  largest <- pmax(abs(m$z_mean), abs(m$z_sd))
+  m$pass <- !is.na(largest) & largest <= K_BAND & well_mixed(run)
   m
 }
 
+run_files <- function(outdir) list.files(outdir, "^stan4bart-[0-9]+\\.rds$", full.names = TRUE)
+
+# Prints a run's fits against the reference and the verdict; TRUE for a pass.
 summarize_dir <- function(outdir) {
-  ref <- readRDS(file.path(outdir, "rstanarm.rds"))
-  files <- list.files(outdir, "^stan4bart-[0-9]+\\.rds$", full.names = TRUE)
-  if (!length(files)) stop("no stan4bart runs in ", outdir)
-  cat(sprintf("rstanarm %s, %d chains of %d kept; seconds %.1f\n", ref$version, ref$chains, ref$iter, ref$seconds))
-  print(ref$summary[c("summary", "mean", "sd", "mcse_mean", "mcse_sd", "ess_bulk", "rhat")], row.names = FALSE)
+  reference <- readRDS(REFERENCE_FILE)
+  files <- run_files(outdir)
+  if (length(files) == 0L) stop("no stan4bart runs in ", outdir)
+  cat(sprintf("\nreference: rstanarm %s, %d chains of %d kept, seed %d, recorded %s\n", reference$provenance$rstanarm,
+              reference$control$chains, reference$control$iter, reference$control$seed, reference$provenance$date))
+  print(reference$summary, row.names = FALSE)
   ok <- TRUE
   for (f in files) {
     run <- readRDS(f)
-    m <- compare(ref$summary, run$summary)
-    cat(sprintf("\nstan4bart seed %d (%s), %d chains of %d kept; seconds %.1f\n", run$seed, run$library,
-                run$chains, run$iter, run$seconds))
-    print(data.frame(summary = m$summary, mean_ref = m$mean_ref, mean_s4b = m$mean_s4b, z_mean = round(m$z_mean, 2),
-                     sd_ref = m$sd_ref, sd_s4b = m$sd_s4b, z_sd = round(m$z_sd, 2), ess_s4b = round(m$ess_bulk_s4b),
-                     pass = m$pass), row.names = FALSE)
+    m <- compare(reference$summary, run$summary)
+    cat(sprintf("\nstan4bart seed %d, %d chains of %d kept; seconds %.1f\n", run$seed, CHAINS, run$iter, run$seconds))
+    print(transform(m, z_mean = round(z_mean, 2), z_sd = round(z_sd, 2), ess_s4b = round(ess_s4b),
+                    rhat_s4b = round(rhat_s4b, 4)), row.names = FALSE)
     cat(sprintf("  seed %d: %d/%d summaries within %g; worst |z| mean %.2f, sd %.2f\n", run$seed, sum(m$pass),
                 nrow(m), K_BAND, max(abs(m$z_mean)), max(abs(m$z_sd))))
     ok <- ok && all(m$pass)
   }
-  cat(sprintf("VERDICT compare-rstanarm-logit: %s (%d stan4bart seeds against rstanarm, |z| <= %g on every mean and sd)\n",
+  cat(sprintf(paste0("VERDICT compare-rstanarm-logit: %s (%d stan4bart seeds against rstanarm, |z| <= %g on ",
+                     "every mean and sd)\n"),
               if (ok) "PASS" else "FAIL", length(files), K_BAND))
-  invisible(ok)
+  ok
 }
 
 run_all <- function(outdir, iter = 10000L, seeds = 1:4) {
+  if (length(run_files(outdir)) > 0L) stop(outdir, " already holds runs: name a new directory")
+  reference <- readRDS(REFERENCE_FILE)
+  check_priors(reference)
   dir.create(outdir, showWarnings = FALSE, recursive = TRUE)
-  data <- simulate_data()
-  check_priors(data)
-  started <- proc.time()[["elapsed"]]
-  ref_fit <- fit_rstanarm(data, iter, seed = 20261217L)
-  seconds <- proc.time()[["elapsed"]] - started
-  check_priors(data, ref_fit)
-  saveRDS(list(summary = summarize_draws(draws_rstanarm(ref_fit, slope_units(data))), chains = 4L, iter = iter,
-               seconds = seconds, version = as.character(utils::packageVersion("rstanarm"))),
-          file.path(outdir, "rstanarm.rds"))
-  rm(ref_fit)
   for (seed in seeds) {
-    started <- proc.time()[["elapsed"]]
-    fit <- fit_stan4bart(data, iter, seed)
-    seconds <- proc.time()[["elapsed"]] - started
+    seconds <- system.time(fit <- fit_stan4bart(reference$data, iter, seed))[["elapsed"]]
     if (!identical(fit$family$link, "logit")) stop("the stan4bart fit is not a logit fit")
-    saveRDS(list(summary = summarize_draws(draws_stan4bart(fit)), seed = seed, chains = 4L, iter = iter,
-                 seconds = seconds, library = basename(dirname(find.package("stan4bart")))),
+    saveRDS(list(summary = summarize_draws(draws_stan4bart(fit)), seed = seed, iter = iter, seconds = seconds),
             file.path(outdir, sprintf("stan4bart-%d.rds", seed)))
-    cat(sprintf("stan4bart seed %d: %.1f s\n", seed, seconds))
   }
   summarize_dir(outdir)
+}
+
+record <- function(file, tarball, iter = 160000L) {
+  installed <- as.character(packageVersion("rstanarm"))
+  if (basename(tarball) != sprintf("rstanarm_%s.tar.gz", installed))
+    stop("rstanarm ", installed, " is installed, and the source given is ", basename(tarball))
+  check_rstanarm_program()
+  data <- simulate_data()
+  units <- slope_units(data)
+  fit <- fit_rstanarm(data, iter, REFERENCE_SEED)
+  summary <- summarize_draws(draws_rstanarm(fit, units))
+  divergent <- rstan::get_num_divergent(fit$stanfit)
+  print(summary, row.names = FALSE)
+  cat(sprintf("%d kept, %d divergent, %.0f s of processor time\n", CHAINS * iter, divergent,
+              sum(rstan::get_elapsed_time(fit$stanfit))))
+  if (!all(well_mixed(summary)) || divergent > MAX_DIVERGENT * CHAINS * iter) stop("not recorded: run it longer")
+  saveRDS(list(summary = summary, data = data, priors = PRIORS, units = units,
+               coefficient_scales = as.double(rstanarm::prior_summary(fit)$prior$adjusted_scale),
+               control = list(chains = CHAINS, warmup = WARMUP, iter = iter, seed = REFERENCE_SEED),
+               divergent = divergent,
+               provenance = list(rstanarm = installed, rstanarm_md5 = unname(tools::md5sum(tarball)),
+                                 rstan = as.character(packageVersion("rstan")),
+                                 posterior = as.character(packageVersion("posterior")), R = R.version.string,
+                                 platform = R.version$platform, date = format(Sys.Date()))), file)
 }
 
 if (!interactive()) {
@@ -264,15 +319,21 @@ if (!interactive()) {
     if (length(args) < 2L) stop("run needs <outdir>")
     iter <- if (length(args) >= 3L) as.integer(args[3L]) else 10000L
     seeds <- if (length(args) >= 4L) as.integer(eval(parse(text = args[4L]))) else 1:4
-    ok <- run_all(args[2L], iter, seeds)
-    if (!ok) quit(status = 1L)
+    if (!run_all(args[2L], iter, seeds)) quit(status = 1L)
   } else if (mode == "summarize") {
+    if (length(args) < 2L) stop("summarize needs <outdir>")
     if (!summarize_dir(args[2L])) quit(status = 1L)
+  } else if (mode == "priors") {
+    check_priors(readRDS(REFERENCE_FILE))
+  } else if (mode == "record") {
+    if (length(args) < 3L) stop("record needs <reference.rds> <rstanarm tarball>")
+    do.call(record, c(list(args[2L], args[3L]), if (length(args) >= 4L) list(as.integer(args[4L]))))
   } else if (mode == "smoke") {
     # a few hundred draws to show the harness runs; its verdict means nothing
     WARMUP <- 150L
-    run_all(file.path(tempdir(), "rstanarm-smoke"), iter = 200L, seeds = 1L)
+    invisible(run_all(file.path(tempdir(), "logit-smoke"), iter = 200L, seeds = 1L))
   } else {
-    stop("usage: compare-rstanarm-logit.R run <outdir> [iter [seeds]] | summarize <outdir> | smoke")
+    stop("usage: compare-rstanarm-logit.R run <outdir> [iter [seeds]] | summarize <outdir> | priors | smoke | ",
+         "record <reference.rds> <rstanarm tarball> [iter]")
   }
 }

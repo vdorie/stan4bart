@@ -164,17 +164,34 @@ of each and the control were run again against rstanarm, seeds 1 and 2: PASS twi
 ## R/compare-rstanarm-logit.R - the logit fit's parametric part against rstanarm
 
 Fits the binary_multilevel tier's design under the logit link with the forest
-replaced by an offset, by stan4bart at four seeds and by rstanarm once, which must
-be installed. rstanarm is given each column as stan4bart's default priors read it,
-so this is also the check of `decov()`'s reading of a group slope's predictor
-against another package. No workflow runs it.
+replaced by an offset, by stan4bart at four seeds, and compares each fit with
+rstanarm's, recorded once in baselines/logit-reference.rds with its data, priors,
+settings and versions. rstanarm was given each column as stan4bart's autoscaled
+priors read it, so this is also the check of `decov()`'s reading of a group slope's
+predictor against another package.
 
     Rscript benchmarks/R/compare-rstanarm-logit.R run <outdir>
+    Rscript benchmarks/R/compare-rstanarm-logit.R priors
+    Rscript benchmarks/R/compare-rstanarm-logit.R record <reference.rds> <rstanarm tarball>
 
-Run of 2026-12-27 (stan4bart 0abe3d1, dbarts 34b0aa0ac, rstanarm 2.32.2, arm64
-macOS, seeds 1 to 4): PASS, 8 of 8 summaries at each seed, the largest |z| 2.64.
-With stan4bart's `decov(autoscale = FALSE)` against the same rstanarm fit, 5 or 6
-of the 8 fail at each seed, the largest |z| 99.
+`run` takes about a minute on one core and is a step of gates.yaml's nightly
+posterior job. `priors` checks only that stan4bart reads the columns and scales the
+coefficients as rstanarm did, takes a second, and is a step of the pull requests'
+exactness job. Only `record` needs rstanarm: about 20 minutes on one core and 3 GB.
+
+Run of 2026-12-27 (stan4bart 0abe3d1, dbarts 34b0aa0ac, arm64 macOS, seeds 1 to 4):
+PASS, 8 of 8 summaries at each seed, the largest |z| 2.46. Two faults put in, each
+stopped by `priors` and, with that check left out, failed by the comparison at each
+seed: `decov(autoscale = FALSE)`, 6 of 8 summaries, the largest |z| 88 to 105; the
+slope's predictor over its sd but not from its mean, 6 or 7 of 8, 93 to 103.
+
+A correct build fails by chance for under 1% of sets of draws: 64 differences, each
+beyond 4 standard errors with probability 6e-5, make 0.4%, and the reference's own
+error, common to every run, adds to it. Forty more seeds gave 640 differences of root
+mean square 0.98, the largest 3.04. The seeds are fixed, so the same
+build on the same kind of machine gives the same verdict every night, and the chance
+is taken anew only when the code, the compiler or the machine changes the draws. A
+failure then is settled by a run at other seeds.
 
 ## R/bench-perf.R - the C0(a) perf baselines (written, not yet run)
 
