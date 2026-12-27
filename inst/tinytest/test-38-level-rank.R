@@ -20,9 +20,9 @@ df$y <- with(df, sin(3 * x1) + x2 + 0.5 * x + rnorm(6L)[g] + rnorm(n, sd = 0.3))
 # first), and checked where draws are exactly reproducible (dbarts' reference
 # build, arm64 macOS), as test-reproducibility.R does, to its relative tolerance
 # of 1e-12: another machine with that build and toolchain can differ in the last
-# bits. CI's reference-build step
-# (check-standard.yaml) runs this file and expects its 42 results, so a check
-# added or removed here changes that count.
+# bits. CI's reference-build step (check-standard.yaml) runs this file and
+# finds the pins by the "largest relative difference" in their 'info', so keep
+# those words.
 if (at_home() && identical(dbarts:::buildInfo()$mode, "reference") &&
     identical(Sys.info()[["sysname"]], "Darwin") && identical(R.version$arch, "aarch64")) {
   pinned <- function(fit) {

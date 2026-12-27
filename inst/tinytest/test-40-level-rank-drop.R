@@ -21,7 +21,8 @@ df$y <- with(df, sin(3 * x1) + x2 + 0.5 * z + rnorm(6L)[g] + rnorm(n, sd = 0.3))
 # in the last bits. The 'f:h' fit drops 'fc:hv', and its values move if the
 # column is kept. The other three have no redundant column, so the rule leaves
 # them alone. CI's reference-build step (check-standard.yaml) runs this file and
-# expects its 50 results, so a check added or removed here changes that count.
+# finds the pins by the "largest relative difference" in their 'info', so keep
+# those words.
 if (at_home() && identical(dbarts:::buildInfo()$mode, "reference") &&
     identical(Sys.info()[["sysname"]], "Darwin") && identical(R.version$arch, "aarch64")) {
   pinned <- function(fit) {
