@@ -184,7 +184,9 @@ stan4bart(formula,
   data, whether or not an offset names the treatment in so many words; an
   \code{offset} given as a vector is the fit's. An offset is re-evaluated as
   written, so one that draws random numbers, \code{offset(o + rnorm(n))}, gets
-  new draws on the counterfactual rows. \code{offset_test} adds to the
+  new draws on the counterfactual rows. Under a \code{na.action} of your own,
+  an offset that does not depend on the treatment instead keeps its observed
+  values there. \code{offset_test} adds to the
   terms so read and replaces the argument's. \code{treatment} is a column of
   \code{data} given as a symbol or a string, not an expression. Through a
   function's \code{...}, a variable that holds the column's name is read too,

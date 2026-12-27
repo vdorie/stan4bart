@@ -1002,7 +1002,7 @@
 
 * A wrapper that passes `offset`, `weights`, `subset` or `treatment` through its
   `...` is read as `lm` reads it, where the argument was written. 0.0-13 refused
-  `treatment` passed this way.
+  an unquoted `treatment` passed this way.
 
 * A `na.action` of your own is called once, on every variable of the model, and
   the model is fit to what it returns. 0.0-13 called it for each part, which
