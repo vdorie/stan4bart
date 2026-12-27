@@ -35,6 +35,7 @@ Depends:
   dbarts (>= 1.0-0)
 Imports:
   stats,
+  utils,
   Matrix
 LinkingTo:
   Rcpp (>= 1.0.5),

@@ -277,6 +277,11 @@ local({
   expect_error(fit_call(skip = c(bart = 1, stam = 8)),
                "'skip' has unrecognized name: 'stam'; it accepts 'bart' and 'parametric'")
   expect_error(fit_call(skip = c(a = 1, b = 2)), "'skip' has unrecognized names: 'a', 'b'")
+  # one name for two elements does not say what the other is for
+  for (skip in list(c(bart = 1, 3), c(3, bart = 2), c(parametric = 2, 1)))
+    expect_error(fit_call(skip = skip),
+                 paste("'skip' names one of its two elements; name both, as in skip = c(bart = 1, parametric = 3),",
+                       "or neither, as in skip = c(1, 3)"), fixed = TRUE)
   expect_inherits(fit_call(skip = c(bart = 1, parametric = 2)), "stan4bartFit")
   expect_inherits(fit_call(skip = c(parametric = 2)), "stan4bartFit")
   expect_inherits(fit_call(skip = c(1, 2)), "stan4bartFit")

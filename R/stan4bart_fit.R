@@ -818,6 +818,9 @@ stan4bart_fit <-
   if (length(unknown) > 0L)
     stop("'skip' has unrecognized name", if (length(unknown) > 1L) "s" else "", ": ",
          paste0("'", unknown, "'", collapse = ", "), "; it accepts 'bart' and 'parametric'", call. = FALSE)
+  if (length(skip) == 2L && sum(nzchar(names(skip))) == 1L)
+    stop("'skip' names one of its two elements; name both, as in skip = c(bart = 1, parametric = 3), ",
+         "or neither, as in skip = c(1, 3)", call. = FALSE)
   if (!is.null(names(skip)) && any(c("bart", "parametric") %in% names(skip))) {
     skip.bart <- if ("bart" %in% names(skip)) skip[["bart"]] else 1L
     skip.parametric <- if ("parametric" %in% names(skip)) skip[["parametric"]] else 1L

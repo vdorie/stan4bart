@@ -243,7 +243,8 @@ stan4bart(formula,
   both parts of the model, BART and the parametric part. In a pair without
   names the first is for BART and the second for the parametric part. The two
   can be named, in either order, as in \code{skip = c(bart = 1, parametric =
-  3)}; one that is left out is 1, and any other name is an error. Until 0.0-13
+  3)}; one that is left out is 1. Any other name is an
+  error, and so is a pair with a name for one of the two. Until 0.0-13
   \code{parametric} was named \code{stan}, which still works, with a warning
   once per session, and will be removed in a future release. This argument does
   not impact the number of \code{iter}s returned, unlike a conventional \dQuote{thinning} parameter. The parametric

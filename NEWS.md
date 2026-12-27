@@ -178,9 +178,11 @@
   `extract()` and `fitted()`; and the component of a fit and of its warmup,
   `fit$parametric` and `fit$warmup$parametric`. The old names are deprecated
   and kept for one release, each with a warning once per session. A fit can be
-  read by either name with `$`, `[[` and `[`, and assigned to with `$` and
-  `[[`; `names(fit)` has the new name alone. Fits saved by 0.0-13 can be read
-  by either name.
+  read and assigned to by either name with `$`, `[[` and `[`; `names(fit)` has
+  the new name alone. Fits saved by 0.0-13 can be read by either name.
+
+* `skip` with a name for one of its two elements, as in `c(bart = 1, 3)`, now
+  stops. 0.0-13 dropped the element without a name and used 1 in its place.
 
 * `stan_args` is deprecated, kept for one release. Each entry named `prior`,
   `prior_aux`, `prior_covariance`, `QR`, `adapt_delta` or `init_r` is used as

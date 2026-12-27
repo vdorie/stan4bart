@@ -85,6 +85,10 @@ expect_old_name(function() unname(fit[c("k", "stan")]), function() unname(fit[c(
 expect_old_name(function() fit$warmup$stan, function() fit$warmup$parametric, warmup_words, "warmup$")
 expect_old_name(function() fit[["warmup"]][["stan"]], function() fit[["warmup"]][["parametric"]],
                 warmup_words, "warmup[[")
+expect_old_name(function() fit[[c("warmup", "stan")]], function() fit[[c("warmup", "parametric")]],
+                warmup_words, "[[ of two names")
+expect_identical(fit[[c("warmup", "parametric")]], fit$warmup$parametric)
+expect_error(fit[[c("nothing", "stan")]])
 expect_identical(fit$parametric, draws)
 expect_identical(warnings_of(names(fit[c("stan", "bart_train")]))$value, c("stan", "bart_train"))
 expect_identical(fit$warmup$parametric, unclass(fit)$warmup$parametric)
@@ -96,6 +100,15 @@ changed <- function(name) warnings_of({
   list(names(fit), class(fit), names(fit$warmup), extract(fit, "sigma", include_warmup = TRUE))
 })$value
 expect_identical(changed("stan"), changed("parametric"))
+changed_by_vector <- function(name) warnings_of({
+  value <- draws
+  value["aux.1", , ] <- 2
+  fit[name] <- list(value)
+  fit[[c("warmup", name)]]["aux.1", , ] <- 3
+  list(names(fit), class(fit), names(fit$warmup), extract(fit, "sigma", include_warmup = TRUE))
+})$value
+expect_identical(changed_by_vector("stan"), changed("parametric"))
+expect_identical(changed_by_vector("parametric"), changed("parametric"))
 expect_equal(unique(as.vector(changed("stan")[[4L]])), c(3, 2))
 slim <- fit
 warnings_of(slim$stan <- NULL)
@@ -117,7 +130,23 @@ expect_error(fit[[100L]], "subscript out of bounds")
 expect_identical(fit[1:3], unclass(fit)[1:3])
 expect_identical(fit[c("y", "nothing")], unclass(fit)[c("y", "nothing")])
 expect_identical(fit[-1L], unclass(fit)[-1L])
-expect_identical(fit[], fit)
+expect_identical(fit[], unclass(fit)[])
+expect_identical(fit["y", drop = FALSE], unclass(fit)["y"])
+expect_error(fit[1L, 2L], "incorrect number of dimensions")
+other <- fit
+plain <- unclass(fit)
+other[c("y", "mine")] <- plain[c("y", "mine")] <- list(1, 2)
+other[["mine"]] <- plain[["mine"]] <- 3
+other["k"] <- plain["k"] <- list(NULL)
+other["X"] <- plain["X"] <- NULL
+expect_identical(unclass(other), plain)
+expect_identical(class(other), "stan4bartFit")
+# a part of a name is told of where base R is asked to
+old_option <- options(warnPartialMatchDollar = TRUE)
+expect_identical(warnings_of(fit$bart_t)$warnings, "partial match of 'bart_t' to 'bart_train'")
+expect_identical(warnings_of(fit$bart_train)$warnings, character(0L))
+options(old_option)
+expect_identical(warnings_of(fit$bart_t)$warnings, character(0L))
 new_session()
 shown <- warnings_of(capture.output(str(fit, max.level = 2L)))
 expect_identical(shown$warnings, character(0L))
@@ -126,6 +155,15 @@ expect_identical(shown$value[-1L][seq_along(names(fit))],
 expect_false(any(grepl("stan4bartWarmup", shown$value)))
 reloaded <- unserialize(serialize(fit, NULL))
 expect_identical(reloaded$parametric, draws)
+# the class of a warmup that was read is not seen, and no write stores it
+expect_identical(capture.output(print(fit$warmup)), capture.output(print(unclass(fit)$warmup)))
+expect_identical(capture.output(str(fit$warmup)), capture.output(str(unclass(fit)$warmup)))
+written <- fit
+written$warmup$mine <- 1
+expect_identical(written$warmup$mine, 1)
+written["again"] <- list(fit$warmup)
+written[["more"]] <- fit$warmup
+for (name in c("warmup", "again", "more")) expect_identical(class(unclass(written)[[name]]), "list", info = name)
 expect_null(attr(unclass(reloaded)$warmup, "class"))
 
 # A fit saved by an earlier version holds the draws as "stan", in its warmup as
@@ -150,14 +188,20 @@ read <- warnings_of({
   expect_identical(capture.output(print(summary(saved))), capture.output(print(summary(fit))))
   expect_identical(saved$parametric, draws)
   expect_identical(saved$warmup$parametric, fit$warmup$parametric)
+  expect_identical(saved[[c("warmup", "parametric")]], fit$warmup$parametric)
 })
 expect_identical(read$warnings, character(0L))
 expect_warning(expect_identical(saved$stan, draws), "'fit$stan' is deprecated", fixed = TRUE)
 expect_warning(expect_identical(saved$warmup$stan, fit$warmup$parametric), "'fit$warmup$stan' is deprecated",
                fixed = TRUE)
 saved$parametric["aux.1", , ] <- 2
-expect_identical(sum(names(saved) %in% c("stan", "parametric")), 1L)
 expect_true(all(extract(saved, "sigma") == 2))
+saved["parametric"] <- list(draws + 1)
+expect_identical(saved$parametric, draws + 1)
+saved[[c("warmup", "parametric")]] <- draws
+expect_identical(saved$warmup$parametric, draws)
+expect_identical(sum(names(saved) %in% c("stan", "parametric")), 1L)
+expect_identical(sum(names(saved$warmup) %in% c("stan", "parametric")), 1L)
 
 # keep_fits = FALSE keeps none of these draws under either name
 bare <- fit_call(keep_fits = FALSE)
