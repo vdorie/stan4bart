@@ -301,7 +301,17 @@ struct WalnutsSampler::Impl {
   Eigen::VectorXd grad;        // scratch for the per-draw re-emission
   double step_size = 0.1;
 
-  walnutpie::SamplingConfig sampling_cfg = walnutpie::SamplingConfigBuilder().build();
+  // max_hamiltonian_error bounds the change in energy, the log joint density of
+  // position and momentum, over one step of a trajectory. A step that changes
+  // it by more is retried in halves, and where that cannot be undone from the
+  // other end the trajectory stops there. The library's bound of 0.5 stops many
+  // trajectories short. Any fixed bound leaves the target invariant. A larger
+  // one lets coarser steps stand, so where the target narrows sharply, as at
+  // large values of a group sd or in the tails of a horseshoe prior, more
+  // proposals carry a large error and are not taken: the chain enters such
+  // places less often and stays in them longer.
+  const walnutpie::SamplingConfig sampling_cfg =
+      walnutpie::SamplingConfigBuilder().max_hamiltonian_error(1.0).build();
 
   std::optional<Adapter> adapter;   // live during warmup
   std::optional<Sampler> sampler;   // live after freeze()
@@ -427,7 +437,6 @@ WalnutsSampler::WalnutsSampler(SEXP dataExpr, unsigned int random_seed,
           .mass_matrix_switch_freq(50)
           .unit_first_transition(true)
           .build();
-  impl_->sampling_cfg = walnutpie::SamplingConfigBuilder().build();
 
   // Row layout + names. By default only the two LIVE diagnostics (lp__ and
   // stepsize__) lead each row; save_raw restores the full Stan-identical
