@@ -31,9 +31,9 @@ Authors@R: c(
   person("Scott", "Pakin", role = "ctb", comment = c("ax_func_posix_memalign.m4", ORCID = "0000-0002-5220-1985")))
 Depends:
   R (>= 3.5-0),
-  methods,
-  dbarts (>= 1.0-0)
+  methods
 Imports:
+  dbarts (>= 1.0-0),
   stats,
   utils,
   Matrix

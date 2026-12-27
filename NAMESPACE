@@ -37,7 +37,10 @@ S3method(print, mvbartFit)
 S3method(summary, mvbartFit)
 S3method(print, summary.mvbartFit)
 
+# importing from dbarts loads its shared object, whose routines this package's
+# own code calls
 importFrom(dbarts, extract)
+export(extract)
 importClassesFrom(dbarts, dbartsSampler)
 importFrom(Matrix, t, sparseMatrix, drop0, diag, rankMatrix, fac2sparse, KhatriRao, bdiag)
 

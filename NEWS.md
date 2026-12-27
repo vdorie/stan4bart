@@ -386,13 +386,17 @@
 
 ## Breaking changes
 
+* `library(stan4bart)` no longer attaches dbarts. A script that calls its
+  functions, as `bart2()` or `bart()`, needs `library(dbarts)` as well, or
+  `dbarts::bart2()`. `extract()` is still there with stan4bart alone.
+
 * Chains run on threads, all in one dbarts sampler, in place of a cluster of R
   processes. `cores` is the number of threads, `min(cores, chains)` of them;
   its default, `getOption("mc.cores", 1L)` in 0.0-13, is now
   `getOption("mc.cores")` when that is set and otherwise the cores on the
-  machine, no more than `chains` and no more than 2 under `R CMD check`. Draws no longer depend on `cores`: each
-  chain's seeds depend only on what R's generator gives at the start and the
-  chain's number, so chain 1 is the one-chain fit at the same seed. With
+  machine, no more than `chains` and no more than 2 under `R CMD check`. Draws
+  no longer depend on `cores`: each chain's seeds depend only on what R's
+  generator gives at the start and the chain's number, so chain 1 is the one-chain fit at the same seed. With
   `verbose` above 1, one progress line counts every chain, and `verbose`
   output is no longer silenced when `cores` is above 1. The package no longer
   imports parallel. Predictions from the kept trees, and the BART fits that

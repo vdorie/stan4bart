@@ -77,7 +77,7 @@ jobs:
           http-user-agent: ${{ matrix.config.http-user-agent }}
           use-public-rspm: true
 
-      # TEMPORARY, until dbarts 1.0-0 reaches CRAN: this package Depends and
+      # TEMPORARY, until dbarts 1.0-0 reaches CRAN: this package Imports and
       # LinkingTo dbarts (>= 1.0-0), which CRAN does not yet carry, so the
       # solve takes dbarts from its main branch. It is named here and not
       # installed in an earlier step, since the restored dependency cache would
