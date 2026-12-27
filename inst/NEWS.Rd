@@ -201,10 +201,6 @@
             \code{hs} or \code{hs_plus} should be run again. An argument that
             does not fit its prior is refused, as in
             \dQuote{hs() needs slab_df to be one positive number}.
-            Under \code{hs}, \code{hs_plus} and \code{lasso} the
-            coefficients and their scales are also drawn directly, once an
-            iteration, so these priors do not by themselves ask for a higher
-            \code{adapt_delta}.
             \code{hs(slab_scale = Inf)} is the horseshoe without a slab.
       \item A prior written without a scale now follows the data, as the
             default prior does. \code{prior = normal()} has scale 2.5 times
