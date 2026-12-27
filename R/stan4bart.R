@@ -121,9 +121,27 @@ stan4bart <-
   if (identical(na.action, stats::na.pass) || identical(na.action, "na.pass"))
     stop("na.action of 'na.pass' not allowed")
   
+  # The treatment as it names a column. Through a wrapper's dots, a column's
+  # name or a value that names one; NULL there is no treatment.
+  treatment_written <- mc$treatment
+  if (is_dots_reference(treatment_written)) {
+    treatment_written <- recover_forwarded_argument(treatment_written, caller)$expr
+    if (!(is.symbol(treatment_written) &&
+          as.character(treatment_written) %in% c(names(data), all.vars(formula)))) {
+      value <- tryCatch(list(treatment), error = function(e) NULL)
+      if (!is.null(value) && is.null(value[[1L]])) {
+        mc$treatment <- treatment_written <- NULL
+      } else if (is.character(value[[1L]]) && length(value[[1L]]) == 1L) {
+        treatment_written <- value[[1L]]
+      }
+    }
+  }
+  
   for (name in setdiff(names(formals(stan4bart)), names(formals(glFormula)))) {
     if (name %in% names(gl_call)) gl_call[[name]] <- NULL
   }
+  if (is.symbol(treatment_written) || is.character(treatment_written) && length(treatment_written) == 1L)
+    gl_call$counterfactual <- as.character(treatment_written)
   
   glmod <- eval(gl_call, parent.frame())
   
@@ -197,8 +215,8 @@ stan4bart <-
   frame_terms <- attr(glmod$fr, "terms")
   variables <- as.list(attr(frame_terms, "predvars"))[-1L]
   names(variables) <- column_names(attr(frame_terms, "variables"))
-  written_env <- environment(formula)
-  if (is.null(written_env)) written_env <- parent.frame()
+  # where the fit found what its arguments name
+  written_env <- glmod$env
   result$requirements <- row_requirements(variables[-attr(frame_terms, "response")], data, written_env)
   # Test and new rows are read for weights only where they hold every column
   # these need.
@@ -231,13 +249,6 @@ stan4bart <-
     stop("only one of 'treatment' or 'test' can be specified")
   
   if (!is.null(mc$treatment)) {
-    # through a wrapper's dots, a column's name or a value that names one
-    treatment_written <- mc$treatment
-    if (is_dots_reference(treatment_written)) {
-      treatment_written <- recover_forwarded_argument(treatment_written, caller)$expr
-      if (!(is.symbol(treatment_written) && as.character(treatment_written) %in% names(result$frame)))
-        treatment_written <- treatment
-    }
     trtCall <- quote(getTreatmentData(result, treatment))
     trtCall[[1L]] <- quoteInNamespace(getTreatmentData)
     trtCall[[2L]] <- result
@@ -263,8 +274,12 @@ stan4bart <-
     # row.
     # a treatment fit's offset on the counterfactual rows, read on the data
     # with the treatment flipped
-    counterfactual_offset <- if (is_treatment)
-      flipped_offset(result, data, if (is.null(environment(formula))) parent.frame() else environment(formula))
+    counterfactual_offset <- if (is_treatment) {
+      if (is_users_na_action(na.action))
+        returned_offset(result, glmod$counterfactual_offsets)
+      else
+        flipped_offset(result, data, glmod$env)
+    }
     drops_kind <- if (identical(na.action, stats::na.omit) || identical(na.action, "na.omit")) "omit"
                   else if (identical(na.action, stats::na.exclude) || identical(na.action, "na.exclude")) "exclude"
     drop_missing <- !is.null(drops_kind) && !is_treatment
@@ -904,6 +919,17 @@ flipped_offset <- function(object, data, env) {
     if (is.language(argument)) read(argument) else frame[["(offset)"]]
   }
   list(terms = terms, argument = argument)
+}
+
+# The same where a na.action of the user's made the fit's rows: the fit's own
+# values, those written with the treatment as computed at the other one from
+# what the function returned ('flipped', by column).
+returned_offset <- function(object, flipped) {
+  frame <- object$frame
+  value <- function(name) flipped[[name]] %ORifNULL% as.double(row_values(frame[[name]]))
+  positions <- attr(attr(frame, "terms"), "offset")
+  list(terms = if (length(positions) > 0L) Reduce(`+`, lapply(names(frame)[positions], value)),
+       argument = if (!is.null(object$offset_expr)) value("(offset)"))
 }
 
 # The sum of a model frame's offset() terms, NULL where it has none; the

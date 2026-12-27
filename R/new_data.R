@@ -30,6 +30,12 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
   # forest reads, and the other parts drop any incomplete row as na.exclude
   # does. A test frame has no response, so the forest's frame loses no row.
   na.action.parametric <- if (keeps_predictors(na.action)) stats::na.exclude else na.action
+  # Counterfactual rows are the fit's own, which a na.action of the user's has
+  # already made: it is not called again, and they leave out what the fit did.
+  if (from_frame && is_users_na_action(na.action)) {
+    na.action.parametric <- if (inherits(fit_dropped, "exclude")) stats::na.exclude else stats::na.omit
+    na.action <- stats::na.pass
+  }
   
   # Create a single frame that has data for the whole formula
   # in the formula's own environment, where an offset or a transformation finds
@@ -51,17 +57,11 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
   # A na.action of the user's is called once, on the whole frame of these rows,
   # and each part is then read on every row and takes what it returned.
   taken <- NULL
-  if (type == "all" && is_users_na_action(na.action)) {
+  if (type == "all" && !from_frame && is_users_na_action(na.action)) {
     taken <- call_users_na_action(na.action, result$frame)
-    # Test rows have no fit to them, so changed values are taken as well. Row
-    # names numbered again from 1 do not say which rows were dropped.
-    n_kept <- length(taken$names)
-    renumbered <- is.null(taken$at) && n_kept < nrow(result$frame) &&
-      identical(taken$names, as.character(seq_len(n_kept)))
-    if (is.null(taken$rows) || renumbered)
-      stop("'na.action' must return rows of 'test' in their order, with columns of the same types",
+    if (is.null(taken$at))
+      stop("'na.action' must return rows of 'test' in their order; it may drop rows or change values",
            call. = FALSE)
-    taken$at <- taken$rows
     result$frame <- with_taken_rows(result$frame, taken, cut = FALSE)
     na.action <- na.action.parametric <- stats::na.pass
   }
@@ -93,11 +93,11 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
                   na.action = na.action.parametric, xlev = orig.fixed.levs)
     )
     if (!is.null(taken)) {
-      mf.fixed <- with_taken_rows(mf.fixed, taken)
+      mf.fixed <- with_taken_rows(mf.fixed, taken, by_name = TRUE)
       result$na.action.fixed <- attr(mf.fixed, "na.action")
     }
         
-    if (!identical(na.action, na.pass))
+    if (!identical(na.action.parametric, na.pass))
       result$na.action.fixed <- attr(mf.fixed, "na.action")
   }
   
@@ -111,7 +111,7 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
                   na.action = na.action, xlev = orig.bart.levs)
     )
     if (!is.null(taken)) {
-      mf.bart <- with_taken_rows(mf.bart, taken)
+      mf.bart <- with_taken_rows(mf.bart, taken, by_name = TRUE)
       result$na.action.bart <- attr(mf.bart, "na.action")
     }
     
@@ -156,7 +156,7 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
     mf.random <- suppressWarnings(model.frame(tt, newdata.random, na.action = na.action.parametric, 
                                               xlev = orig.random.levs))
     if (!is.null(taken)) {
-      mf.random <- with_taken_rows(mf.random, taken)
+      mf.random <- with_taken_rows(mf.random, taken, by_name = TRUE)
       result$na.action.random <- attr(mf.random, "na.action")
     }
     termvars <- unique(unlist(lapply(findbars(form.random), function(x) all.vars(x[[2]]))))
@@ -165,7 +165,7 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
         mf.random[[fn]] <- factor(mf.random[[fn]])
       contrasts(mf.random[[fn]]) <- orig.random.cntr[[fn]]
     }
-    if (!identical(na.action, na.pass))
+    if (!identical(na.action.parametric, na.pass))
       result$na.action.random <- attr(mf.random, "na.action") 
   }
   
