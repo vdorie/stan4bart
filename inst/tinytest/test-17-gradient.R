@@ -21,6 +21,8 @@
 #       moves and the linear predictor of the term whose design the map has
 #       been multiplied into, and stores its effects and their covariance in
 #       the units of its own design.
+#   (g) RESIDUAL SD'S PRIOR: under a normal or student_t prior with a location
+#       the target holds the prior's density at sigma on both sides of it.
 #
 # A second proof used to live here - a cross-check of value(mine) against
 # Stan's own log_prob<false, true> at the same points (constant-difference
@@ -897,4 +899,49 @@ local({
   # a map that does not fit the blocks is refused
   d$effect_map <- d$effect_map[-1L]
   expect_error(C_grad(d, par), "'effect_map' must hold one square matrix per block")
+})
+
+# ---- (g) RESIDUAL SD'S PRIOR ------------------------------------------------
+
+# The prior on the residual sd is its density at sigma, whatever its location:
+# the log density less the flat prior's at the same sigma and the same other
+# parameters is the log of the prior's at sigma and of sigma's derivative in the
+# coordinate, which is a constant times sigma. The points hold sigma on both
+# sides of each positive location; hs reads sigma as its coefficients' scale.
+local({
+  point_at <- function(d, par, sigma) {
+    # log(sigma) is linear in the coordinate, the last
+    log_sigma_at <- function(u) log(C_row(d, c(par[-length(par)], u), FALSE)$aux)
+    from <- log_sigma_at(0)
+    c(par[-length(par)], (log(sigma) - from) / (log_sigma_at(1) - from))
+  }
+  targets <- list(groups = fixtures$nc2$data, hs = shrinkage_data("hs"))
+  sigmas <- c(0.02, 0.3, 0.9, 1, 1.4, 3, 8)
+  for (nm in names(targets)) for (location in c(-2, 0, 0.3, 1, 6)) for (scale in c(0.2, 1, 5)) for (df in c(NA, 3)) {
+    info <- sprintf("%s, %s(%g, %g)", nm, if (is.na(df)) "normal" else "student_t", location, scale)
+    d <- targets[[nm]]
+    d$prior_dist_for_aux <- if (is.na(df)) 1L else 2L
+    d$prior_mean_for_aux <- location
+    d$prior_scale_for_aux <- scale
+    d$prior_df_for_aux <- if (is.na(df)) 0 else df
+    flat <- d
+    flat$prior_dist_for_aux <- 0L
+    flat$prior_scale_for_aux <- 0
+    par <- gen_point(d, 17L)
+    prior <- function(sigma) {
+      z <- (sigma - location) / scale
+      if (is.na(df)) dnorm(z, log = TRUE) else dt(z, df, log = TRUE)
+    }
+    points <- lapply(sigmas, function(sigma) point_at(d, par, sigma))
+    expect_equal(vapply(points, function(at) C_row(d, at, FALSE)$aux, 0), sigmas, tolerance = 1e-12, info = info)
+    off <- vapply(seq_along(sigmas), function(i)
+      C_grad(d, points[[i]])$value - C_grad(flat, point_at(flat, par, sigmas[i]))$value - prior(sigmas[i]), 0)
+    size <- abs(vapply(points, function(at) C_grad(d, at)$value, 0))
+    expect_true(max(abs(off - off[4L]) / pmax(size, size[4L], 1)) < 1e-12, info = info)
+    # sigma of 0.02 puts the likelihood's slope far above the rest
+    expect_true(max(vapply(points[-1L], function(at) fd_error(d, at), 0)) < fd_tol, info = info)
+    # the raw row is the value the prior reads
+    raw <- vapply(points, function(at) C_row(d, at, TRUE)$row[["aux_unscaled.1"]], 0)
+    expect_equal(raw, (sigmas - location) / scale, tolerance = 1e-12, info = info)
+  }
 })

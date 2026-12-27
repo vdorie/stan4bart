@@ -87,9 +87,10 @@ radius 2 keeps both probes at 0 failures at `init_r` 30 and 100, but makes
 
 Transforms (`ParametricModel::buildFactors`, `transformCoefficients`): `rho =
 inv_logit(rho_free)`, `zeta = exp(zeta_free)`, `tau = exp(tau_free)` (all
-per-block/per-element), and for continuous responses `aux_unscaled =
-exp(aux_unscaled_free)` then `aux = prior_scale_for_aux * aux_unscaled [+
-prior_mean_for_aux]` depending on the aux prior family; `beta` is either the affine
+per-block/per-element), and for continuous responses `aux = prior_scale_for_aux *
+exp(r * aux_unscaled_free) / r` with `aux_unscaled = (aux - prior_mean_for_aux) /
+prior_scale_for_aux` the value the prior is a density of ("The residual sd's
+coordinate", below); `beta` is either the affine
 Normal transform (`z_beta * prior_scale + prior_mean`) or, for student_t/cauchy, the
 Cornish-Fisher polynomial `CFt(z_beta, df)` (ported from continuous.stan's `CFt`)
 composed with the same affine map, or one of the shrinkage families' below. The blocks'
@@ -124,6 +125,44 @@ BART-side probit latents that `setResponse` refreshes each Gibbs sweep; the
 `aux -> dispersion -> RE-scale` coupling (random-effect blocks are scaled by
 `tau*scale*dispersion`, and `dispersion == aux` for continuous responses) drops
 along with it.
+
+## The residual sd's coordinate
+
+A `normal` or `student_t` prior on the residual sd may have a location `m` beside its
+scale `s`, and the model is the prior's density at `aux`, for every `aux > 0`.
+continuous.stan writes `aux = m + s * exp(u)`, which keeps `aux` above `m`: at `m = 1`
+and a true sd of 0.5 every draw was above 1, and at a negative `m` a chain could start
+below 0 and stop the fit. That was so here, and in 0.0-13, until 2026-12-26. (A model
+fit by rstanarm 2.32.2 does the same, and refuses a negative location.) Now
+
+    aux = s exp(r u) / r,   r = 1 / (1 + max(m, 0) / s),
+
+with the prior at `aux / s - m / s` and the log Jacobian `r u`. `log(aux)` is linear in
+`u`, so the location bounds nothing. At `m = 0`, `r` is 1 and the coordinate, and so
+every draw, is what it was to the bit; so is it for `exponential` and the flat prior.
+
+`r` is there for the start. `u` starts within `init_r` of 0, where `aux = m + s` and
+`d aux / d u = s`: the start is within a few scales of the prior's location. With `r = 1`
+throughout, a prior narrow beside its location starts thousands of scales out, and some
+chains stay there. The forest fixed, against sigma's posterior by quadrature, 200 rows of
+sd 5000 under `normal(5000, 1)`, 1000 kept draws after 500 of warmup: 13 of 128 chains
+were off with the origin at `s + m` and `r = 1`, and none in the form above. Under
+`normal(m, s)` at `s / m` from 0.1 to 1e-4, the data's sd `m`, `m / 2` or `m / 5` and 50
+or 500 rows, none of 64 chains was off in any cell in the form above, and up to 11 at
+`s / m = 1e-4` with the origin at `s + m` and `r = 1`. The price is seen where the
+parametric part is one coefficient and sigma: `u` then has another spread than under
+`r = 1` and sigma's effective size was a quarter to a third lower. With a forest and
+correlated group effects the two were alike.
+
+A prior narrow beside its location and far from the data can leave the posterior two
+modes, one near each, and most chains then stay near the location and agree, though the
+data's mode may hold the mass. Under `student_t(3, m, s)` with data of sd 1 and `m` from 2
+to 100 it was so at `s / m` of 0.003 and below with 50 rows, 3e-4 and below with 500; at
+0.01 it was at most 6 chains of 64 and at 0.03 none. Under a normal it was seen at a
+location 20 to 100 times the data's sd, at a number of rows in a narrow range:
+`normal(20, 1)` had it at 80 and 90 rows, not at 70 or 110. The wider start of `r = 1`
+left fewer chains there under the `student_t` (up to 42 of 64) and as many under the
+normal.
 
 ## The hand adjoint and its two-oracle validation history
 

@@ -17,10 +17,12 @@
 /// the RE covariance, and the aux->dispersion->RE-scale coupling) for the
 /// reachable prior scope: Gaussian likelihood + every CoefPrior on beta +
 /// {none, normal, student_t, exponential} aux + decov random effects. It
-/// departs from it in two places: the normalizer does not count a row of
-/// weight 0 (num_rows_in), and hs_plus holds the two global scales its
+/// departs from it in three places: the normalizer does not count a row of
+/// weight 0 (num_rows_in); hs_plus holds the two global scales its
 /// coefficients read, where continuous.stan declares two more that nothing
-/// reads and no prior bounds.
+/// reads and no prior bounds; and the residual sd takes every positive value
+/// under a prior with a location (aux_rate_), where continuous.stan keeps it
+/// above the location.
 ///
 /// The gradient is a hand-written reverse-mode adjoint mirroring the forward
 /// loops (NOT a general autodiff), gated by finite differences.
@@ -74,7 +76,7 @@
 /// and product_normal, under which prior_scale alone does not set the
 /// coefficient's scale, u_beta is z_beta. See coef_coordinate_scale.
 
-#include <algorithm>  // std::any_of
+#include <algorithm>  // std::any_of, std::max
 #include <cassert>    // assert
 #include <cmath>      // std::exp, std::log, std::log1p, std::sqrt, std::pow, std::fabs
 #include <cstring>    // std::memcpy
@@ -262,6 +264,20 @@ struct ParametricModel {
   // scale.
   Eigen::VectorXd dz_beta_du_, z_beta_shift_;
 
+  /// \brief The map from the residual sd's coordinate u, precomputed:
+  ///        aux = aux_scale_ * exp(aux_rate_ * u) / aux_rate_, where the prior
+  ///        is a density of z_aux = aux / aux_scale_ - aux_shift_ for aux > 0.
+  ///
+  /// aux_scale_ and aux_shift_ are the prior's scale and its location in
+  /// scales; 1 and 0 where it has none. log(aux) is linear in u, so aux takes
+  /// every positive value on either side of the location. At u = 0 aux is one
+  /// scale above a positive location and moves by one scale per unit of u, so
+  /// that the start, within init_radius of 0, is near the prior where that is
+  /// narrow beside its location; a unit of log(aux) would put it up to
+  /// thousands of scales out, where a chain can stay. At a location of zero or
+  /// below aux_rate_ is 1 and u is log(aux / aux_scale_).
+  double aux_scale_ = 1.0, aux_shift_ = 0.0, aux_rate_ = 1.0;
+
   /// \brief Per-grouping-factor forward cache + reverse-pass adjoints for the
   ///        make_theta_L / make_b construction. Held across eval() calls so its
   ///        buffers are reused rather than reallocated (block geometry - nc,
@@ -290,11 +306,12 @@ struct ParametricModel {
     double a;            ///< sum_j w' z_j / omega
   };
 
-  /// \brief The residual sd and its transforms at a position: au the
-  ///        positive coordinate, aux the sd and daux_dau its derivative;
-  ///        all 1 for a binary response, which has no sd.
+  /// \brief The residual sd at a position: aux the sd, z its value under the
+  ///        prior, in scales from the location, and dz_du z's derivative in
+  ///        the coordinate; for a binary response, which has no sd, aux is 1
+  ///        and the others are not read.
   struct AuxScale {
-    double au, aux, daux_dau;
+    double aux = 1.0, z = 0.0, dz_du = 0.0;
   };
 
   /// \brief Reusable eval() scratch. THREAD-SAFETY: one ParametricModel lives
@@ -409,6 +426,15 @@ struct ParametricModel {
     }
   }
 
+  /// \brief Fills aux_scale_, aux_shift_ and aux_rate_ from the residual sd's
+  ///        prior.
+  void mapAuxCoordinate() {
+    aux_scale_ = prior_dist_for_aux == 0 ? 1.0 : prior_scale_for_aux;
+    const bool has_location = prior_dist_for_aux == 1 || prior_dist_for_aux == 2;
+    aux_shift_ = has_location ? prior_mean_for_aux / prior_scale_for_aux : 0.0;
+    aux_rate_ = 1.0 / (1.0 + std::max(aux_shift_, 0.0));
+  }
+
   /// \brief Validate the reachable scope and precompute segment offsets and
   ///        the rho Beta shapes. Call once after populating the data members.
   void finalize() {
@@ -421,6 +447,7 @@ struct ParametricModel {
 
     layoutCoefficients();
     mapCoefficientCoordinates();
+    if (!is_binary()) mapAuxCoordinate();
     off_z_T    = off_z_b + q;
     off_rho    = off_z_T + len_z_T;
     off_zeta   = off_rho + len_rho;
@@ -579,7 +606,7 @@ struct ParametricModel {
   ///        factor T, and M = A T, into blocks_, with the intermediates eval()'s
   ///        reverse pass reads. Block geometry is call-invariant, so every
   ///        resize after the first call is a no-op.
-  /// \return the residual sd's transforms at \p par.
+  /// \return the residual sd at \p par.
   AuxScale buildFactors(const Eigen::VectorXd& par) const {
     const double* z_T_p     = par.data() + off_z_T;
     const double* rho_f_p   = par.data() + off_rho;
@@ -594,13 +621,12 @@ struct ParametricModel {
     for (int j = 0; j < len_concentration; ++j) zeta[j] = std::exp(zeta_f_p[j]);
     for (int i = 0; i < t; ++i)                tau[i]  = std::exp(tau_f_p[i]);
 
-    AuxScale result = {1.0, 1.0, 1.0};
+    AuxScale result;
     if (!is_binary()) {
-      const double au = std::exp(par[off_aux]);
-      result.au = au;
-      if (prior_dist_for_aux == 0) { result.aux = au; result.daux_dau = 1.0; }
-      else if (prior_dist_for_aux <= 2) { result.aux = prior_scale_for_aux * au + prior_mean_for_aux; result.daux_dau = prior_scale_for_aux; }
-      else { result.aux = prior_scale_for_aux * au; result.daux_dau = prior_scale_for_aux; }
+      result.dz_du = std::exp(aux_rate_ * par[off_aux]);
+      const double in_scales = result.dz_du / aux_rate_;
+      result.aux = aux_scale_ * in_scales;
+      result.z = in_scales - aux_shift_;
     }
     const double dispersion = result.aux;
 
@@ -929,8 +955,7 @@ struct ParametricModel {
 
     // --- constrain rho / zeta / tau / aux and build each block's T and M ---
     const AuxScale aux_scale = buildFactors(par);
-    const double au = aux_scale.au, aux = aux_scale.aux, daux_dau = aux_scale.daux_dau;
-    const double dispersion = aux, actual_aux = aux;
+    const double aux = aux_scale.aux, dispersion = aux, actual_aux = aux;
     const Eigen::VectorXd& rho = rho_;
     const Eigen::VectorXd& zeta = zeta_;
     const Eigen::VectorXd& tau = tau_;
@@ -969,7 +994,7 @@ struct ParametricModel {
         for (int j = 0; j < len_rho; ++j)            constrained[o++] = rho[j];
         for (int j = 0; j < len_concentration; ++j)  constrained[o++] = zeta[j];
         for (int i = 0; i < t; ++i)                  constrained[o++] = tau[i];
-        if (!is_binary())                            constrained[o++] = au;  // aux_unscaled
+        if (!is_binary())                            constrained[o++] = aux_scale.z;  // aux_unscaled
       }
       if (!is_binary())                              constrained[o++] = aux; // residual sd
       for (int k = 0; k < K; ++k)                    constrained[o++] = beta[k];
@@ -1209,18 +1234,17 @@ struct ParametricModel {
     // aux_unscaled (continuous): likelihood-direct + dispersion coupling + the
     // horseshoe's scale + prior on aux_unscaled + log Jacobian
     if (!is_binary()) {
-      double g_aux = (-num_rows_in / aux + S / (aux * aux * aux)) + g_disp + g_log_aux_coef / aux;
-      double g_au = g_aux * daux_dau;
-      if (prior_dist_for_aux > 0 && prior_scale_for_aux > 0.0) {
-        if (prior_dist_for_aux == 1) { g_au += -au; logp += -0.5 * au * au; }
-        else if (prior_dist_for_aux == 2) {
-          const double nu = prior_df_for_aux;
-          g_au += -(nu + 1.0) * au / (nu + au * au);
-          logp += -0.5 * (nu + 1.0) * std::log(1.0 + au * au / nu);
-        } else { g_au += -1.0; logp += -au; }
-      }
-      grad[off_aux] = g_au * au + 1.0;  // *au chain (au = exp) + log Jacobian
-      logp += par[off_aux];             // + log(au) Jacobian
+      const double g_aux = (-num_rows_in / aux + S / (aux * aux * aux)) + g_disp + g_log_aux_coef / aux;
+      const double z = aux_scale.z;
+      double g_z = g_aux * aux_scale_;
+      if (prior_dist_for_aux == 1) { g_z += -z; logp += -0.5 * z * z; }
+      else if (prior_dist_for_aux == 2) {
+        const double nu = prior_df_for_aux;
+        g_z += -(nu + 1.0) * z / (nu + z * z);
+        logp += -0.5 * (nu + 1.0) * std::log(1.0 + z * z / nu);
+      } else if (prior_dist_for_aux == 3) { g_z += -1.0; logp += -z; }
+      grad[off_aux] = g_z * aux_scale.dz_du + aux_rate_;
+      logp += aux_rate_ * par[off_aux];  // log(dz_du)
     }
 
     // Non-finite values (exp overflow in tau/zeta/aux at extreme leapfrog

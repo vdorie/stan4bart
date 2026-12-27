@@ -261,6 +261,12 @@
             would give there, as \code{predict()}'s \code{offset} does; a fit
             giving both an \code{offset()} term and \code{offset_test} had the
             term dropped on the test rows in 0.0-13 and now has it.
+      \item \code{prior_aux} with a positive \code{location}, such as
+            \code{normal(1, 1, autoscale = FALSE)}, kept every draw of sigma
+            above the location, also where the data said it was smaller. Sigma
+            can now take any value above 0, so these fits change. A negative
+            \code{location}, which stopped the fit in 0.0-13, is now accepted.
+            Priors with a location of 0, the default, are not affected.
       \item The fit of a group term with a numeric predictor, such as
             \code{(1 + age | clinic)}, no longer depends on the predictor's
             units or on where its zero is. In 0.0-13 \code{age} and
