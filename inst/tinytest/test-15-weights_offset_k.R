@@ -576,7 +576,7 @@ local({
   args <- list(cores = 1L, verbose = -1L, chains = 1L, warmup = 5L, iter = 10L, seed = 2L,
                bart_args = list(n.trees = 5L, keepTrees = TRUE))
   fit <- do.call(stan4bart, c(list(y ~ x + bart(u) + (1 | g), d, weights = quote(d$w)), args))
-  expect_null(fit$weights_columns)
+  expect_null(fit$weights_requirements)
   expect_null(fit$weights_expr)
   nd <- d[1:8, ]
   set.seed(9)
@@ -588,6 +588,60 @@ local({
   again <- with_warnings(predict(fit, nd, type = "ppd"))
   expect_equal(again$caught, no_weights_warning("newdata"))
   expect_identical(again$value, by_data$value)
+})
+
+# test = and predict read the same weights at the same rows, or stop alike
+local({
+  set.seed(5)
+  n <- 40L
+  d <- data.frame(x = rnorm(n), u = runif(n), w = rep(c(1, 4), n / 2L))
+  d$y <- d$x + 3 * d$u + rnorm(n)
+  nd <- transform(d[1:6, ], w = 1:6)
+  cfg <- list(k = 2, double = function(w) 2 * w, w = d$w)
+  needs_ten <- function(w) if (length(w) < 10L) stop("fewer than 10 rows") else w
+  fit_with <- function(weights, test = NULL)
+    suppressWarnings(eval(bquote(stan4bart(y ~ x + bart(u), d, weights = .(weights), test = test, cores = 1L, verbose = -1L,
+                                           chains = 1L, warmup = 5L, iter = 10L, seed = 2L,
+                                           bart_args = list(n.trees = 5L, keepTrees = TRUE)))))
+  ppd <- function(expr) {
+    set.seed(9)
+    with_warnings(expr)
+  }
+  at_test <- function(expr, rows) ppd(extract(fit_with(expr, rows), "ppd", sample = "test"))
+  at_predict <- function(expr, rows, ...) ppd(predict(fit_with(expr), rows, type = "ppd", ...))
+  # the rows as a list, and what the weights read from an object
+  for (case in list(list(quote(w), as.list(nd), 1:6), list(quote(w * cfg$k), nd, 2 * 1:6), list(quote(cfg$double(w)), nd, 2 * 1:6),
+                    list(quote(w / cfg[["k"]]), nd, 1:6 / 2), list(quote(w * mean(cfg$w)), as.list(nd), 2.5 * 1:6))) {
+    info <- deparse(case[[1L]])
+    given <- at_predict(case[[1L]], nd, weights = case[[3L]])
+    expect_equal(at_predict(case[[1L]], case[[2L]]), given, info = info)
+    test <- at_test(case[[1L]], case[[2L]])
+    expect_equal(test$caught, character(), info = info)
+    expect_equal(test$value, given$value, check.attributes = FALSE, info = info)
+  }
+  # rows that lack the column are told of it by its name
+  for (weights in list(quote(w), quote(w * cfg$k))) {
+    lacks <- as.list(nd)[names(nd) != "w"]
+    expect_equal(at_test(weights, lacks)$caught, no_weights_warning("test", "w"))
+    expect_equal(at_predict(weights, lacks)$caught, no_weights_warning("newdata", "w"))
+  }
+  # the training rows' own, however the code reads them
+  for (weights in list(quote(cfg$w), quote(cfg$w * exp(x)), quote(ifelse(x > 0, cfg$w, 1)))) {
+    expect_equal(at_test(weights, nd)$caught, no_weights_warning("test"), info = deparse(weights))
+    expect_equal(at_predict(weights, nd)$caught, no_weights_warning("newdata"), info = deparse(weights))
+  }
+  # code that stops on the rows
+  expect_error(at_test(quote(needs_ten(w)), nd),
+               paste("the test weights (needs_ten(w)) could not be evaluated: fewer than 10 rows;",
+                     "leave 'test' out and give predict() 'weights' for those rows"), fixed = TRUE)
+  expect_error(at_predict(quote(needs_ten(w)), nd),
+               paste("the weights read from 'newdata' (needs_ten(w)) could not be evaluated: fewer than 10 rows;",
+                     "state the weights in 'weights'"), fixed = TRUE)
+  # a column of missing values alone is logical
+  expect_error(at_test(quote(w), transform(nd, w = NA)), "the weights of the test rows 1, 2, 3, 4, 5 and 1 more are missing",
+               fixed = TRUE)
+  expect_error(at_predict(quote(w), transform(nd, w = NA)),
+               "the weights of the newdata rows 1, 2, 3, 4, 5 and 1 more are missing", fixed = TRUE)
 })
 
 # a qualified name in the weights expression stays as written when the rest is read at the fit

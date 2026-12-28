@@ -41,6 +41,22 @@ remember <- function(f) {
 }
 environment(remember) <- asNamespace("stats")
 remembered <- remember(timesk)
+# functions kept in an environment, a data frame and an S4 object
+kept_in <- new.env()
+kept_in$timesk <- timesk
+kept_in$plusv <- plusv
+frame_of <- data.frame(name = c("timesk", "plusv"))
+frame_of$f <- list(timesk, plusv)
+held_by <- methods::setClass("HeldFunction47", methods::representation(f = "function"), where = environment())
+s4_timesk <- held_by(f = timesk)
+s4_plusv <- held_by(f = plusv)
+# one that writes with <<- and into an environment
+notes <- new.env()
+noted <- function(x) {
+  calls <<- calls + 1
+  assign("last", x, envir = notes)
+  x * k
+}
 calls <- 0
 counted <- function(x) {
   calls <<- calls + 1
@@ -75,7 +91,8 @@ fit_part <- function(part, term, test = NULL, data = df) {
 
 # the formulas read the variables in the global environment, as a user's do
 outside <- c("v", "w", "grp", "k", "tab", "rates", "timesk", "plusv", "twice", "calls", "counted", "named_v", "ids", "scores",
-             "own", "row_v", "each_timesk", "bend", "remembered")
+             "own", "row_v", "each_timesk", "bend", "remembered", "kept_in", "frame_of", "s4_timesk", "s4_plusv", "notes",
+             "noted")
 for (name in outside) assign(name, get(name), envir = globalenv())
 
 for (part in names(parts)) {
@@ -102,7 +119,8 @@ for (part in names(parts)) {
   # values under no name a column could have, whatever else is called v, and
   # however the function that reads them is reached
   for (term in c("with(rates, v)", "plusv(x)", "own$deeper$positive(x)", "do.call(own$deeper$positive, list(x))",
-                 "row_v(x, seq_along(x))"))
+                 "row_v(x, seq_along(x))", "globalenv()$v", "globalenv()$plusv(x)", "kept_in$plusv(x)", "frame_of$f[[2]](x)",
+                 "s4_plusv@f(x)"))
     expect_error(predict(fit_part(part, term), there), holds(term), fixed = TRUE, info = paste(part, term))
 
   # values that the term makes for these very rows, however many the new ones
@@ -148,13 +166,18 @@ for (part in names(parts)) {
                  predict(column, transform(new[1:7, ], t = eval(str2lang(term), new[1:7, ]))), info = paste(part, term))
   }
 
+  # code in braces is a term as any other
+  fit <- fit_part(part, "sapply(x, function(u) {\n  u * k\n})")
+  expect_equal(predict(fit, new[1:7, ]), predict(fit_part(part, "I(x * k)"), new[1:7, ]), info = part)
+
   # one value, a table and the user's own function are the fit's, the first
   # whatever has become of it since, unless the new rows have a column of the name
   for (term in c("I(x * k)", "tab[g]", "timesk(x)", "own$timesk(x)", "each_timesk(x)", "bend(x)", "remembered(x)",
-                 "I(sapply(x, function(u) u * k))")) {
+                 "I(sapply(x, function(u) u * k))", "kept_in$timesk(x)", "frame_of$f[[1]](x)", "s4_timesk@f(x)", "noted(x)")) {
     fit <- fit_part(part, term)
     data <- function(rows, k) transform(rows, t = switch(term, "tab[g]" = tab[g], "bend(x)" = bend(x), x * k))
     column <- fit_part(part, "t", data = data(df, 2))
+    if (term == "noted(x)") expect_equal(as.vector(notes$last), df$x, info = part)
     expect_equal(predict(fit, new[1:7, ]), predict(column, data(new[1:7, ], 2)), info = paste(part, term))
     # what it keeps is as it was
     if (term == "remembered(x)")

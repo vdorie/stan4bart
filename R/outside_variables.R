@@ -16,8 +16,7 @@ row_requirements <- function(exprs, data, env)
 # expressions named need of it.
 refuse_missing_columns <- function(requirements, names, data, rows)
 {
-  given <- if (is.matrix(data)) colnames(data) else names(data)
-  lacking <- setdiff(unlist(requirements$columns[names]), given)
+  lacking <- setdiff(unlist(requirements$columns[names]), given_columns(data))
   if (length(lacking) == 0L) return(invisible(NULL))
   # one that no column can stand for is told of first
   held <- any(lacking %in% requirements$held)
@@ -41,3 +40,44 @@ refuse_missing_columns <- function(requirements, names, data, rows)
 # requirements were kept.
 requirements_env <- function(requirements, env)
   if (is.null(requirements)) env else requirements$env
+
+# The names of the columns of new rows, a data frame, a list or a matrix.
+given_columns <- function(data) if (is.matrix(data)) colnames(data) else names(data)
+
+# An argument of the fit's, 'offset' or 'weights', evaluated on the rows 'data'
+# as they and then the fit have its variables: 'expr' as written, and what it
+# needs of other rows. NULL where its values are the training rows' own or the
+# rows lack a column that it needs, which is never read elsewhere. An error in
+# the expression is the caller's to report.
+argument_on_rows <- function(expr, requirements, data)
+{
+  if (length(requirements$held) > 0L || !all(unlist(requirements$columns) %in% given_columns(data)))
+    return(NULL)
+  if (is.matrix(data)) data <- as.data.frame(data)
+  row_values(eval(expr, data, requirements$env))
+}
+
+# The fit's weights at 'n' other rows, for 'test' and for predict alike: numbers,
+# one or one per row, that may be missing, which each caller answers; NULL where
+# the rows have none (argument_on_rows) and draw at weight 1. Weights that cannot
+# be evaluated there stop, 'what' naming them, 'row' what a row is of and
+# 'instead' what the user can do.
+weights_on_rows <- function(object, data, n, what, row, instead)
+{
+  if (is.null(object$weights_requirements)) return(NULL)
+  value <- tryCatch(argument_on_rows(object$weights_expr, object$weights_requirements, data),
+                    error = function(e)
+                      stop(what, " could not be evaluated: ", conditionMessage(e),
+                           # the message on a variable has a remedy of its own
+                           if (inherits(e, "dbartsNoValueError")) ", or " else "; ", instead, call. = FALSE))
+  if (is.null(value)) return(NULL)
+  # a column of missing values alone is logical: its weights are missing
+  if (is.logical(value) && all(is.na(value))) value <- as.double(value)
+  refuse_weights_form(value, n, what, row)
+  value
+}
+
+# The columns that the fit's weights need and the rows lack; none where the
+# weights name no column.
+lacking_weights_columns <- function(object, data)
+  setdiff(object$weights_requirements$columns$weights, given_columns(data))

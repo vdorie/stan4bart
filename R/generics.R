@@ -1239,20 +1239,12 @@ warn_ppd_without_weights <- function(columns, to) {
           call. = FALSE)
 }
 
-# The fit's weights read from new data that hold every column the weights
-# expression needs: the expression evaluated on the new data, so a variable of
-# that name elsewhere is never read, as a test frame's weights are. NULL where
-# the fit's weights need no column or the new data lack one.
+# The fit's weights read from new data, held to the fit's rule for them; NULL
+# where the new data have none (weights_on_rows).
 newdata_weights <- function(object, newdata, n) {
-  columns <- object$weights_columns
-  frame <- if (is.matrix(newdata)) as.data.frame(newdata) else newdata
-  if (length(columns) == 0L || !all(columns %in% names(frame)))
-    return(NULL)
   what <- paste0("the weights read from 'newdata' (", deparse1(object$call$weights), ")")
-  env <- requirements_env(object$weights_requirements, environment(object$formula))
-  value <- tryCatch(row_values(eval(object$weights_expr, frame, env)), error = function(e)
-    stop(what, " could not be evaluated: ", conditionMessage(e),
-         "; state the weights in 'weights'", call. = FALSE))
+  value <- weights_on_rows(object, newdata, n, what, "newdata row", "state the weights in 'weights'")
+  if (is.null(value)) return(NULL)
   predictive_weights(object, value, n, what, "newdata row",
                      "'newdata', or state the weights in 'weights'")
 }
@@ -1333,9 +1325,7 @@ predict.stan4bartFit <-
     else
       newdata_weights(object, newdata, n_rows)
     if (is.null(weights) && length(object$weights) > 0L && !is_bernoulli_fit(object))
-      warn_ppd_without_weights(
-        setdiff(object$weights_columns, if (is.matrix(newdata)) colnames(newdata) else names(newdata)),
-        "newdata")
+      warn_ppd_without_weights(lacking_weights_columns(object, newdata), "newdata")
   }
   
   # the parts the prediction is made of, the offset added in place of one it

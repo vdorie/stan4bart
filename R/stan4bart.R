@@ -220,14 +220,11 @@ stan4bart <-
   # where the fit found what its arguments name
   written_env <- glmod$env
   result$requirements <- row_requirements(variables[-attr(frame_terms, "response")], data, written_env)
-  # Test and new rows are read for weights only where they hold every column
-  # these need.
-  # d$w and d@w read a vector from an object, not a column of the data
-  if (length(weights) > 0L && !is_dots_reference(mc[["weights"]]) &&
-      !any(c("$", "@") %in% all.names(mc$weights))) {
+  # Test and new rows are read for weights only where these need a column of
+  # them, which a vector, or d$w, does not.
+  if (length(weights) > 0L && !is_dots_reference(mc[["weights"]])) {
     requirements <- row_requirements(list(weights = mc$weights), data, written_env)
     if (length(requirements$held) == 0L && length(requirements$columns$weights) > 0L) {
-      result$weights_columns <- requirements$columns$weights
       result$weights_expr <- mc$weights
       result$weights_requirements <- requirements
     }
@@ -344,40 +341,16 @@ stan4bart <-
         # evaluated again against a frame that holds only the formula's variables
         test_weights <- result$frame[["(weights)"]]
       }
-      # only weights that need columns are read on the test rows: a vector says
-      # nothing of them, and the test rows draw at weight 1, as predict's new
-      # rows do
-      else if (length(result$weights_columns) > 0L) {
-        # read by the fit's expression as predict reads it at the same rows
-        weights_env <- requirements_env(result$weights_requirements, written_env)
-        # a column that the expression needs has to be in the test frame: a
-        # variable of that name elsewhere is not the column, so the test rows
-        # would read weights the fit never meant for them
-        test_names <- if (is.data.frame(test)) names(test) else colnames(test)
-        absent <- setdiff(result$weights_columns, test_names)
-        try_result <- if (length(absent) > 0L) {
-          simpleError("absent")
+      # the test rows read them as predict reads them at the same rows; those
+      # that have none draw at weight 1, which extract() and fitted() say when
+      # predictive draws are asked at them
+      else {
+        test_weights <- weights_on_rows(result, test, n_test,
+                                        paste0("the test weights (", deparse1(mc$weights), ")"), "test row",
+                                        "leave 'test' out and give predict() 'weights' for those rows")
+        if (is.null(test_weights)) {
+          test_weights_columns <- lacking_weights_columns(result, test)
         } else {
-          tryCatch(test_weights <- row_values(eval(result$weights_expr, test, weights_env)),
-                   error = function(e) e)
-        }
-        # rows that are the first to read a variable with a value for each
-        # training row
-        if (inherits(try_result, "dbartsNoValueError"))
-          stop("the test weights (", deparse1(mc$weights), ") could not be evaluated: ",
-               conditionMessage(try_result), call. = FALSE)
-        if (inherits(try_result, "error")) {
-          # no warning here: the test rows draw at weight 1, which extract()
-          # and fitted() say when predictive draws are asked at them
-          test_weights <- NULL
-          test_weights_columns <- if (length(absent) > 0L) absent else result$weights_columns
-        } else {
-          # a column of missing values alone is logical: its weights are
-          # missing, as predict reads such an offset, not of another type
-          if (is.logical(test_weights) && all(is.na(test_weights)))
-            test_weights <- as.double(test_weights)
-          refuse_weights_form(test_weights, n_test,
-                              paste0("the test weights (", deparse1(mc$weights), ")"), "test row")
           # a missing weight leaves its row's predictive draws NaN, so it is
           # refused, unless the row is dropped for a missing predictor anyway
           missing_weight_rows <- setdiff(which(is.na(test_weights)),
@@ -397,7 +370,7 @@ stan4bart <-
                                           from_frame = is_treatment, rows = "test")
     }
     result$test <- testDataFrames
-    if (!is.null(test_weights_columns))
+    if (length(test_weights_columns) > 0L)
       result$test$weights_columns <- test_weights_columns
     
     if (!is.null(offset_test) && length(offset_test) > 0L) {
@@ -869,16 +842,7 @@ refuse_offset_elsewhere <- function(object, value, rows, ..., same_rows) {
 offset_argument_value <- function(object, data, n) {
   if (is.null(object$offset_expr))
     return(NULL)
-  if (is.matrix(data))
-    data <- as.data.frame(data)
-  requirements <- object$offset_requirements
-  if (length(requirements$held) > 0L || !all(requirements$columns$offset %in% names(data)))
-    return(FALSE)
-  env <- environment(object$formula)
-  if (is.null(env))
-    env <- baseenv()
-  env <- requirements_env(requirements, env)
-  value <- tryCatch(row_values(eval(object$offset_expr, data, env)),
+  value <- tryCatch(argument_on_rows(object$offset_expr, object$offset_requirements, data),
                     dbartsNoValueError = identity, error = function(e) NULL)
   if (inherits(value, "dbartsNoValueError"))
     return(value)
