@@ -252,14 +252,11 @@ stan4bart <-
     stop("only one of 'treatment' or 'test' can be specified")
   
   if (!is.null(mc$treatment)) {
-    trtCall <- quote(getTreatmentData(result, treatment))
-    trtCall[[1L]] <- quoteInNamespace(getTreatmentData)
-    trtCall[[2L]] <- result
-    trtCall[[3L]] <- treatment_written
-    
-    trtResult <- eval(trtCall, parent.frame())
-    result$treatment <- trtResult$treatment
-    test <- trtResult$fr.test
+    result$treatment <- treatment_name(treatment_written, caller)
+    own_action <- is_users_na_action(na.action)
+    scopes <- treatment_scopes(glmod$fr, result$treatment, data, glmod$env, glmod$rows, glmod$n_given,
+                               own_action)
+    test <- counterfactual_frame(result, scopes, na.action)
   }
   
   if (!is.null(test)) {
@@ -278,10 +275,13 @@ stan4bart <-
     # a treatment fit's offset on the counterfactual rows, read on the data
     # with the treatment flipped
     counterfactual_offset <- if (is_treatment) {
-      if (is_users_na_action(na.action))
+      if (is.null(offset_test) && is.language(result$offset_expr))
+        refuse_treatment_outside(result$offset_expr, paste("the offset", deparse1(result$offset_expr)), scopes,
+                                 length(result$offset_requirements$held) > 0L)
+      if (own_action)
         returned_offset(result, glmod$counterfactual_offsets)
       else
-        flipped_offset(result, data, glmod$env)
+        flipped_offset(result, scopes)
     }
     drops_kind <- if (identical(na.action, stats::na.omit) || identical(na.action, "na.omit")) "omit"
                   else if (identical(na.action, stats::na.exclude) || identical(na.action, "na.exclude")) "exclude"
@@ -339,12 +339,9 @@ stan4bart <-
     # that predictive draws at such rows assume weight 1
     test_weights_columns <- NULL
     if (!is.null(weights) && length(weights) > 0L) {
-      if (is_treatment) {
-        # the counterfactual rows are the fit's own with the treatment flipped,
-        # so their weights are the fit's: the weights expression cannot be
-        # evaluated again against a frame that holds only the formula's variables
-        test_weights <- result$frame[["(weights)"]]
-      }
+      # the counterfactual rows have the fit's weights, less those written with
+      # the treatment
+      if (is_treatment) test_weights <- counterfactual_weights(result, scopes, is_bernoulli)
       # the test rows read them as predict reads them at the same rows; those
       # that have none draw at weight 1, which extract() and fitted() say when
       # predictive draws are asked at them
@@ -764,32 +761,6 @@ package_samples <- function(chain_results, bart_var_names, store = "fits") {
   result
 }
 
-getTreatmentData <- function(object, treatment) {
-  mc <- match.call()
-  if (!is.null(mc$treatment)) {
-    treatment <- if (is.symbol(mc$treatment)) as.character(mc$treatment)
-                 else tryCatch(treatment, error = function(e) NULL)
-    if (!is.character(treatment) || length(treatment) != 1L || is.na(treatment))
-      stop("'treatment' argument must be a character or symbol naming a column of 'data', ",
-           "not an expression such as tr == 1 or factor(tr)", call. = FALSE)
-  }
-  
-  if (treatment %not_in% colnames(object$frame))
-      stop("treatment must be the name of a column in data that the model formula uses: '",
-           treatment, "' is not a variable of the formula, so the fit's frame does not hold it")
-  uq <- sort(unique(object$frame[[treatment]]))
-  if (length(uq) != 2L || !all(uq == c(0, 1)))
-    stop("treatment must in { 0, 1 }^n")
-  fr.test <- object$frame
-  if (is.logical(fr.test[[treatment]])) {
-    fr.test[[treatment]] <- !fr.test[[treatment]]
-  } else {
-    fr.test[[treatment]] <- 1 - fr.test[[treatment]]
-  }
-  
-  nlist(fr.test, treatment)
-}
-
 # "the weight of test row 3 is missing; ..." or "the weights of the test rows
 # 2, 5 are missing; ...", naming up to five rows; 'row' names what a row is
 # of, and 'from', where there is one, what to drop the rows from.
@@ -853,65 +824,6 @@ offset_argument_value <- function(object, data, n) {
   if (!is.numeric(value) && !is.logical(value) || !is.null(dim(value)) || !length(value) %in% c(1L, n))
     return(FALSE)
   rep_len(as.double(value), n)
-}
-
-# The offset of a treatment fit's counterfactual rows: the fit's own with the
-# treatment flipped. The formula's offset() terms, and the offset argument where
-# it is an expression, are read again on the data with the treatment flipped
-# and cut to the frame's rows, the rows the fit's subset keeps, as test = reads
-# them, whether or not they name the treatment in so many words; an offset given
-# as a vector is the fit's. list(terms, argument), each NULL where the fit has none.
-flipped_offset <- function(object, data, env) {
-  frame <- object$frame
-  treatment <- object$treatment
-  tt <- attr(frame, "terms")
-  positions <- attr(tt, "offset")
-  argument <- object$offset_expr
-  scope <- rows <- NULL
-  read <- function(expr) {
-    label <- paste(deparse(expr, width.cutoff = 500L), collapse = "")
-    if (is.null(scope)) {
-      flip <- function(x) if (is.logical(x)) !x else 1 - x
-      scope <<- as.list(data)
-      scope[[treatment]] <<- flip(if (treatment %in% names(scope)) scope[[treatment]]
-                                  else get(treatment, envir = env))
-      rows <<- if (is.null(data)) suppressWarnings(as.integer(rownames(frame)))
-               else match(rownames(frame), rownames(data))
-    }
-    value <- tryCatch(row_values(eval(expr, scope, env)), error = function(e) e)
-    if (inherits(value, "error"))
-      stop("the offset ", label,
-           " could not be read on the counterfactual rows: ", conditionMessage(value), call. = FALSE)
-    if (!is.numeric(value) && !is.logical(value) || !is.null(dim(value)))
-      stop("the offset ", label,
-           " is not a number for each counterfactual row", call. = FALSE)
-    n <- nrow(frame)
-    value <- if (length(value) == 1L) rep_len(value, n)
-             else if (!anyNA(rows) && length(value) >= max(rows, 0L)) value[rows]
-             else if (length(value) == n) value
-             else stop("the offset ", label,
-                       " is not a number for each counterfactual row", call. = FALSE)
-    as.double(value)
-  }
-  variables <- as.list(attr(tt, "variables"))[-1L]
-  terms <- if (length(positions) > 0L)
-    Reduce(`+`, lapply(positions, function(i)
-      read(variables[[i]])))
-  argument <- if (!is.null(argument)) {
-    if (is.language(argument)) read(argument) else frame[["(offset)"]]
-  }
-  list(terms = terms, argument = argument)
-}
-
-# The same where a na.action of the user's made the fit's rows: the fit's own
-# values, those written with the treatment as computed at the other one from
-# what the function returned ('flipped', by column).
-returned_offset <- function(object, flipped) {
-  frame <- object$frame
-  value <- function(name) flipped[[name]] %ORifNULL% as.double(row_values(frame[[name]]))
-  positions <- attr(attr(frame, "terms"), "offset")
-  list(terms = if (length(positions) > 0L) Reduce(`+`, lapply(names(frame)[positions], value)),
-       argument = if (!is.null(object$offset_expr)) value("(offset)"))
 }
 
 # The sum of a model frame's offset() terms, NULL where it has none; the
