@@ -146,8 +146,8 @@ stan4bart(formula,
   weights by the fit's \code{weights} expression where they have the
   columns it needs: those of \code{data} that it names, and one for any other
   variable in it that has a value for each training row. The fit stops where
-  the expression cannot be evaluated on the test rows, as where they are the
-  first to read such a variable. Weights given as a vector, or read from an
+  the expression gives an error on the test rows, or needs such a variable
+  there that the training rows did not. Weights given as a vector, or read from an
   object as \code{d$w}, are the training rows' alone. Without weights of their
   own the test rows draw at weight 1. The fit does not warn of this; \code{extract} and
   \code{fitted} of

@@ -1423,8 +1423,9 @@ reOnly <- function (f, response = FALSE)
   found_bars <- findbars(f)
   if (is.null(found_bars)) return(~0)
   
-  reformulate(paste0("(", vapply(findbars(f), deparse1, 
-      ""), ")"), response = if (response && length(f) == 3L) 
+  # the text is parsed again, so statements in braces stay on their own lines
+  reformulate(paste0("(", vapply(findbars(f), deparse1, "", collapse = "\n"), ")"),
+      response = if (response && length(f) == 3L)
       f[[2]])
 }
 

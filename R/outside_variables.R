@@ -44,9 +44,9 @@ requirements_env <- function(requirements, env)
 # The names of the columns of new rows, a data frame, a list or a matrix.
 given_columns <- function(data) if (is.matrix(data)) colnames(data) else names(data)
 
-# An argument of the fit's, 'offset' or 'weights', evaluated on the rows 'data'
-# as they and then the fit have its variables: 'expr' as written, and what it
-# needs of other rows. NULL where its values are the training rows' own or the
+# An argument of the fit's, 'offset' or 'weights', evaluated on the rows 'data',
+# its variables found in 'data', then in the fit's values: 'expr' as written, and
+# what it needs of other rows. NULL where its values are the training rows' own or the
 # rows lack a column that it needs, which is never read elsewhere. An error in
 # the expression is the caller's to report.
 argument_on_rows <- function(expr, requirements, data)

@@ -992,6 +992,7 @@
   row taking its unit's own weight as the fitted rows do. A fit with `test`
   data reads the weights from the test data by the same expression as for the
   fit, so a weights column the formula does not name is no longer dropped.
+  The fit stops where the weights cannot be evaluated on the test rows.
   Test rows without weights draw at weight 1: those of a `test` that lacks a
   column for a variable that the weights name, in the data or outside it, and,
   for weights given as a vector, which are the training rows' alone, all of

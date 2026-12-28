@@ -345,9 +345,9 @@ stan4bart <-
       # that have none draw at weight 1, which extract() and fitted() say when
       # predictive draws are asked at them
       else {
+        instead <- "leave 'test' out and give predict() 'weights' for those rows"
         test_weights <- weights_on_rows(result, test, n_test,
-                                        paste0("the test weights (", deparse1(mc$weights), ")"), "test row",
-                                        "leave 'test' out and give predict() 'weights' for those rows")
+                                        paste0("the test weights (", deparse1(mc$weights), ")"), "test row", instead)
         if (is.null(test_weights)) {
           test_weights_columns <- lacking_weights_columns(result, test)
         } else {
@@ -356,7 +356,7 @@ stan4bart <-
           missing_weight_rows <- setdiff(which(is.na(test_weights)),
                                          as.vector(testDataFrames$na.action.all))
           if (length(missing_weight_rows) > 0L && !drop_missing)
-            stop(missing_test_rows_message("weight", missing_weight_rows, "'test'"), call. = FALSE)
+            stop(missing_test_rows_message("weight", missing_weight_rows, paste0("'test', or ", instead)), call. = FALSE)
           refuse_weight_values(test_weights, is_bernoulli, "the test weights")
         }
       }

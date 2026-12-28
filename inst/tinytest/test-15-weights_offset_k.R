@@ -177,7 +177,16 @@ local({
                "the weights of the test rows 2, 5 are missing; fill them or drop those rows from 'test'", fixed = TRUE)
   df.test$wt[5L] <- 1
   expect_error(fit_with_test(quote(wt), df.test),
-               "the weight of test row 2 is missing; fill it or drop that row from 'test'", fixed = TRUE)
+               paste("the weight of test row 2 is missing; fill it or drop that row from 'test',",
+                     "or leave 'test' out and give predict() 'weights' for those rows"), fixed = TRUE)
+  # a row that a table outside the data has no weight for is refused alike
+  cfg <- list(tab = c(1, 2))
+  df.test <- df[1:6, ]
+  df.test$z[3L] <- 2
+  expect_error(fit_with_test(quote(cfg$tab[z + 1]), df.test),
+               paste("the weight of test row 3 is missing; fill it or drop that row from 'test',",
+                     "or leave 'test' out and give predict() 'weights' for those rows"), fixed = TRUE)
+  df.test <- cbind(df, wt = 3 - wt.fit)
   df.test$wt[c(2L, 5L, 7L, 9L, 11L, 13L, 15L)] <- NA
   expect_error(fit_with_test(quote(wt), df.test),
                "the weights of the test rows 2, 5, 7, 9, 11 and 2 more are missing", fixed = TRUE)

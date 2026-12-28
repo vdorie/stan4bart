@@ -169,6 +169,8 @@ for (part in names(parts)) {
   # code in braces is a term as any other
   fit <- fit_part(part, "sapply(x, function(u) {\n  u * k\n})")
   expect_equal(predict(fit, new[1:7, ]), predict(fit_part(part, "I(x * k)"), new[1:7, ]), info = part)
+  fit <- fit_part(part, "I({\n  u <- x\n  u * k\n})")
+  expect_equal(predict(fit, new[1:7, ]), predict(fit_part(part, "I(x * k)"), new[1:7, ]), info = part)
 
   # one value, a table and the user's own function are the fit's, the first
   # whatever has become of it since, unless the new rows have a column of the name

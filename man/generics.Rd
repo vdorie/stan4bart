@@ -65,7 +65,9 @@
   that is not a column of the fit's data is read from the new rows if they have
   a column of its name. If they do not, a variable with one value for all rows,
   as \code{k} in \code{I(x * k)}, and a table that a column indexes, as in
-  \code{tab[g]}, keep their values from the fit. A variable with one value for
+  \code{tab[g]}, keep their values from the fit. What an environment, a
+  reference object or a function's own variables hold is read when
+  \code{predict} is called. A variable with one value for
   each training row has none for new rows, however many there are, so
   \code{predict} stops and names it: add it to \code{newdata} as a column, or
   use \code{fitted} for the training rows. It also stops where a term makes
@@ -105,7 +107,8 @@
   weights, but the form of \code{weights} is checked at every type. A
   variable in the fit's \code{weights} that is not a column of its data and has
   one value for all rows keeps its value from the fit where \code{newdata} has
-  no column of its name.}
+  no column of its name. What an environment, a reference object or a function's
+  own variables hold is read when \code{predict} is called.}
   \item{\dots}{not currently in use, but provided to match signatures of
   other generics.}
 }

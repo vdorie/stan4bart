@@ -51,8 +51,7 @@ quoteInNamespace <- function(name, character.only = FALSE) {
 # it is, `a b` as "a b", where as.character() of the call keeps the backticks, and
 # the lines of code in braces are joined by a space
 column_names <- function(variables)
-  vapply(as.list(variables)[-1L], function(v)
-    paste(deparse(v, width.cutoff = 500L), collapse = " "), "")
+  vapply(as.list(variables)[-1L], deparse1, "")
 
 # The variables the fit read for a part, 'terms' being its frame's. A fit saved
 # by 0.0-13 recorded only their predvars, which read as the variables in every
