@@ -159,11 +159,11 @@ local({
   n <- 40L
   dd <- data.frame(x = rnorm(n), tr = rep(0:1, length.out = n), o = 10, g = gl(4L, n / 4L))
   dd$y <- dd$x + dd$tr + rnorm(n)
-  e <- quote(if (all(tr == dd$tr)) o else stop("boom"))
-  msg <- tryCatch(stan4bart(y ~ bart(x) + tr + (1 | g), dd, treatment = tr, offset = if (all(tr == dd$tr)) o else stop("boom"),
+  e <- quote(if (tr[1L] == 0) o else stop("boom"))
+  msg <- tryCatch(stan4bart(y ~ bart(x) + tr + (1 | g), dd, treatment = tr, offset = if (tr[1L] == 0) o else stop("boom"),
                             chains = 1L, warmup = 2L, iter = 4L, cores = 1L, verbose = -1L,
                             bart_args = list(n.trees = 3L)),
                   error = conditionMessage)
   expect_identical(msg, paste0("the offset ", paste(deparse(e), collapse = ""),
-                               " could not be read on the counterfactual rows: boom"))
+                               " could not be worked out at the other treatment: boom"))
 })

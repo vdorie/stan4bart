@@ -132,33 +132,17 @@ refuse_missing_values <- function(fixed, random)
 # given what such an offset reads in place of the offset, which is then computed
 # from what it returns.
 
-# The offsets of 'terms' and the offset argument 'argument' that are written
-# with 'treatment', as their expressions named by their columns in the model
-# frame: those that name it, and those, as one that reads it through get(),
-# whose value on 'data' changes with it.
-treatment_offsets <- function(terms, argument, treatment, data, env)
+# The offsets of 'terms' and the offset argument 'argument' that read the
+# treatment of 'scopes', as their expressions named by their columns in the model
+# frame.
+treatment_offsets <- function(terms, argument, scopes)
 {
   variables <- as.list(attr(terms, "variables"))[-1L]
   offsets <- variables[attr(terms, "offset")]
   names(offsets) <- column_names(attr(terms, "variables"))[attr(terms, "offset")]
   offsets <- lapply(offsets, function(x) x[[2L]])
   if (is.language(argument)) offsets[["(offset)"]] <- argument
-  changes <- function(expr)
-  {
-    scope <- as.list(data)
-    z <- if (treatment %in% names(scope)) scope[[treatment]] else get0(treatment, envir = env)
-    if (!(is.numeric(z) || is.logical(z)) || !all(z %in% c(0, 1, NA))) return(FALSE)
-    # what an offset draws is left undrawn, and is the same at both treatments
-    seed <- get0(".Random.seed", globalenv(), inherits = FALSE)
-    on.exit(if (!is.null(seed)) assign(".Random.seed", seed, globalenv()))
-    at <- function(z) {
-      scope[[treatment]] <- z
-      if (!is.null(seed)) assign(".Random.seed", seed, globalenv())
-      tryCatch(eval(expr, scope, env), error = function(e) NULL)
-    }
-    !identical(at(z), at(if (is.logical(z)) !z else 1 - z))
-  }
-  Filter(function(expr) treatment %in% all.vars(expr) || changes(expr), offsets)
+  Filter(function(expr) reads_treatment(expr, scopes), offsets)
 }
 
 # The parts of 'exprs' that hold a value for each of 'n' rows, the treatment
@@ -187,9 +171,8 @@ offsets_from_returned <- function(exprs, variables, treatment, columns, env)
 {
   n <- NROW(columns[[1L]])
   observed <- columns[[treatment]]
-  if (!(is.numeric(observed) || is.logical(observed)) || !all(observed %in% c(0, 1)))
-    stop("treatment must in { 0, 1 }^n", call. = FALSE)
-  flipped <- if (is.logical(observed)) !observed else 1 - observed
+  refuse_treatment_values(observed, treatment)
+  flipped <- flip_treatment(observed)
   evaluate <- function(label, z) {
     scope <- columns
     scope[[treatment]] <- z

@@ -89,27 +89,41 @@ glFormula <- function(formula, data = NULL, subset, weights,
     cf_offsets <- cf_variables <- list()
     own_action <- is_users_na_action(na.action)
     mf_frame <- mf
-    if (own_action && !is.null(counterfactual) && counterfactual %in% all.vars(fr.form)) {
-      cf_offsets <- treatment_offsets(terms(fr.form), if ("offset" %in% names(mc)) mc$offset, counterfactual,
-                                      data, frame_env)
+    # for a treatment fit, the place among the data's rows of each row that
+    # 'subset' keeps
+    n_given <- if (!is.null(counterfactual))
+      tryCatch(NROW(eval(formula[[2L]], data, frame_env)), error = function(e) NULL)
+    if (!is.null(n_given)) mf_frame[["..row"]] <- seq_len(n_given)
+    if (own_action && !is.null(n_given) && counterfactual %in% all.vars(fr.form)) {
+      cf_offsets <- treatment_offsets(terms(fr.form), if ("offset" %in% names(mc)) mc$offset,
+                                      treatment_scopes(NULL, counterfactual, data, frame_env, seq_len(n_given),
+                                                       n_given, FALSE))
       if (length(cf_offsets) > 0L) {
-        n_given <- if (is.null(data)) NROW(eval(formula[[2L]], frame_env)) else nrow(data)
         cf_variables <- offset_variables(cf_offsets, counterfactual, data, frame_env, n_given)
+        # the function is given the treatment as well where the formula has it in
+        # its offset alone, or in a term that computes with it
+        if (!any(vapply(as.list(attr(terms(fr.form), "variables")), identical, NA, as.name(counterfactual))))
+          cf_variables[[counterfactual]] <- as.name(counterfactual)
         for (i in seq_along(cf_variables))
           mf_frame[[paste0("..offset", i)]] <- cf_variables[[i]]
       }
     }
     fr <- eval(mf_frame, parent.frame())
-    cf_columns <- paste0("(..offset", seq_along(cf_variables), ")")
+    rows <- fr[["(..row)"]]
+    cf_columns <- sprintf("(..offset%d)", seq_along(cf_variables))
     cf_values <- stats::setNames(as.list(fr)[cf_columns], names(cf_variables))
-    if (length(cf_columns) > 0L) {
+    beside <- c(cf_columns, "(..row)")
+    if (any(beside %in% names(fr))) {
       kept_terms <- attr(fr, "terms")
-      fr <- fr[names(fr) %not_in% cf_columns]
+      classes <- attr(kept_terms, "dataClasses")
+      attr(kept_terms, "dataClasses") <- classes[names(classes) %not_in% beside]
+      fr <- fr[names(fr) %not_in% beside]
       attr(fr, "terms") <- kept_terms
     }
     fr <- factorize(fr.form, fr, char.only = TRUE)
     # a treatment that is not 0 and 1 is refused later, with its own message
-    if (length(cf_offsets) > 0L && !all(fr[[counterfactual]] %in% c(0, 1, NA)))
+    if (length(cf_offsets) > 0L &&
+        !all((fr[[counterfactual]] %ORifNULL% cf_values[[counterfactual]]) %in% c(0, 1, NA)))
       cf_offsets <- cf_variables <- cf_values <- list()
     if (NCOL(model.response(fr)) != 1L) stop(response_refusal, call. = FALSE)
     attr(fr, "formula") <- formula
@@ -198,6 +212,7 @@ glFormula <- function(formula, data = NULL, subset, weights,
       ranfr <- with_taken_rows(ranfr, taken)
       refuse_missing_values(fixedfr, ranfr)
       # on the frame's rows
+      if (is.null(taken$at)) rows <- NULL
       if (!is.null(cf_flipped) && !is.null(taken$at))
         cf_flipped <- lapply(cf_flipped, function(x) x[match(seq_len(nrow(fr)), taken$at)])
     }
@@ -349,7 +364,8 @@ glFormula <- function(formula, data = NULL, subset, weights,
       stop("no parametric component detected in formula; consider using dbarts package instead")
     
     result <- list(fr = fr, X = X, bartData = bartData, reTrms = reTrms, formula = formula, 
-                   terms = terms, env = frame_env, counterfactual_offsets = cf_flipped)
+                   terms = terms, env = frame_env, counterfactual_offsets = cf_flipped,
+                   rows = rows, n_given = n_given)
     if (length(reTrms) > 0L)
       result$wmsgs <- c(Nlev = wmsgNlev, Zdims = wmsgZdims, Zrank = wmsgZrank)
     
