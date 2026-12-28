@@ -172,13 +172,12 @@ offsets_from_returned <- function(exprs, variables, treatment, columns, env)
   n <- NROW(columns[[1L]])
   observed <- columns[[treatment]]
   refuse_treatment_values(observed, treatment)
-  flipped <- flip_treatment(observed)
-  evaluate <- function(label, z) {
-    scope <- columns
-    scope[[treatment]] <- z
-    expr <- exprs[[label]]
-    if (length(variables) > 0L) expr <- sub_frame_columns(expr, variables, names(variables))
-    value <- row_values(eval(expr, scope, env))
+  scopes <- list(observed = columns, flipped = replace(columns, treatment, list(flip_treatment(observed))),
+                 treatment = treatment, env = env, n = n)
+  if (length(variables) > 0L)
+    exprs[] <- lapply(exprs, sub_frame_columns, variables, names(variables))
+  evaluate <- function(label, scope) {
+    value <- row_values(eval(exprs[[label]], scope, env))
     if (!is.numeric(value) && !is.logical(value) || !is.null(dim(value)) || !length(value) %in% c(1L, n))
       stop("the offset ", deparse1(exprs[[label]]), " is not a number for each row", call. = FALSE)
     value <- rep_len(as.double(value), n)
@@ -188,5 +187,6 @@ offsets_from_returned <- function(exprs, variables, treatment, columns, env)
     value
   }
   labels <- stats::setNames(nm = names(exprs))
-  list(observed = lapply(labels, evaluate, observed), flipped = lapply(labels, evaluate, flipped))
+  for (expr in exprs) refuse_other_rows(expr, paste("the offset", deparse1(expr)), scopes)
+  list(observed = lapply(labels, evaluate, scopes$observed), flipped = lapply(labels, evaluate, scopes$flipped))
 }

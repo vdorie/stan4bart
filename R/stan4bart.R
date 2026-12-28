@@ -275,9 +275,11 @@ stan4bart <-
     # a treatment fit's offset on the counterfactual rows, read on the data
     # with the treatment flipped
     counterfactual_offset <- if (is_treatment) {
-      if (is.null(offset_test) && is.language(result$offset_expr))
-        refuse_treatment_outside(result$offset_expr, paste("the offset", deparse1(result$offset_expr)), scopes,
-                                 length(result$offset_requirements$held) > 0L)
+      if (is.null(offset_test) && is.language(result$offset_expr)) {
+        what <- paste("the offset", deparse1(result$offset_expr))
+        refuse_treatment_outside(result$offset_expr, what, scopes, result$offset_requirements, "offset")
+        if (reads_treatment(result$offset_expr, scopes)) refuse_other_rows(result$offset_expr, what, scopes)
+      }
       if (own_action)
         returned_offset(result, glmod$counterfactual_offsets)
       else
@@ -337,11 +339,17 @@ stan4bart <-
     test_weights <- NULL
     # the columns of the data a test row lacks the weights of, for the warning
     # that predictive draws at such rows assume weight 1
-    test_weights_columns <- NULL
+    test_weights_columns <- test_weights_refusal <- NULL
     if (!is.null(weights) && length(weights) > 0L) {
       # the counterfactual rows have the fit's weights, less those written with
       # the treatment
-      if (is_treatment) test_weights <- counterfactual_weights(result, scopes, is_bernoulli)
+      if (is_treatment) {
+        test_weights <- counterfactual_weights(result, scopes, is_bernoulli)
+        if (inherits(test_weights, "error")) {
+          test_weights_refusal <- conditionMessage(test_weights)
+          test_weights <- NULL
+        }
+      }
       # the test rows read them as predict reads them at the same rows; those
       # that have none draw at weight 1, which extract() and fitted() say when
       # predictive draws are asked at them
@@ -373,6 +381,7 @@ stan4bart <-
     result$test <- testDataFrames
     if (length(test_weights_columns) > 0L)
       result$test$weights_columns <- test_weights_columns
+    result$test$weights_refusal <- test_weights_refusal
     
     if (!is.null(offset_test) && length(offset_test) > 0L) {
       # under na.omit the sample holds only the rows no part dropped

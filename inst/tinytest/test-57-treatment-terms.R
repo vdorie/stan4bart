@@ -94,11 +94,28 @@ expect_as_predicted(fit, type = "ppd", info = "weights")
 fit <- fit_trt(y ~ x + tr + I(tr * x) + bart(z), weights = quote(sqrt(v)))
 expect_identical(fit$test$frame[["(weights)"]], fit$frame[["(weights)"]])
 expect_as_predicted(fit, type = "ppd", info = "other weights")
-treated <- d$tr
-expect_equal(as.vector(fit_trt(y ~ x + tr + bart(z), weights = quote(treated))$test$frame[["(weights)"]]), treated)
-expect_true(grepl("the weights (ifelse(tr == 1, m, 1)) at the other treatment are missing in rows",
-                  stop_of(y ~ x + tr + bart(z), transform(d, m = ifelse(tr == 1, v, NA)),
-                          weights = quote(ifelse(tr == 1, m, 1))), fixed = TRUE))
+fit <- fit_trt(y ~ x + tr + bart(z), weights = quote(v / ave(v, tr)))
+expect_equal(as.vector(fit$test$frame[["(weights)"]]), d$v / ave(d$v, d$tr))
+# weights that are missing or cannot be worked out there stop "ppd" alone
+by_arm <- transform(d, w1 = ifelse(tr == 1, v, NA), w0 = ifelse(tr == 0, v, NA))
+refused <- "type = \"ppd\" needs the weights of the test sample, and the weights ("
+for (case in list(list(quote(ifelse(tr == 1, w1, w0)), " at the other treatment are missing in rows 1, 2, 3, 4, 5 and"),
+                  list(quote(1 + d$tr), " cannot be worked out at the other treatment: 'd' holds the values of 'tr'"),
+                  list(quote(if (all(tr == d$tr)) v else stop("no such rows")),
+                       " could not be worked out at the other treatment: no such rows"))) {
+  fit <- fit_trt(y ~ x + tr + bart(z), by_arm, weights = case[[1L]])
+  file <- tempfile(fileext = ".rds")
+  saveRDS(fit, file)
+  for (object in list(fit, readRDS(file))) {
+    expect_as_predicted(object, transform(by_arm, tr = 1 - tr), info = deparse1(case[[1L]]))
+    expect_false(anyNA(fitted(object, sample = "test")))
+    expect_false(anyNA(extract(object, "ppd")))
+    for (read in list(extract, fitted))
+      expect_true(startsWith(tryCatch(read(object, "ppd", sample = "test"), error = conditionMessage),
+                             paste0(refused, deparse1(case[[1L]]), ")", case[[2L]])), info = deparse1(case[[1L]]))
+    expect_false(anyNA(predict(object, transform(by_arm, tr = 1 - tr), type = "ppd", weights = d$v)))
+  }
+}
 
 # missing values: a row the fit drops stays dropped
 holes <- d
@@ -135,12 +152,35 @@ expect_true(grepl("'na.action' returned rows that cannot be matched to those of 
 
 # what cannot be worked out at the other treatment stops and says why
 beyond <- " cannot be worked out at the other treatment: "
-elsewhere <- "'tr' is read from 'd' there, not from the data; write 'tr' by itself"
+elsewhere <- "'d' holds the values of 'tr' outside the data; write 'tr' in place of what is read from it"
 expect_identical(stop_of(y ~ x + tr + I(d$tr * x) + bart(z)), paste0("'I(d$tr * x)'", beyond, elsewhere))
 expect_identical(stop_of(y ~ x + tr + bart(z + with(d, tr * x))), paste0("'with(d, tr * x)'", beyond, elsewhere))
 expect_identical(stop_of(y ~ x + tr + bart(z), offset = quote(2 * d$tr)), paste0("the offset 2 * d$tr", beyond, elsewhere))
-expect_identical(stop_of(y ~ x + tr + bart(z), weights = quote(1 + d$tr)),
-                 paste0("the weights (1 + d$tr)", beyond, elsewhere))
+# whatever its name, its type and what holds it
+treated <- d$tr
+as_logical <- d$tr == 1
+kept <- new.env()
+kept$itself <- kept
+kept$arm <- as.integer(d$tr)
+kept$other <- d$v
+nested <- list(1, list(d))
+both <- cbind(d$v, d$tr)
+setClass("ArmSlot", representation(arm = "numeric", v = "numeric"))
+slots <- new("ArmSlot", arm = as.numeric(d$tr), v = d$v)
+for (case in list(list(quote(treated), "treated"), list(quote(as_logical), "as_logical"), list(quote(kept$arm), "kept"),
+                  list(quote(nested[[2]][[1]]$tr), "nested"), list(quote(both[, 2]), "both"),
+                  list(quote(slots@arm), "slots")))
+  expect_true(startsWith(stop_of(eval(bquote(y ~ x + tr + I(.(case[[1L]]) * x) + bart(z)))),
+                         paste0("'I(", deparse1(case[[1L]]), " * x)'", beyond, "'", case[[2L]],
+                                "' holds the values of 'tr'")),
+              info = case[[2L]])
+for (formula in list(y ~ x + tr + treated:x + bart(z), y ~ x + tr + bart(z + treated),
+                     y ~ x + tr + (1 + treated | g) + bart(z), y ~ x + tr + offset(2 * treated) + bart(z)))
+  expect_true(grepl("'treated' holds the values of 'tr'", stop_of(formula), fixed = TRUE), info = deparse1(formula))
+# another part of what holds it is read as it is
+for (formula in list(y ~ x + tr + I(d$v * x) + bart(z), y ~ x + tr + I(kept$other * x) + bart(z),
+                     y ~ x + tr + I(slots@v * x) + bart(z)))
+  expect_identical(stop_of(formula), "none", info = deparse1(formula))
 local({
   tr <- d$tr
   inner <- function(x) x * tr
@@ -148,21 +188,57 @@ local({
   environment(inner) <- environment(outer) <- environment()
   formula <- y ~ x + tr + outer(x) + bart(z)
   expect_identical(stop_of(formula),
-                   paste0("'outer(x)'", beyond, "the function 'outer' reads 'tr' from outside the data; ",
+                   paste0("'outer(x)'", beyond, "the function 'outer' reads the values of 'tr' from outside the data; ",
                           "give it 'tr' as an argument"))
+  by_default <- function(x, w = d$tr) x * w
+  expect_true(grepl("the function 'by_default' reads", stop_of(y ~ x + tr + by_default(x) + bart(z)), fixed = TRUE))
   # a 'tr' of the function's own is none of the data's
   own <- function(x) { tr <- 2; tr * sqrt(abs(x)) }
   expect_equal(stop_of(y ~ x + tr + own(x) + bart(z)), "none")
 })
-expect_true(startsWith(stop_of(y ~ x + tr + cut(tr * x, 3) + bart(z)),
-                       paste0("'cut(tr * x, 3)'", beyond, "it has values there that no row of the fit has, ")))
+# no control has x over 3
+low <- transform(d, x = ifelse(tr == 1, x, pmin(x, 3)))
+expect_true(startsWith(stop_of(y ~ x + paste(tr, x > 3) + bart(z), low),
+                       paste0("'paste(tr, x > 3)'", beyond, "it has values there that no row of the fit has, ")))
+
+# a value that depends on the treatment of other rows stops, in every part of
+# the model and with one treated row, and a center worked out beforehand does not
+others <- "its value in a row depends on the treatment of other rows, as mean(tr) does"
+lone <- transform(d, tr = as.numeric(seq_len(n) == 7L))
+for (formula in list(y ~ x + I(tr - mean(tr)) + bart(z), y ~ x + tr + I(tr * (x - mean(x[tr == 1]))) + bart(z),
+                     y ~ x + tr + ave(x, tr) + bart(z), y ~ x + tr + rank(tr * x) + bart(z),
+                     y ~ x + tr + cut(tr * x, 3) + bart(z), y ~ x + tr + (1 + I(tr - mean(tr)) | g) + bart(z),
+                     y ~ x + bart(z + I(tr - mean(tr))), y ~ x + tr + offset(3 * (tr - mean(tr))) + bart(z),
+                     y ~ x + I(tr - mean(tr) + rnorm(80)) + bart(z)))
+  expect_true(grepl(others, stop_of(formula), fixed = TRUE), info = deparse1(formula))
+for (data in list(d, lone, transform(lone, tr = 1 - tr))) {
+  expect_true(grepl(others, stop_of(y ~ x + I(tr - mean(tr)) + bart(z), data), fixed = TRUE))
+  expect_true(startsWith(stop_of(y ~ x + tr + bart(z), data, offset = quote(3 * (tr - mean(tr)))),
+                         paste0("the offset 3 * (tr - mean(tr))", beyond, others)))
+}
+expect_true(grepl(others, stop_of(y ~ x + tr + offset(3 * (tr - mean(tr))) + bart(z),
+                                  na.action = function(object, ...) object[-(1:4), ]), fixed = TRUE))
+m <- mean(d$tr)
+expect_equal(as.vector(fit_trt(y ~ x + I(tr - m) + bart(z))$test$X[, "I(tr - m)"]), 1 - d$tr - m)
+expect_equal(as.vector(fit_trt(y ~ x + scale(tr, scale = FALSE) + bart(z))$test$X[, "scale(tr, scale = FALSE)"]),
+             1 - d$tr - m)
+# random numbers alone are no such value, and the check draws none of the user's
+for (formula in list(y ~ x + tr + I(tr * x + rnorm(80)) + bart(z),
+                     y ~ x + tr + I(x + rnorm(80)[rank(tr, ties.method = "first")]) + bart(z)))
+  expect_identical(stop_of(formula), "none", info = deparse1(formula))
+set.seed(5)
+state <- .Random.seed
+fit <- fit_trt(y ~ x + tr + I(tr * x) + bart(z), offset = quote(tr * x))
+expect_identical(.Random.seed, state)
 few <- function(tr, x) if (sum(tr) == sum(d$tr)) tr * x else stop("too many treated")
 if (sum(d$tr) != n / 2)
   expect_identical(stop_of(y ~ x + tr + few(tr, x) + bart(z)),
                    "'few(tr, x)' could not be worked out at the other treatment: too many treated")
 
 # a treatment that is not 0 and 1 or a logical is told what it is
-for (case in list(list(factor(d$tr), "is a factor"), list(c("a", "b")[d$tr + 1], "holds text"),
-                  list(d$tr + 1, "holds other values"), list(rep(1, n), "is 1 in every row")))
+for (case in list(list(factor(d$tr), "is a factor; make it 0 and 1, as in as.numeric(s == \"1\")"),
+                  list(c("a", "b")[d$tr + 1], "holds text; make it 0 and 1, as in as.numeric(s == \"b\")"),
+                  list(d$tr + 1, "holds other values; make it 0 and 1, as in as.numeric(s == 2)"),
+                  list(rep(1, n), "is 1 in every row")))
   expect_true(endsWith(stop_of(y ~ x + s + bart(z), cbind(d, s = case[[1L]]), quote(s)),
                        paste0("and both of them; 's' ", case[[2L]])), info = case[[2L]])

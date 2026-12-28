@@ -688,6 +688,10 @@ extract.stan4bartFit <-
     return(result)
   }
   
+  if (type == "ppd" && sample == "test" && !is.null(object$test$weights_refusal))
+    stop("type = \"ppd\" needs the weights of the test sample, and ", object$test$weights_refusal,
+         "; or use predict() with 'weights'", call. = FALSE)
+
   # refuses a fit that stored no per-draw BART component
   bart_sample_chain_dims(object)
   # The parts the result is made of. A part the offset replaces is none of the
