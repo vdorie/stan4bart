@@ -293,6 +293,28 @@
             can now take any value above 0, so these fits change. A negative
             \code{location}, which stopped the fit in 0.0-13, is now accepted.
             Priors with a location of 0, the default, are not affected.
+            \code{print()} and \code{summary()} say how the prior is cut off at
+            zero: \code{half-normal(scale = 1)}, or
+            \code{normal(location = 5, scale = 1), cut off below 0}.
+      \item \code{diag(x | g)}, from \pkg{lme4} 2.0, now fits the model that
+            \code{lmer} fits: each column of the term, a factor's or
+            \code{poly()}'s included, has a variance of its own and no
+            correlation. 0.0-13 fit it as \code{(x | g)}, with a correlation
+            and no message. \code{us(x | g)} is now read, as \code{(x | g)}.
+            \code{cs()}, \code{ar1()} and \code{diag(x | g, hom = TRUE)} have
+            no counterpart and stop.
+      \item \code{bart()} inside another function or beside \code{:},
+            \code{*}, \code{/} or \code{^} now stops and says what to write:
+            \code{bart(log(x))} for \code{log(bart(x))}, and
+            \code{bart(u + x)} for \code{u * bart(x)}. 0.0-13 could fit
+            another model with no message, as \code{u + bart(x)} for
+            \code{u * bart(x)}. So does \code{bart()} in a group term, or
+            inside another \code{bart()}.
+      \item A column of the data named \code{bart} is now a term like any
+            other; 0.0-13 left it out of the model with no message.
+      \item A group term without a predictor, \code{(0 | g)} or
+            \code{(0 || g)}, now stops and is named. 0.0-13 left
+            \code{(0 || g)} out with no message.
       \item The fit of a group term with a numeric predictor, such as
             \code{(1 + age | clinic)}, no longer depends on the predictor's
             units or on where its zero is. In 0.0-13 \code{age} and

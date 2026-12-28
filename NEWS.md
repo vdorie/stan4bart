@@ -265,7 +265,9 @@
   `hs_plus()` where no `slab_scale` is written; these two and
   `product_normal()` gain the argument `autoscale`. `print()` and `summary()`
   now show the prior of the coefficients and that of sigma, with the scales
-  used, and the fit holds them as `fit$prior` and `fit$prior_aux`.
+  used, and the fit holds them as `fit$prior` and `fit$prior_aux`. The prior on
+  sigma is cut off at zero, and its line says so: `half-normal(scale = 1)`, or
+  `normal(location = 5, scale = 1), cut off below 0`.
 
 ## Deprecated
 
@@ -922,10 +924,23 @@
   `as.numeric(u | v)`, is now R's "or", a column like any other, as in `lm()`.
   0.0-13 read it as a group term, `u` grouped by `v`.
 
-* `lme4`'s covariance functions, `diag(x | g)`, `us(x | g)`, `cs(x | g)` and
-  `ar1(x | g)`, now stop and say what to write. 0.0-13 fit `diag(x | g)` as
-  `(x | g)`, with a correlation, and stopped on the others with "could not find
-  function".
+* `diag(x | g)`, from lme4 2.0, now fits the model that `lmer` fits: each
+  column of the term, a factor's or `poly()`'s included, has a variance of its
+  own and no correlation. 0.0-13 fit it as `(x | g)`, with a correlation and no
+  message. `us(x | g)` is now read, as `(x | g)`. `cs()`, `ar1()` and
+  `diag(x | g, hom = TRUE)` have no counterpart and stop.
+
+* `bart()` inside another function or beside `:`, `*`, `/` or `^` now stops and
+  says what to write: `bart(log(x))` for `log(bart(x))`, and `bart(u + x)` for
+  `u * bart(x)`. 0.0-13 could fit another model with no message, as
+  `u + bart(x)` for `u * bart(x)`. So does `bart()` in a group term, or inside
+  another `bart()`.
+
+* A column of the data named `bart` is now a term like any other; 0.0-13 left it
+  out of the model with no message.
+
+* A group term without a predictor, `(0 | g)` or `(0 || g)`, now stops and is
+  named. 0.0-13 left `(0 || g)` out with no message.
 
 * With `QR = TRUE`, a `callback` is given the coefficients of your
   predictors, as `extract()` gives them. 0.0-13 gave it those of the rotated
