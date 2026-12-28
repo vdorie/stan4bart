@@ -250,10 +250,11 @@ if (sum(d$tr) != n / 2)
   expect_identical(stop_of(y ~ x + tr + few(tr, x) + bart(z)),
                    "'few(tr, x)' could not be worked out at the other treatment: too many treated")
 
-# a treatment that is not 0 and 1 or a logical is told what it is
-for (case in list(list(factor(d$tr), "is a factor; make it 0 and 1, as in as.numeric(s == \"1\")"),
-                  list(c("a", "b")[d$tr + 1], "holds text; make it 0 and 1, as in as.numeric(s == \"b\")"),
-                  list(d$tr + 1, "holds other values; make it 0 and 1, as in as.numeric(s == 2)"),
-                  list(rep(1, n), "is 1 in every row")))
+# a treatment of more or fewer than two values is told what it holds
+three <- c("a", "b", "c")[1L + seq_len(n) %% 3L]
+for (case in list(list(factor(three), "3 values; make it 0 and 1, as in as.numeric(s == \"c\")"),
+                  list(three, "3 values; make it 0 and 1, as in as.numeric(s == \"c\")"),
+                  list(d$tr + seq_len(n) %% 2L, "3 values; make it 0 and 1, as in as.numeric(s == 2)"),
+                  list(rep(1, n), "one value in every row")))
   expect_true(endsWith(stop_of(y ~ x + s + bart(z), cbind(d, s = case[[1L]]), quote(s)),
-                       paste0("and both of them; 's' ", case[[2L]])), info = case[[2L]])
+                       paste0("such as 0 and 1; 's' holds ", case[[2L]])), info = case[[2L]])

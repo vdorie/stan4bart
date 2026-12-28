@@ -192,8 +192,11 @@ stan4bart(formula,
   \code{\link{predict.stan4bartFit}} describes at \code{newdata}.}
   \item{treatment}{an optional symbol, that when present and refers to a binary
   variable, will be used to create a test data frame with the treatment variable
-  set to its counterfactual. The variable holds 0 and 1, or \code{TRUE} and
-  \code{FALSE}. The predictions for the counterfactual rows are those that
+  set to its counterfactual. The variable holds two values: 0 and 1,
+  \code{TRUE} and \code{FALSE}, or any other two, as a factor, an ordered
+  factor, text or numbers such as 1 and 2. It is used in the formula as it is,
+  as \code{\link[stats]{lm}} would use it, and the counterfactual of a row is
+  the other value. Only the values in the rows that are fit count. The predictions for the counterfactual rows are those that
   \code{predict} gives for the fit's rows with the treatment changed. Whatever
   is written with the treatment is worked out again at the other one: a term
   such as \code{I(tr * x)}, \code{factor(tr)} or \code{scale(tr * x)}, which
@@ -206,7 +209,8 @@ stan4bart(formula,
   a row's counterfactual changes its own treatment alone. Use
   \code{scale(tr, scale = FALSE)} as a term by itself, or work the center out
   before the fit. Weights may be written so. The second is a treatment read
-  from outside \code{data}, or \code{1 - tr}, under any name, as
+  from outside \code{data}, or with its two values swapped, as \code{1 - tr}
+  is for 0 and 1, under any name, as
   \code{I(d$tr * x)} does, or a function that finds it in the workspace. Some
   uses are not noticed and keep the observed treatment: one read by
   \code{get} with an \code{envir} of its own, a field of a reference class

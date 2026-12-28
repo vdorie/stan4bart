@@ -172,8 +172,9 @@ offsets_from_returned <- function(exprs, variables, treatment, columns, env, rep
   n <- NROW(columns[[1L]])
   observed <- columns[[treatment]]
   refuse_treatment_values(observed, treatment)
-  scopes <- list(observed = columns, flipped = replace(columns, treatment, list(flip_treatment(observed))),
-                 treatment = treatment, env = env, n = n)
+  values <- other_values(observed)
+  scopes <- list(observed = columns, flipped = replace(columns, treatment, list(flip_treatment(observed, values))),
+                 treatment = treatment, values = values, env = env, n = n)
   if (length(variables) > 0L)
     exprs[] <- lapply(exprs, sub_frame_columns, variables, names(variables))
   evaluate <- function(label, scope) {

@@ -124,9 +124,9 @@ glFormula <- function(formula, data = NULL, subset, weights,
       attr(fr, "terms") <- kept_terms
     }
     fr <- factorize(fr.form, fr, char.only = TRUE)
-    # a treatment that is not 0 and 1 is refused later, with its own message
-    if (length(cf_offsets) > 0L &&
-        !all((fr[[counterfactual]] %ORifNULL% cf_values[[counterfactual]]) %in% c(0, 1, NA)))
+    # a treatment of more than two values is refused later, with its own message
+    z <- if (length(cf_offsets) > 0L) fr[[counterfactual]] %ORifNULL% cf_values[[counterfactual]]
+    if (length(unique(z[!is.na(z)])) > 2L)
       cf_offsets <- cf_variables <- cf_values <- list()
     if (NCOL(model.response(fr)) != 1L) stop(response_refusal, call. = FALSE)
     attr(fr, "formula") <- formula
@@ -211,6 +211,9 @@ glFormula <- function(formula, data = NULL, subset, weights,
       }
       taken$columns <- taken$columns[names(taken$columns) %in% names(fr)]
       fr <- with_taken_rows(fr, taken, cut = FALSE)
+      # the function is given a text treatment as a factor, and the parts read text
+      if (!is.null(counterfactual) && is.character(data[[counterfactual]]))
+        taken$columns[[counterfactual]] <- as.character(taken$columns[[counterfactual]])
       fixedfr <- with_taken_rows(fixedfr, taken)
       bartfr <- with_taken_rows(bartfr, taken)
       ranfr <- with_taken_rows(ranfr, taken)

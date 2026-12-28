@@ -8,22 +8,34 @@
 # one person at the other treatment and the others as they were, so a value that
 # a row takes from the others' treatment, as mean(tr), is not worked out.
 
-flip_treatment <- function(z) if (is.logical(z)) !z else 1 - z
+# The two values of a treatment that are not 0 and 1 or a logical's, else NULL.
+other_values <- function(z)
+{
+  values <- as.vector(unique(z[!is.na(z)]))
+  if (length(values) == 2L && !is.logical(values) && !(is.numeric(values) && all(values %in% c(0, 1)))) values
+}
 
-# Stops unless the treatment holds 0 and 1 or a logical's two values.
+# 'z' with each of the two 'values' in place of the other, a factor keeping its
+# levels; with no 'values', a logical or 0 and 1 the other way about.
+flip_treatment <- function(z, values = NULL)
+{
+  if (is.null(values)) return(if (is.logical(z)) !z else if (is.numeric(z)) 1 - z else z)
+  at <- match(z, values)
+  z[!is.na(at)] <- values[3L - at[!is.na(at)]]
+  z
+}
+
+# Stops unless the treatment holds two values.
 refuse_treatment_values <- function(z, treatment)
 {
-  values <- if (is.numeric(z) || is.logical(z)) unique(z[!is.na(z)])
-  if (length(values) == 2L && all(values %in% c(0, 1))) return(invisible(NULL))
-  is_text <- is.factor(z) || is.character(z)
-  last <- if (is_text) dQuote(utils::tail(levels(factor(z)), 1L), FALSE) else if (length(values) > 1L) max(values)
+  values <- unique(z[!is.na(z)])
+  if (length(values) == 2L) return(invisible(NULL))
   name <- deparse1(as.name(treatment), backtick = TRUE)
-  stop("the treatment must be a column that holds 0 and 1, or TRUE and FALSE, and both of them; '", treatment, "' ",
-       if (is.factor(z)) "is a factor"
-       else if (is.character(z)) "holds text"
-       else if (length(values) == 1L) paste("is", values, "in every row")
-       else "holds other values",
-       if (length(last) == 1L) paste0("; make it 0 and 1, as in as.numeric(", name, " == ", last, ")"),
+  stop("the treatment must be a column of 'data' with two values, such as 0 and 1; '", treatment, "' holds ",
+       if (length(values) == 1L) "one value in every row"
+       else paste0(length(values), " values; make it 0 and 1, as in as.numeric(", name, " == ",
+                   if (is.numeric(z)) max(values)
+                   else dQuote(utils::tail(levels(droplevels(factor(z))), 1L), FALSE), ")"),
        call. = FALSE)
 }
 
@@ -74,8 +86,9 @@ treatment_scopes <- function(frame, treatment, data, env, rows, n, own_action)
   if (treatment %not_in% names(scope) && !is.null(rows)) scope[[treatment]] <- given
   flipped <- scope
   z <- scope[[treatment]]
-  if (is.numeric(z) || is.logical(z)) flipped[[treatment]] <- flip_treatment(z)
-  list(observed = scope, flipped = flipped, treatment = treatment, env = env, n = n, rows = rows,
+  values <- other_values(if (is.null(rows)) z else z[rows])
+  if (!is.null(z)) flipped[[treatment]] <- flip_treatment(z, values)
+  list(observed = scope, flipped = flipped, treatment = treatment, values = values, env = env, n = n, rows = rows,
        data = data, given = given, n_given = n_given)
 }
 
@@ -121,13 +134,14 @@ read_entry <- function(name, env) tryCatch(get0(name, envir = env), error = func
 flipped_copy <- function(value, scopes, seen = list2env(list(values = list())))
 {
   holds <- function(x) {
-    if (!is.numeric(x) && !is.logical(x)) return(FALSE)
-    x <- as.double(x)
-    identical(x, as.double(scopes$given)) || identical(1 - x, as.double(scopes$given))
+    if (!is.atomic(x) || is.null(scopes$values) && !is.numeric(x) && !is.logical(x)) return(FALSE)
+    form <- if (is.null(scopes$values)) as.double else as.character
+    x <- form(x)
+    identical(x, form(scopes$given)) || identical(flip_treatment(x, scopes$values), form(scopes$given))
   }
-  if (holds(value)) return(flip_treatment(value))
+  if (holds(value)) return(flip_treatment(value, scopes$values))
   if (is.matrix(value) && is.atomic(value) && any(at <- apply(value, 2L, holds))) {
-    value[, at] <- flip_treatment(value[, at])
+    value[, at] <- flip_treatment(value[, at], scopes$values)
     return(value)
   }
   if (is.atomic(value) || is.null(value) || is.language(value)) return(NULL)
@@ -165,6 +179,7 @@ refuse_treatment_outside <- function(expr, what, scopes, requirements, label)
            else setdiff(requirements$columns[[label]], names(scopes$data))
   value <- function(env)
     with_seed_kept(tryCatch(suppressWarnings(eval(expr, scopes$observed, env)), error = function(e) NULL))
+  other <- if (is.null(scopes$values)) paste("1 -", scopes$treatment) else paste(scopes$treatment, "swapped")
   for (name in setdiff(names, c(names(scopes$observed), scopes$treatment))) {
     copy <- flipped_copy(read_entry(name, scopes$env), scopes)
     if (is.null(copy)) next
@@ -172,11 +187,12 @@ refuse_treatment_outside <- function(expr, what, scopes, requirements, label)
     if (is.null(changed) || identical(changed, value(scopes$env))) next
     stop(what, " cannot be worked out at the other treatment: ",
          if (is.function(copy))
-           paste0("the function '", name, "' reads the values of '", scopes$treatment, "', or of 1 - ",
-                  scopes$treatment, ", from outside the data; give it '", scopes$treatment, "' as an argument")
-         else paste0("'", name, "' holds the values of '", scopes$treatment, "', or of 1 - ", scopes$treatment,
-                     ", outside the data; write '", scopes$treatment, "', or 1 - ", scopes$treatment,
-                     ", in place of what is read from it"), call. = FALSE)
+           paste0("the function '", name, "' reads the values of '", scopes$treatment, "', or of ", other,
+                  ", from outside the data; give it '", scopes$treatment, "' as an argument")
+         else paste0("'", name, "' holds the values of '", scopes$treatment, "', or of ", other,
+                     ", outside the data; write '", scopes$treatment, "'",
+                     if (is.null(scopes$values)) paste0(", or ", other, ","), " in place of what is read from it"),
+         call. = FALSE)
   }
 }
 
@@ -189,7 +205,7 @@ refuse_treatment_outside <- function(expr, what, scopes, requirements, label)
 refuse_other_rows <- function(expr, what, scopes)
 {
   z <- scopes$observed[[scopes$treatment]]
-  place <- stats::ave(seq_along(z), z, FUN = seq_along) + z %in% 1
+  place <- stats::ave(seq_along(z), z, FUN = seq_along) + z %in% (scopes$values[2L] %ORifNULL% 1)
   value <- function(scope, further) with_seed_kept({
     if (further) stats::runif(1L)
     tryCatch(suppressWarnings(eval(expr, scope, scopes$env)), error = function(e) NULL)
@@ -269,9 +285,8 @@ counterfactual_frame <- function(object, scopes, na.action)
   read <- treatment %in% names(frame)
   if (!read && is.null(scopes$observed[[treatment]])) refuse_unused_treatment(treatment)
   if (read) {
-    # the frame holds text as a factor
-    refuse_treatment_values(if (is.character(scopes$given)) scopes$given else frame[[treatment]], treatment)
-    frame[[treatment]] <- flip_treatment(frame[[treatment]])
+    refuse_treatment_values(frame[[treatment]], treatment)
+    frame[[treatment]] <- flip_treatment(frame[[treatment]], scopes$values)
   }
   for (i in seq_along(predvars)) {
     expr <- predvars[[i]]

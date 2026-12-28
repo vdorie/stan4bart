@@ -642,6 +642,11 @@
   'logical(1)'") on a fit whose weights were given as a value rather than a
   name, as `do.call()` writes them.
 
+* `treatment` now takes any column of two values: a factor or ordered factor
+  with two levels, text, or two numbers such as 1 and 2. The counterfactual
+  rows hold the other value, and the formula reads the column as it is, as
+  `lm` would. 0.0-13 stopped with "treatment must in { 0, 1 }^n".
+
 * A `treatment` fit's counterfactual rows now follow the fit's own rows. A row
   the fit dropped stayed in the counterfactual sample, which then held more
   rows than the fit. It is now omitted under `na.omit` and missing under
