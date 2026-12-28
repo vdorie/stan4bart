@@ -30,7 +30,10 @@
   effects. Where the scale came from the data, a second line
   gives the scale used, for each predictor, and what it was made from;
   a fit with more than five shows the first five, and the rest are in
-  \code{object$prior} (see \code{\link{stan4bart}}). For a group term, the second
+  \code{object$prior} (see \code{\link{stan4bart}}). The prior on \code{sigma}
+  is cut off at zero, and the line says so: \code{normal(0, 1)} shows as
+  \code{half-normal(scale = 1)}, and \code{normal(5, 1)} as
+  \code{normal(location = 5, scale = 1), cut off below 0}. For a group term, the second
   line gives each predictor as the prior read it: \code{(age - 45.2) / 10.3} is
   \code{age} from its mean and over its standard deviation. A predictor that is not
   on that line was read as it is.

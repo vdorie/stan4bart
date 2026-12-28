@@ -464,9 +464,13 @@ stan4bart(formula,
   same in both.}
   \item{prior_aux}{the prior on the residual standard deviation (continuous
   responses only): \code{exponential(rate = NULL, autoscale = is.null(rate))},
-  the default, or \code{normal}, \code{student_t} or \code{cauchy}, of which
-  the part above zero counts;
-  \code{NULL} is a flat (improper) prior, as in \code{rstanarm}. If the
+  the default, or \code{normal}, \code{student_t} or \code{cauchy};
+  \code{NULL} is a flat (improper) prior, as in \code{rstanarm}. The prior is
+  cut off at zero. With location 0 it is a half-normal; with location 5 it is
+  centered near 5, and sigma can still be smaller. \code{rstanarm} instead
+  keeps sigma above the location. This holds for a prior written
+  \code{rstanarm::normal()} too: here sigma can be below its location, in
+  \code{rstanarm} itself it cannot. If the
   location is far from what the data say and the scale is small beside it, all
   the chains can stay near the location, with R-hat values near 1; to check,
   fit again with a wider scale. As for

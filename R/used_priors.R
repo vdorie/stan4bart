@@ -70,7 +70,8 @@ format_values <- function(x, digits = 4L)
 }
 
 # The lines that show one of used_priors(): the call that gives it, and a line
-# for each scale the data changed, with how.
+# for each scale the data changed, with how. The prior on sigma is one of a
+# positive number, which a constructor's name alone does not say.
 format_prior <- function(prior, of)
 {
   if (is.null(prior)) return(character())
@@ -89,10 +90,16 @@ format_prior <- function(prior, of)
   shown <- function(field, value) if (constructor == "exponential") 1 / value else value
   name_of <- function(field) if (constructor == "exponential") "rate" else prior_argument_name(prior, field)
 
-  arguments <- vapply(fields, function(field)
+  half <- cut <- FALSE
+  if (of == "sigma" && "location" %in% fields) {
+    half <- all(prior$location == 0)
+    cut <- !half
+  }
+  arguments <- vapply(if (half) setdiff(fields, "location") else fields, function(field)
     paste(name_of(field), "=", format_values(shown(field, prior[[field]]))), "")
   if (isTRUE(prior$autoscale)) arguments <- c(arguments, "autoscale = TRUE")
-  call <- paste0(head, constructor, "(", paste(arguments, collapse = ", "), ")")
+  call <- paste0(head, if (half) "half-", constructor, "(", paste(arguments, collapse = ", "), ")",
+                 if (cut) ", cut off below 0")
 
   # the coefficients' own predictors, which a rotation or sigma has not
   over_x <- function(adjusted) if (!is.null(names(adjusted))) " / sd(x)"

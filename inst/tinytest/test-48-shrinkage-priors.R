@@ -344,7 +344,7 @@ expect_identical(shown(fit_call(prior = normal(), QR = TRUE))[1:2], c(
 expect_identical(shown(fit_call(prior = NULL, QR = TRUE))[1L],
                  "prior on coefficients of the rotated predictors (QR): flat")
 expect_identical(shown(fit_call(prior_aux = student_t(3)))[3:4], c(
-  "prior on sigma: student_t(df = 3, location = 0, scale = 1, autoscale = TRUE)",
+  "prior on sigma: half-student_t(df = 3, scale = 1, autoscale = TRUE)",
   paste0("  scale used: ", sd_y, " (scale * sd(y), sd(y) = ", sd_y, ")")))
 expect_identical(shown(fit_call(prior_aux = exponential(2, autoscale = TRUE)))[3:4], c(
   "prior on sigma: exponential(rate = 2, autoscale = TRUE)",
@@ -356,7 +356,21 @@ expect_identical(shown(fit_call(prior = hs(slab_scale = Inf)))[1:2], c(
 # as written
 expect_identical(shown(fit_call(prior = hs_plus(2, 3, slab_scale = 1), prior_aux = cauchy(0, 2))), c(
   "prior on coefficients: hs_plus(df1 = 2, df2 = 3, global_df = 1, global_scale = 0.01, slab_df = 4, slab_scale = 1)",
-  "prior on sigma: cauchy(location = 0, scale = 2)"))
+  "prior on sigma: half-cauchy(scale = 2)"))
+
+# The line on sigma says how each prior is cut off at 0, print() and summary()
+# alike; the same prior on coefficients is whole
+for (case in list(
+  list(quote(normal(0, 1)), "half-normal(scale = 1)"),
+  list(quote(normal(5, 1)), "normal(location = 5, scale = 1), cut off below 0"),
+  list(quote(normal(-1, 2)), "normal(location = -1, scale = 2), cut off below 0"),
+  list(quote(student_t(4, 0, 2)), "half-student_t(df = 4, scale = 2)"),
+  list(quote(student_t(4, 1, 2)), "student_t(df = 4, location = 1, scale = 2), cut off below 0"),
+  list(quote(cauchy(3, 2)), "cauchy(location = 3, scale = 2), cut off below 0"))) {
+  lines <- shown(eval(bquote(fit_call(prior = normal(0, 1), prior_aux = .(case[[1L]])))))
+  expect_identical(lines, c("prior on coefficients: normal(location = 0, scale = 1)",
+                            paste0("prior on sigma: ", case[[2L]])), info = case[[2L]])
+}
 expect_identical(shown(fit_call(prior = NULL))[1L], "prior on coefficients: flat")
 expect_identical(shown(fit_call(prior = NULL, prior_aux = NULL)),
                  c("prior on coefficients: flat", "prior on sigma: flat"))
