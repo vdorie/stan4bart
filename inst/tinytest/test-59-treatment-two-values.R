@@ -26,10 +26,11 @@ swapped <- function(data, values) {
   data$tr <- tr
   data
 }
-expect_counterfactual <- function(formula, data, values, info, ..., rows = seq_len(nrow(data))) {
+expect_counterfactual <- function(formula, data, values, info, ..., rows = seq_len(nrow(data)),
+                                  parts = c("parametric", "bart_train", "X", "y")) {
   fit <- fit_trt(formula, data, ...)
   plain <- fit_trt(formula, data, NULL, ...)
-  for (part in c("parametric", "bart_train", "X", "y"))
+  for (part in parts)
     expect_identical(fit[[part]], plain[[part]], info = paste(info, part))
   new <- swapped(data, values)[rows, ]
   for (type in c("ev", "ppd")) {
@@ -118,14 +119,100 @@ for (value in list(three$tr, factor(three$tr, c("no", "other", "yes")))) {
 expect_true(grepl("'tr' holds 3 values", stop_of(y ~ x + tr + bart(z), three), fixed = TRUE))
 expect_true(grepl("'tr' holds one value in every row", stop_of(y ~ x + tr + bart(z), transform(d, tr = 2)),
                   fixed = TRUE))
-# one value of a factor or text stops where the model matrix is made
-expect_error(fit_trt(y ~ x + tr + bart(z), transform(d, tr = factor("no"))), "2 or more levels")
+for (value in list(factor("no"), "no"))
+  expect_true(grepl("'tr' holds one value in every row", stop_of(y ~ x + tr + bart(z), transform(d, tr = value)),
+                    fixed = TRUE))
+
+# classes whose values are numbers, which match() may read as text
+classed <- list(as.Date(c(0, 1), origin = "1970-01-01"), as.difftime(c(0, 1), units = "days"),
+                as.Date(c("2020-01-01", "2021-01-01")), as.POSIXct(c(1e9, 1.1e9), tz = "UTC", origin = "1970-01-01"))
+for (values in classed)
+  expect_counterfactual(y ~ x + tr + bart(z), transform(d, tr = values[d$tr + 1L]), values, class(values)[1L])
+
+# a function of the user's and a 'subset' that leaves two of three values, with
+# an offset that finds the treatment by get()
+three <- transform(d, tr = c("no", "yes", "other")[ifelse(seq_len(n) %% 5L == 0L, 3L, d$tr + 1L)])
+formula <- y ~ x + tr + offset(2 * (get("tr") == "yes")) + bart(z)
+for (value in list(three$tr, factor(three$tr)))
+  expect_counterfactual(formula, transform(three, tr = value), c("no", "yes"), "own na.action and subset",
+                        na.action = drop_first, subset = quote(tr != "other"), rows = kept[-1L],
+                        parts = c("bart_train", "y"))
+# one that returns rows of its own, none holding the third value
+new_rows <- function(x) {
+  x <- x[x$tr != "other", ]
+  x <- x[c(seq_len(nrow(x)), 1L, 1L), ]
+  rownames(x) <- NULL
+  x
+}
+expect_counterfactual(y ~ x + tr + offset(2 * (tr == "yes")) + bart(z), three, c("no", "yes"), "new rows",
+                      na.action = new_rows, rows = kept[c(seq_along(kept), 1L, 1L)], parts = c("bart_train", "y"))
+
+# a missing value in a factor beside a group slope of it, or of another factor
+slope <- y ~ x + bart(z) + (1 + tr | g)
+gaps <- transform(d, tr = factor(replace(two, c(3L, 20L), NA)))
+for (action in list(NULL, na.omit, na.exclude)) {
+  fit <- do.call(fit_trt, c(list(slope, gaps), if (!is.null(action)) list(na.action = action)))
+  test <- extract(fit, "ev", sample = "test")
+  if (nrow(test) == n) test <- test[-c(3L, 20L), ]
+  expect_equal(unname(test), unname(predict(fit, swapped(gaps, c("no", "yes"))[-c(3L, 20L), ], type = "ev")),
+               tolerance = 1e-10)
+}
+expect_counterfactual(slope, transform(d, tr = factor(two)), c("no", "yes"), "own na.action and slope",
+                      na.action = drop_first, rows = -1L)
+other <- transform(d, h = factor(replace(two, 3L, NA)))
+fit <- fit_trt(y ~ x + tr + bart(z) + (1 + h | g), other)
+expect_equal(nrow(extract(fit, "ev", sample = "test")), n)
+expect_equal(length(predict(fit, other, type = "ev")[, 1L]), n)
+
+# only the rows that are fit decide the two values
+gone <- transform(d, x = replace(x, c(3L, 20L), NA))
+for (values in list(factor(replace(two, c(3L, 20L), "other")), replace(d$tr + 1, c(3L, 20L), 3),
+                    replace(d$tr, c(3L, 20L), 2L))) {
+  data <- transform(gone, tr = values)
+  for (formula in list(y ~ x + tr + bart(z), y ~ x + factor(tr) + bart(z))) {
+    fit <- fit_trt(formula, data, na.action = na.omit)
+    expect_equal(nrow(extract(fit, "ev", sample = "test")), n - 2L)
+  }
+}
+one <- transform(d, x = replace(x, d$tr == 1, NA))
+for (data in list(one, transform(one, tr = factor(two))))
+  for (formula in list(y ~ x + tr + bart(z), y ~ x + bart(z + tr)))
+    expect_true(grepl("'tr' holds one value in every row", stop_of(formula, data, na.action = na.omit), fixed = TRUE),
+                info = deparse1(formula))
+
+# a copy outside the data divides the rows as the treatment does, whatever its
+# values
+text <- transform(d, tr = two)
+for (copy in list(d$tr, 1 - d$tr, 2 * d$tr, c(7, 5)[d$tr + 1], factor(c("p", "q")[d$tr + 1]))) {
+  outside <- copy
+  for (data in list(d, text))
+    expect_true(grepl("'outside' holds the values of 'tr'", stop_of(y ~ x + tr + tr:outside + bart(z), data),
+                      fixed = TRUE), info = paste(head(copy), collapse = " "))
+}
+outside <- rev(d$tr)
+expect_identical(stop_of(y ~ x + tr + tr:outside + bart(z), d), "none")
+
+# a function of the user's that changes what the column is
+recode <- function(x) { x$tr <- as.numeric(x$tr == "yes"); x }
+for (value in list(two, factor(two))) {
+  fit <- fit_trt(y ~ x + tr + bart(z), transform(d, tr = value), na.action = recode)
+  expect_identical(colnames(fit$X), c("x", "tr"))
+  expect_equal(unname(extract(fit, "ev", sample = "test")), unname(predict(fit, transform(d, tr = 1 - tr), type = "ev")),
+               tolerance = 1e-10)
+}
+# text found outside the data keeps its names as well
+arm <- two
+fit <- fit_trt(y ~ x + arm + bart(z), d[names(d) != "tr"], quote(arm), na.action = identity)
+expect_identical(colnames(fit$X), c("x", "armyes"))
+expect_equal(nrow(extract(fit, "ev", sample = "test")), n)
+
+# many values are not told to be made 0 and 1
+expect_true(grepl(paste0("'tr' holds ", n, " values$"), stop_of(y ~ x + tr + bart(z), transform(d, tr = seq_len(n)))))
 
 # the values read from outside the data are matched as the column was given,
 # and swapped
-text_outside <- two
 for (copy in list(two, rev(c("no", "yes"))[d$tr + 1], factor(two))) {
-  text_outside <- copy
-  expect_true(grepl("'text_outside' holds the values of 'tr', or of tr swapped",
-                    stop_of(y ~ x + tr + tr:text_outside + bart(z), text), fixed = TRUE))
+  outside <- copy
+  expect_true(grepl("'outside' holds the values of 'tr', or of 'tr' with its two values swapped,",
+                    stop_of(y ~ x + tr + tr:outside + bart(z), text), fixed = TRUE))
 }

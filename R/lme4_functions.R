@@ -124,10 +124,6 @@ glFormula <- function(formula, data = NULL, subset, weights,
       attr(fr, "terms") <- kept_terms
     }
     fr <- factorize(fr.form, fr, char.only = TRUE)
-    # a treatment of more than two values is refused later, with its own message
-    z <- if (length(cf_offsets) > 0L) fr[[counterfactual]] %ORifNULL% cf_values[[counterfactual]]
-    if (length(unique(z[!is.na(z)])) > 2L)
-      cf_offsets <- cf_variables <- cf_values <- list()
     if (NCOL(model.response(fr)) != 1L) stop(response_refusal, call. = FALSE)
     attr(fr, "formula") <- formula
     attr(fr, "offset") <- mf$offset
@@ -212,7 +208,8 @@ glFormula <- function(formula, data = NULL, subset, weights,
       taken$columns <- taken$columns[names(taken$columns) %in% names(fr)]
       fr <- with_taken_rows(fr, taken, cut = FALSE)
       # the function is given a text treatment as a factor, and the parts read text
-      if (!is.null(counterfactual) && is.character(data[[counterfactual]]))
+      if (!is.null(counterfactual) && is.factor(taken$columns[[counterfactual]]) &&
+          is.character(data[[counterfactual]] %ORifNULL% get0(counterfactual, envir = frame_env)))
         taken$columns[[counterfactual]] <- as.character(taken$columns[[counterfactual]])
       fixedfr <- with_taken_rows(fixedfr, taken)
       bartfr <- with_taken_rows(bartfr, taken)
@@ -288,6 +285,11 @@ glFormula <- function(formula, data = NULL, subset, weights,
       }
     }
     
+    # a treatment of one value is refused ahead of the model matrix, which stops
+    # for a factor in words of its own
+    z <- if (!is.null(counterfactual)) fr[[counterfactual]][seq_len(nrow(fr)) %not_in% na.action.all]
+    if (length(unique(z[!is.na(z)])) == 1L) refuse_treatment_values(z, counterfactual)
+
     if (length(attr(ranterms, "term.labels")) > 0L) {
       reTrms <- mkReTrms(findbars(RHSForm(formula)), ranfr)
       
@@ -1745,7 +1747,7 @@ get.orig.levs <- function (object, FUN = levels, newdata = NULL, sparse = FALSE,
   if (!is.null(newdata)) {      
     for (n in names(frame)) {
       orig_levs[[n]] <- c(orig_levs[[n]],
-                          setdiff(unique(as.character(newdata[[n]])), orig_levs[[n]]))
+                          setdiff(unique(as.character(newdata[[n]])), c(orig_levs[[n]], NA)))
     }
     
   }

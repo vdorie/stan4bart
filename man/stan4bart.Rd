@@ -196,7 +196,8 @@ stan4bart(formula,
   \code{TRUE} and \code{FALSE}, or any other two, as a factor, an ordered
   factor, text or numbers such as 1 and 2. It is used in the formula as it is,
   as \code{\link[stats]{lm}} would use it, and the counterfactual of a row is
-  the other value. Only the values in the rows that are fit count. The predictions for the counterfactual rows are those that
+  the other value. Only the values in the rows that are fit count, and
+  the fit stops where those are not two. The predictions for the counterfactual rows are those that
   \code{predict} gives for the fit's rows with the treatment changed. Whatever
   is written with the treatment is worked out again at the other one: a term
   such as \code{I(tr * x)}, \code{factor(tr)} or \code{scale(tr * x)}, which
@@ -208,15 +209,16 @@ stan4bart(formula,
   \code{I(tr - mean(tr))}, \code{ave(x, tr)} and \code{rank(tr * x)} do:
   a row's counterfactual changes its own treatment alone. Use
   \code{scale(tr, scale = FALSE)} as a term by itself, or work the center out
-  before the fit. Weights may be written so. The second is a treatment read
-  from outside \code{data}, or with its two values swapped, as \code{1 - tr}
-  is for 0 and 1, under any name, as
-  \code{I(d$tr * x)} does, or a function that finds it in the workspace. Some
+  before the fit. Weights may be written so. The second is a copy of the
+  treatment outside \code{data}, under any name: its values, or any other two
+  that divide the rows the same way, as \code{1 - tr} and \code{2 * tr} do.
+  \code{I(d$tr * x)} reads such a copy, and so does a function that finds the
+  treatment in the workspace. Some
   uses are not noticed and keep the observed treatment: one read by
   \code{get} with an \code{envir} of its own, a field of a reference class
   object, groups made by the treatment from outside, as in
-  \code{ave(x, d$tr)}, another value computed from the treatment before the
-  fit, such as \code{2 * tr}, and a column of \code{data} that you computed
+  \code{ave(x, d$tr)}, a value computed from the treatment that has more or
+  fewer than two values, and a column of \code{data} that you computed
   from the treatment. Write these as terms of the formula instead. The counterfactual
   rows follow the fit's own: a row the fit drops is omitted under
   \code{na.omit} and missing under \code{na.exclude} and the default. Where a

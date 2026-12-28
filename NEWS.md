@@ -647,6 +647,10 @@
   rows hold the other value, and the formula reads the column as it is, as
   `lm` would. 0.0-13 stopped with "treatment must in { 0, 1 }^n".
 
+* A missing value in a factor that a group term has as a slope, as `h` in
+  `(1 + h | g)`, no longer stops the fit or `predict()`. 0.0-13 stopped, in
+  `predict()` with "wrong number of contrast matrix rows".
+
 * A `treatment` fit's counterfactual rows now follow the fit's own rows. A row
   the fit dropped stayed in the counterfactual sample, which then held more
   rows than the fit. It is now omitted under `na.omit` and missing under

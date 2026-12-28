@@ -152,8 +152,8 @@ expect_true(grepl("'na.action' returned rows that cannot be matched to those of 
 
 # what cannot be worked out at the other treatment stops and says why
 beyond <- " cannot be worked out at the other treatment: "
-elsewhere <- paste0("'d' holds the values of 'tr', or of 1 - tr, outside the data; ",
-                    "write 'tr', or 1 - tr, in place of what is read from it")
+swapped <- " the values of 'tr', or of 'tr' with its two values swapped,"
+elsewhere <- paste0("'d' holds", swapped, " outside the data; write 'tr' in place of what is read from it")
 expect_identical(stop_of(y ~ x + tr + I(d$tr * x) + bart(z)), paste0("'I(d$tr * x)'", beyond, elsewhere))
 expect_identical(stop_of(y ~ x + tr + bart(z + with(d, tr * x))), paste0("'with(d, tr * x)'", beyond, elsewhere))
 expect_identical(stop_of(y ~ x + tr + bart(z), offset = quote(2 * d$tr)), paste0("the offset 2 * d$tr", beyond, elsewhere))
@@ -197,8 +197,7 @@ local({
   environment(inner) <- environment(outer) <- environment()
   formula <- y ~ x + tr + outer(x) + bart(z)
   expect_identical(stop_of(formula),
-                   paste0("'outer(x)'", beyond, "the function 'outer' reads the values of 'tr', or of 1 - tr, ",
-                          "from outside the data; ",
+                   paste0("'outer(x)'", beyond, "the function 'outer' reads", swapped, " from outside the data; ",
                           "give it 'tr' as an argument"))
   by_default <- function(x, w = d$tr) x * w
   expect_true(grepl("the function 'by_default' reads", stop_of(y ~ x + tr + by_default(x) + bart(z)), fixed = TRUE))

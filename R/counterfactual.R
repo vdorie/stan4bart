@@ -8,20 +8,21 @@
 # one person at the other treatment and the others as they were, so a value that
 # a row takes from the others' treatment, as mean(tr), is not worked out.
 
-# The two values of a treatment that are not 0 and 1 or a logical's, else NULL.
+# The values of a treatment that are not 0 and 1 or a logical's, else NULL.
 other_values <- function(z)
 {
   values <- as.vector(unique(z[!is.na(z)]))
-  if (length(values) == 2L && !is.logical(values) && !(is.numeric(values) && all(values %in% c(0, 1)))) values
+  if (length(values) >= 2L && !is.logical(values) && !(is.numeric(z) && all(values %in% c(0, 1)))) values
 }
 
-# 'z' with each of the two 'values' in place of the other, a factor keeping its
-# levels; with no 'values', a logical or 0 and 1 the other way about.
+# 'z' with each of 'values' in place of the next, which for two is the other, a
+# factor keeping its levels; with no 'values', a logical or 0 and 1 the other way
+# about. More than two are of rows that the fit leaves out, or are refused.
 flip_treatment <- function(z, values = NULL)
 {
   if (is.null(values)) return(if (is.logical(z)) !z else if (is.numeric(z)) 1 - z else z)
-  at <- match(z, values)
-  z[!is.na(at)] <- values[3L - at[!is.na(at)]]
+  at <- match(as.vector(z), values)
+  z[!is.na(at)] <- values[at[!is.na(at)] %% length(values) + 1L]
   z
 }
 
@@ -33,9 +34,10 @@ refuse_treatment_values <- function(z, treatment)
   name <- deparse1(as.name(treatment), backtick = TRUE)
   stop("the treatment must be a column of 'data' with two values, such as 0 and 1; '", treatment, "' holds ",
        if (length(values) == 1L) "one value in every row"
-       else paste0(length(values), " values; make it 0 and 1, as in as.numeric(", name, " == ",
-                   if (is.numeric(z)) max(values)
-                   else dQuote(utils::tail(levels(droplevels(factor(z))), 1L), FALSE), ")"),
+       else paste0(length(values), " values", if (length(values) == 3L)
+                     paste0("; make it 0 and 1, as in as.numeric(", name, " == ",
+                            if (is.numeric(z)) max(values)
+                            else dQuote(utils::tail(levels(droplevels(factor(z))), 1L), FALSE), ")")),
        call. = FALSE)
 }
 
@@ -86,10 +88,14 @@ treatment_scopes <- function(frame, treatment, data, env, rows, n, own_action)
   if (treatment %not_in% names(scope) && !is.null(rows)) scope[[treatment]] <- given
   flipped <- scope
   z <- scope[[treatment]]
-  values <- other_values(if (is.null(rows)) z else z[rows])
+  # the rows that are fit, which alone decide the values
+  fit <- if (is.null(rows)) seq_len(n) else rows
+  dropped <- attr(frame, "na.action.all")
+  if (length(dropped) > 0L) fit <- fit[-dropped]
+  values <- other_values(z[fit])
   if (!is.null(z)) flipped[[treatment]] <- flip_treatment(z, values)
   list(observed = scope, flipped = flipped, treatment = treatment, values = values, env = env, n = n, rows = rows,
-       data = data, given = given, n_given = n_given)
+       fit = if (is.null(rows)) seq_along(given) else fit, data = data, given = given, n_given = n_given)
 }
 
 # 'given', a variable on the rows of the data, with the values that the frame's
@@ -126,22 +132,20 @@ reads_treatment <- function(expr, scopes)
 read_entry <- function(name, env) tryCatch(get0(name, envir = env), error = function(e) NULL)
 
 # 'value', found outside the data, with the treatment flipped in it, NULL where it
-# does not hold the treatment or 1 less it: as itself, under any name, as a column
-# of a matrix, in a list, an environment or a slot at any depth, or as what a
-# function finds where it was defined or in a default. Functions of packages, and
+# holds no copy of the treatment: a value for each row of the data with two values
+# that divide the fit's rows as the treatment does, under any name, itself, as a
+# column of a matrix, in a list, an environment or a slot at any depth, or as
+# what a function finds where it was defined or in a default. Functions of packages, and
 # objects of a reference class, are not looked into. Only an environment, or a
 # function in one, can hold itself; 'seen' has those already read.
 flipped_copy <- function(value, scopes, seen = list2env(list(values = list())))
 {
-  holds <- function(x) {
-    if (!is.atomic(x) || is.null(scopes$values) && !is.numeric(x) && !is.logical(x)) return(FALSE)
-    form <- if (is.null(scopes$values)) as.double else as.character
-    x <- form(x)
-    identical(x, form(scopes$given)) || identical(flip_treatment(x, scopes$values), form(scopes$given))
-  }
-  if (holds(value)) return(flip_treatment(value, scopes$values))
+  split <- function(x) match(x <- as.vector(x)[scopes$fit], unique(x))
+  holds <- function(x) is.atomic(x) && length(x) == length(scopes$given) && identical(split(x), split(scopes$given))
+  swap <- function(x) flip_treatment(x, unique(stats::na.omit(as.vector(x)[scopes$fit])))
+  if (holds(value)) return(swap(value))
   if (is.matrix(value) && is.atomic(value) && any(at <- apply(value, 2L, holds))) {
-    value[, at] <- flip_treatment(value[, at], scopes$values)
+    for (i in which(at)) value[, i] <- swap(value[, i])
     return(value)
   }
   if (is.atomic(value) || is.null(value) || is.language(value)) return(NULL)
@@ -179,20 +183,18 @@ refuse_treatment_outside <- function(expr, what, scopes, requirements, label)
            else setdiff(requirements$columns[[label]], names(scopes$data))
   value <- function(env)
     with_seed_kept(tryCatch(suppressWarnings(eval(expr, scopes$observed, env)), error = function(e) NULL))
-  other <- if (is.null(scopes$values)) paste("1 -", scopes$treatment) else paste(scopes$treatment, "swapped")
   for (name in setdiff(names, c(names(scopes$observed), scopes$treatment))) {
     copy <- flipped_copy(read_entry(name, scopes$env), scopes)
     if (is.null(copy)) next
     changed <- value(list2env(stats::setNames(list(copy), name), parent = scopes$env))
     if (is.null(changed) || identical(changed, value(scopes$env))) next
+    of <- paste0(" the values of '", scopes$treatment, "', or of '", scopes$treatment, "' with its two values swapped,")
     stop(what, " cannot be worked out at the other treatment: ",
          if (is.function(copy))
-           paste0("the function '", name, "' reads the values of '", scopes$treatment, "', or of ", other,
-                  ", from outside the data; give it '", scopes$treatment, "' as an argument")
-         else paste0("'", name, "' holds the values of '", scopes$treatment, "', or of ", other,
-                     ", outside the data; write '", scopes$treatment, "'",
-                     if (is.null(scopes$values)) paste0(", or ", other, ","), " in place of what is read from it"),
-         call. = FALSE)
+           paste0("the function '", name, "' reads", of, " from outside the data; give it '", scopes$treatment,
+                  "' as an argument")
+         else paste0("'", name, "' holds", of, " outside the data; write '", scopes$treatment,
+                     "' in place of what is read from it"), call. = FALSE)
   }
 }
 
@@ -285,8 +287,9 @@ counterfactual_frame <- function(object, scopes, na.action)
   read <- treatment %in% names(frame)
   if (!read && is.null(scopes$observed[[treatment]])) refuse_unused_treatment(treatment)
   if (read) {
-    refuse_treatment_values(frame[[treatment]], treatment)
-    frame[[treatment]] <- flip_treatment(frame[[treatment]], scopes$values)
+    refuse_treatment_values(frame[[treatment]][kept], treatment)
+    # by the frame's own values, which a na.action may have changed in kind
+    frame[[treatment]] <- flip_treatment(frame[[treatment]], other_values(frame[[treatment]][kept]))
   }
   for (i in seq_along(predvars)) {
     expr <- predvars[[i]]
@@ -300,7 +303,7 @@ counterfactual_frame <- function(object, scopes, na.action)
     if (!is.call(expr) || !reads_treatment(expr, scopes)) next
     if (!read) {
       z <- scopes$observed[[treatment]]
-      refuse_treatment_values(if (is.null(scopes$rows)) z else z[scopes$rows], treatment)
+      refuse_treatment_values(z[if (is.null(scopes$rows)) kept else scopes$rows[kept]], treatment)
     }
     read <- TRUE
     refuse_other_rows(expr, what, scopes)
