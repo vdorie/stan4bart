@@ -115,16 +115,14 @@ reads_treatment <- function(expr, scopes)
 # is an environment that keeps a value that holds itself from being read again.
 flipped_copy <- function(value, scopes, seen = list2env(list(values = list())))
 {
-  holds <- function(x) (is.numeric(x) || is.logical(x)) && length(x) == scopes$n_given &&
-    identical(as.double(x), as.double(scopes$given))
-  if (is.atomic(value)) {
-    if (holds(value)) return(flip_treatment(value))
-    at <- if (is.matrix(value) && nrow(value) == scopes$n_given) which(apply(value, 2L, holds))
-    if (length(at) == 0L) return(NULL)
+  holds <- function(x) (is.numeric(x) || is.logical(x)) && identical(as.double(x), as.double(scopes$given))
+  if (holds(value)) return(flip_treatment(value))
+  if (is.matrix(value) && is.atomic(value) && any(at <- apply(value, 2L, holds))) {
     value[, at] <- flip_treatment(value[, at])
     return(value)
   }
-  if (is.null(value) || is.language(value) || any(vapply(seen$values, identical, NA, value))) return(NULL)
+  if (is.atomic(value) || is.null(value) || is.language(value) || any(vapply(seen$values, identical, NA, value)))
+    return(NULL)
   seen$values <- c(seen$values, list(value))
   where <- if (is.environment(value)) value else if (is.function(value)) environment(value)
   if (!is.null(where)) {
@@ -134,9 +132,7 @@ flipped_copy <- function(value, scopes, seen = list2env(list(values = list())))
              else setdiff(c(scopes$treatment, unlist(lapply(c(body(value), formals(value)), all.names))),
                           c("", "...", names(formals(value))))
     parts <- sapply(names, get0, envir = where, simplify = FALSE)
-  } else {
-    parts <- if (isS4(value)) attributes(value) else if (is.list(value)) unclass(value)
-  }
+  } else parts <- if (isS4(value)) attributes(value) else if (is.list(value)) unclass(value)
   copies <- lapply(parts, flipped_copy, scopes, seen)
   at <- which(!vapply(copies, is.null, NA))
   if (length(at) == 0L) return(NULL)
@@ -173,7 +169,6 @@ refuse_treatment_outside <- function(expr, what, scopes, requirements, label)
          else paste0("'", name, "' holds the values of '", scopes$treatment, "' outside the data; write '",
                      scopes$treatment, "' in place of what is read from it"), call. = FALSE)
   }
-  invisible(NULL)
 }
 
 # Stops where the value of 'expr' in a row changes with the treatment of other
