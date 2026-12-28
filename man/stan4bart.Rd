@@ -225,8 +225,10 @@ stan4bart(formula,
   object, groups made by the treatment from outside, as in
   \code{ave(x, d$tr)}, a value computed from the treatment that has more or
   fewer than two values, a copy inside \code{bart()} that is missing in other
-  rows than the treatment is, and a column of \code{data} that you computed
-  from the treatment. Write these as terms of the formula instead. The counterfactual
+  rows than the treatment is, a function in \code{weights} that reads the
+  treatment without being given it, and a column of \code{data} that you
+  computed from the treatment. Write these as terms of the formula instead, and
+  give such a function the treatment. The counterfactual
   rows follow the fit's own: a row the fit drops is omitted under
   \code{na.omit} and missing under \code{na.exclude} and the default. Where a
   term is missing only at the other treatment, the row's prediction is missing

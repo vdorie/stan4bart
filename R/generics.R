@@ -896,7 +896,7 @@ extract.stan4bartFit <-
     }
     if (sample == "test" && length(object$weights) > 0L && !is_bernoulli_fit(object) &&
         is.null(object$test$frame[["(weights)"]]))
-      warn_ppd_without_weights(object$test$weights_columns, "test")
+      warn_ppd_without_weights(object, object$test$weights_columns, "test")
     result <- draw_ppd(object, result, weights)
   }
     
@@ -1216,15 +1216,17 @@ residuals.stan4bartFit <- function(object, ...)
 # told it must be numeric; 'logical_ok' also lets a logical one pass, read as 1
 # and 0 as predict.lm reads its weights, which the weights of a fit or of test
 # rows, numbers by the fit's own rule, do not. 'n' is NULL where the rows are
-# not yet known: the length is then left to a later call.
-refuse_weights_form <- function(weights, n, what, row, logical_ok = FALSE) {
+# not yet known: the length is then left to a later call. 'instead' is what the
+# user can do.
+refuse_weights_form <- function(weights, n, what, row, logical_ok = FALSE, instead = NULL) {
+  instead <- if (!is.null(instead)) paste0("; ", instead)
   if (!is.numeric(weights) && !(logical_ok && is.logical(weights)))
     stop(what, if (logical_ok) paste0(" must be numeric or logical, not ",
                                       if (is.factor(weights)) "a factor" else paste0("a ", class(weights)[1L]))
-              else " must be numeric", call. = FALSE)
+              else " must be numeric", instead, call. = FALSE)
   if (!is.null(dim(weights)) || (!is.null(n) && !length(weights) %in% c(1L, n)))
     stop(what, " must be one number or one per ", row, if (!is.null(n)) paste0(" (", n, ")"),
-         call. = FALSE)
+         instead, call. = FALSE)
   invisible(NULL)
 }
 
@@ -1254,12 +1256,16 @@ is_bernoulli_fit <- function(object) object$family$family == "binomial"
 # The warning that predictive draws are asked at rows of a weighted fit that
 # have no weights, which are drawn at weight 1. 'columns' are the columns
 # that the fit's weights need and the rows lack, none where the weights were a
-# value; 'to' names where to add them.
-warn_ppd_without_weights <- function(columns, to) {
+# value; 'to' names where to add them. One that a column may look up has no
+# value for each row to add.
+warn_ppd_without_weights <- function(object, columns, to) {
+  needs <- object$weights_requirements
+  is_table <- length(needs$columns$weights) > 1L && any(columns %in% needs$outside)
   warning("predictive draws at rows with no weights assume weight 1",
           if (length(columns) > 0L)
             paste0("; add the column", if (length(columns) > 1L) "s", " ",
                    paste0("'", columns, "'", collapse = ", "), " to '", to, "'"),
+          if (is_table) ", or, for a lookup table, give predict() 'weights'",
           call. = FALSE)
 }
 
@@ -1349,7 +1355,7 @@ predict.stan4bartFit <-
     else
       newdata_weights(object, newdata, n_rows)
     if (is.null(weights) && length(object$weights) > 0L && !is_bernoulli_fit(object))
-      warn_ppd_without_weights(lacking_weights_columns(object, newdata), "newdata")
+      warn_ppd_without_weights(object, lacking_weights_columns(object, newdata), "newdata")
   }
   
   # the parts the prediction is made of, the offset added in place of one it

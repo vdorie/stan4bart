@@ -73,7 +73,7 @@ weights_on_rows <- function(object, data, n, what, row, instead)
   if (is.null(value)) return(NULL)
   # a column of missing values alone is logical: its weights are missing
   if (is.logical(value) && all(is.na(value))) value <- as.double(value)
-  refuse_weights_form(value, n, what, row)
+  refuse_weights_form(value, n, what, row, instead = instead)
   value
 }
 
