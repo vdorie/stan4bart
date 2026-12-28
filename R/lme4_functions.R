@@ -1283,8 +1283,9 @@ holds_terms <- function(term)
        is_diag_term(term))
 
 # Whether a call is a term of its own, as x[i], m[, 1] or ifelse(a, b, c), whose
-# arguments are no terms of the formula: one that is no formula operator and
-# holds no bart(), which is read wherever it stands.
+# arguments are no terms of the formula: one that is no formula operator. One
+# that holds a bart() is only in a fit saved by 0.0-13, which read it wherever
+# it stood, and is read so still.
 is_one_term <- function(term)
   is.call(term) && !holds_terms(term) && "bart" %not_in% called_names(term)
 
@@ -1421,8 +1422,7 @@ isBar <- function(term)
 nobart_ <- function(term) 
 {
   if (is_function_code(term) || is_one_term(term)) return(term)
-  if (length(term) == 1L)
-    return(if (term == as.name("bart")) NULL else term)
+  if (length(term) == 1L) return(term)
   
   if (length(term) == 2L) {
     if (term[[1]] == as.name("bart")) return(NULL)
@@ -1462,7 +1462,7 @@ allbart_ <- function(term, inbart)
 {
   if (is_function_code(term) || is_one_term(term)) return(if (inbart) term)
   if (length(term) == 1L)
-    return(if (term == as.name("bart") || !inbart) NULL else term)
+    return(if (inbart) term)
   
   if (length(term) == 2L) {
     if (term[[1]] == as.name("bart")) return(allbart_(term[[2L]], TRUE))

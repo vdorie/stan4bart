@@ -203,37 +203,95 @@ row_values <- function(value)
 # Functions of dbarts that fit a model, which a formula has no place for.
 dbarts_fitters <- c("bart2", "bartBT", "dbarts", "rbart_vi", "xbart", "pdbart", "pd2bart")
 
-# The formula with dbarts::bart() written as bart(). Any other fitting function
-# of dbarts, and another package's bart(), stop: neither says what bart() does
-# here. A function of the user's with such a name is left alone.
+# Whether a call's head names a function that fits trees: "bart" for bart() and
+# dbarts::bart(), "other" for another of dbarts' and for another package's
+# bart(), and "" for the rest. A function of the user's with the name of one of
+# dbarts' others is his own.
+fitter_named_by <- function(head, env)
+{
+  if (is.call(head) && length(head) == 3L && is.symbol(head[[1L]]) &&
+      as.character(head[[1L]]) %in% c("::", ":::")) {
+    package <- as.character(head[[2L]])
+    name <- as.character(head[[3L]])
+    if (name == "bart") return(if (package == "dbarts") "bart" else "other")
+    return(if (package == "dbarts" && name %in% dbarts_fitters) "other" else "")
+  }
+  if (!is.symbol(head)) return("")
+  name <- as.character(head)
+  if (name == "bart") return("bart")
+  if (name %not_in% dbarts_fitters) return("")
+  found <- get0(name, envir = env, mode = "function")
+  if (is.null(found) || identical(environment(found), asNamespace("dbarts"))) "other" else ""
+}
+
+# The formula with dbarts::bart() written as bart(). A bart() stands by itself,
+# as a term added to the others: inside a function, an interaction or a group
+# term it would be a model that is not fitted here, and it stops. So do the
+# other functions that fitter_named_by() knows. 'within' is the call that a term
+# is an argument of: the nearest function, or without one the nearest operator
+# other than those that add terms up.
 read_bart_calls <- function(formula)
 {
   env <- environment(formula)
   if (is.null(env)) env <- globalenv()
-  refuse <- function(call)
+  refuse_other <- function(call)
     stop("'", deparse1(call[[1L]]), "()' cannot be used in a formula; write bart(x1 + x2) for the ",
          "predictors of the trees, and give their settings in 'bart_args'", call. = FALSE)
-  walk <- function(term) {
-    if (!is.call(term)) return(term)
-    head <- term[[1L]]
-    if (is.call(head) && length(head) == 3L && is.symbol(head[[1L]]) &&
-        as.character(head[[1L]]) %in% c("::", ":::")) {
-      package <- as.character(head[[2L]])
-      name <- as.character(head[[3L]])
-      if (name == "bart" && package == "dbarts") term[[1L]] <- quote(bart)
-      else if (name == "bart" || package == "dbarts" && name %in% dbarts_fitters) refuse(term)
-    } else if (is.symbol(head) && as.character(head) %in% dbarts_fitters) {
-      found <- get0(as.character(head), envir = env, mode = "function")
-      if (is.null(found) || identical(environment(found), asNamespace("dbarts"))) refuse(term)
+  operator_of <- function(call) if (is.symbol(call[[1L]])) as.character(call[[1L]]) else ""
+  refuse_within <- function(call) {
+    as_in <- paste0(", as in '", deparse1(call), "'; ")
+    operator <- operator_of(call)
+    if (operator == "bart")
+      stop("bart() cannot be inside another bart()", as_in, "write every predictor in one, as in bart(x1 + x2)",
+           call. = FALSE)
+    if (operator %in% c("|", "||"))
+      stop("bart() cannot be in a group term", as_in, "write it as a term of its own", call. = FALSE)
+    if (operator %in% interactions)
+      stop("bart() cannot be in an interaction (a:b, a*b, a/b, a %in% b, (a + b)^2)", as_in,
+           "write bart(x1 + x2), whose trees can split on both", call. = FALSE)
+    stop("bart() cannot be inside another function", as_in,
+         "to transform a predictor, write bart(log(x))", call. = FALSE)
+  }
+  sums <- c("~", "+", "-", "(")
+  interactions <- c(":", "*", "/", "^", "%in%")
+  walk <- function(term, within) {
+    fitter <- fitter_named_by(term[[1L]], env)
+    if (fitter == "other") refuse_other(term)
+    if (fitter == "bart") {
+      if (!is.null(within)) refuse_within(within)
+      term[[1L]] <- quote(bart)
     }
+    operator <- operator_of(term)
+    if (operator %not_in% c(sums, interactions, "|", "||")) within <- term
+    else if (operator %not_in% sums && (is.null(within) || operator_of(within) %in% c(interactions, "|", "||", "bart")))
+      within <- term
     # only calls are put back: an empty argument cannot be passed on, and
     # assigning NULL would remove one
     for (i in seq_along(term)[-1L])
-      if (is.call(term[[i]])) term[[i]] <- walk(term[[i]])
+      if (is.call(term[[i]])) term[[i]] <- walk(term[[i]], within)
     term
   }
-  if (!is.call(formula)) return(formula)
-  walk(formula)
+  right <- length(formula)
+  if (is.call(formula) && is.call(formula[[right]])) formula[[right]] <- walk(formula[[right]], NULL)
+  formula
+}
+
+# The first function in the right side of a formula that fitter_named_by() knows,
+# as written, or NULL. The calls still to look at are kept in a list: a walk that
+# calls itself runs out of stack on a long sum of terms.
+fitter_in <- function(formula)
+{
+  env <- environment(formula)
+  if (is.null(env)) env <- globalenv()
+  left <- list(formula[[length(formula)]])
+  while (length(left) > 0L) {
+    term <- left[[length(left)]]
+    left[[length(left)]] <- NULL
+    if (!is.call(term)) next
+    if (nzchar(fitter_named_by(term[[1L]], env))) return(deparse1(term[[1L]]))
+    left <- c(left, Filter(is.call, parts_of(term)))
+  }
+  NULL
 }
 
 # A function that dbarts keeps for its own packages and does not export. It is

@@ -62,7 +62,12 @@ stan4bart(formula,
   that type. Terms on the right-hand-side of the formula that are encased in
   a symbolic call to \code{bart()} will be used to create the non-parametric
   component. \code{bart()} takes only the predictors; settings for its trees go
-  in \code{bart_args}. \code{dbarts::bart()} is \code{bart()}; another fitting
+  in \code{bart_args}. It is a term of its own, added to the others: inside
+  another function, as in \code{log(bart(x))}, beside \code{:}, \code{*},
+  \code{/} or \code{^}, or in a group term it stops the fit. To transform a
+  predictor write \code{bart(log(x))}, and for an interaction put both
+  predictors in one \code{bart(x + u)}, whose trees can split on either. A
+  column of the data named \code{bart} is a term like any other. \code{dbarts::bart()} is \code{bart()}; another fitting
   function of \pkg{dbarts}, such as \code{bart2()}, stops the fit. A call that
   is not a formula operator, such as \code{x[i]}, \code{m[, 1]} or
   \code{ifelse(a, b, c)}, is one term. A formula given as a string is read where the call is

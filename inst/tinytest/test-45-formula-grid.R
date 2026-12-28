@@ -164,6 +164,70 @@ local({
   expect_identical(length(fit(y ~ (u + (1 | g)) + bart(x))$reTrms$cnms), 1L)
 })
 
+# bart() is a term of its own: inside a function, an interaction, a group term or
+# another bart() it stops, and the message quotes the call and says what to write
+local({
+  set.seed(5); n <- 40L
+  d <- data.frame(y = rnorm(n), x = runif(n) + 0.5, z = runif(n), u = runif(n), g = gl(4L, 10L))
+  fit <- function(formula)
+    stan4bart(formula, d, chains = 1L, cores = 1L, warmup = 2L, iter = 4L, verbose = -1L, seed = 1L,
+              bart_args = list(n.trees = 3L, keepTrees = TRUE))
+  a_function <- "bart\\(\\) cannot be inside another function, as in '%s'; to transform a predictor, write bart\\(log\\(x\\)\\)"
+  an_interaction <- "bart\\(\\) cannot be in an interaction .*, as in '%s'; write bart\\(x1 \\+ x2\\)"
+  quoted <- function(call) gsub("([][().*+^|])", "\\\\\\1", call)
+  # the formula's term, the call that the message quotes, and the message
+  for (case in list(
+    c("log(bart(x))", "log(bart(x))", a_function),
+    c("scale(bart(x))", "scale(bart(x))", a_function),
+    c("pmin(bart(x), 1)", "pmin(bart(x), 1)", a_function),
+    c("ifelse(u > .5, bart(x), 0)", "ifelse(u > 0.5, bart(x), 0)", a_function),
+    c("I(bart(x)^2)", "I(bart(x)^2)", a_function),
+    c("log(bart(x), 2)", "log(bart(x), 2)", a_function),
+    c("offset(bart(x))", "offset(bart(x))", a_function),
+    c("exp(log(dbarts::bart(x)))", "log(dbarts::bart(x))", a_function),
+    c("u:log(bart(x))", "log(bart(x))", a_function),
+    c("(log(bart(x)) | g)", "log(bart(x))", a_function),
+    c("bart(x):u", "bart(x):u", an_interaction),
+    c("u * bart(x)", "u * bart(x)", an_interaction),
+    c("u / bart(x)", "u/bart(x)", an_interaction),
+    c("(u + bart(x))^2", "(u + bart(x))^2", an_interaction),
+    c("u %in% bart(x)", "u %in% bart(x)", an_interaction),
+    c("(bart(x) | g)", "bart(x) | g", "cannot be in a group term, as in '%s'"),
+    c("bart(u + bart(x))", "bart(u + bart(x))", "cannot be inside another bart\\(\\), as in '%s'")))
+    expect_error(fit(as.formula(paste("y ~ z +", case[1L], "+ (1 | g)"))),
+                 sub("%s", quoted(case[2L]), case[3L], fixed = TRUE), info = case[1L])
+
+  # what is written as a sum is read as before, bart() in parentheses included
+  base <- fit(y ~ z + bart(log(x)) + (1 | g))
+  expect_identical(extract(fit(y ~ (bart(log(x)) + z) + (1 | g))), extract(base))
+  expect_error(mvbart(cbind(y, z) ~ x + log(bart2(x)), d), "takes no bart2() in 'formula'", fixed = TRUE)
+  expect_error(mvbart(cbind(y, z) ~ dbarts::bart2(x), d), "takes no dbarts::bart2() in 'formula'", fixed = TRUE)
+  expect_error(mvbart(cbind(y, z) ~ xbart(x), d), "takes no xbart()", fixed = TRUE)
+})
+
+# A column named bart is a term like any other: the fit is that of the same
+# formula with the column under another name
+local({
+  set.seed(6); n <- 40L
+  d <- data.frame(y = rnorm(n), x = runif(n) + 0.5, u = runif(n), g = gl(4L, 10L))
+  d$bart <- d$other <- runif(n)
+  fit <- function(rhs, name)
+    stan4bart(as.formula(paste("y ~", gsub("COLUMN", name, rhs))), d, chains = 1L, cores = 1L, warmup = 2L,
+              iter = 4L, verbose = -1L, seed = 1L, bart_args = list(n.trees = 3L, keepTrees = TRUE))
+  for (rhs in c("x + COLUMN + bart(u) + (1 | g)", "COLUMN + bart(u)", "x + bart(COLUMN)", "x + bart(u + COLUMN)",
+                "x * COLUMN + bart(u)", "log(COLUMN) + bart(u)", "x + bart(u) + (COLUMN | g)",
+                "bart(u) + . - g - u - COLUMN", "x + COLUMN - COLUMN + bart(u)")) {
+    a <- fit(rhs, "bart"); b <- fit(rhs, "other")
+    expect_identical(extract(a), extract(b), info = rhs)
+    expect_identical(sub("^bart$", "other", colnames(a$bartData@x)), colnames(b$bartData@x), info = rhs)
+    expect_identical(predict(a, d[1:5, ]), predict(b, d[1:5, ]), info = rhs)
+  }
+  m <- function(name)
+    mvbart(as.formula(paste("cbind(y, x) ~ u +", name)), d, n.samples = 3L, n.burn = 1L, n.chains = 1L, n.trees = 2L,
+           seed = 1L)
+  expect_identical(extract(m("bart")), extract(m("other")))
+})
+
 # A call of several parts that is no formula operator is one term, as lm has
 # it, in the fixed part and in bart(); dbarts::bart() is bart()
 local({
