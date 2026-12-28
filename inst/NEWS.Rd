@@ -282,6 +282,16 @@
       \item A \code{treatment} fit given an \code{offset} left it out of the
             counterfactual rows, so the effect was off by the offset; they now
             take the fit's offset, and \code{offset_test} replaces it when given.
+      \item A \code{treatment} fit now stops where a term reads the treatment
+            from outside the data, as \code{I(d$tr * x)} does, or a function
+            that finds \code{tr} in the workspace. 0.0-13 left such a term at
+            the observed treatment in the counterfactual rows, so its part of
+            the effect was lost, with no message. Write \code{I(tr * x)}, or
+            give \code{tr} to the function.
+      \item A \code{treatment} fit whose formula has the treatment only inside
+            other terms, as \code{factor(tr) * x} has, now fits; it stopped,
+            as did one with \code{poly(tr * x, 2)}, \code{scale(tr * x)} or
+            \code{bart(I(tr * x))}.
       \item \code{offset_test} now adds to the formula's \code{offset()} terms on
             the test rows and replaces only what the \code{offset} argument
             would give there, as \code{predict()}'s \code{offset} does; a fit
