@@ -1,101 +1,47 @@
-# A na.action of the user's: one that is not R's or dbarts', which drop rows and
-# change no value. It is called once, on the frame of every variable, and the
-# model is fitted to what it returns, as lm and dbarts do.
+# A na.action of the user's, one that is not R's or dbarts', which drop rows and
+# change no value, is called once, on the frame of every variable, and the model is
+# fitted to what it returns, as lm and dbarts do. Which it is, and which rows it
+# returned, is dbarts' to say.
+is_users_na_action <- function(na.action) !dbarts_internal("onlyDropsRows")(na.action)
 
-is_users_na_action <- function(na.action)
-{
-  if (is.character(na.action)) na.action <- get(na.action, globalenv(), mode = "function")
-  known <- list(dbarts::na.keepPredictors, stats::na.omit, stats::na.exclude, stats::na.pass,
-                stats::na.fail)
-  !is.null(na.action) && !any(vapply(known, identical, NA, na.action))
-}
-
-# Calls it on 'frame' and reads what it returned: 'columns' and 'names', the
-# returned columns and row names; 'recast', the columns returned with another
-# class, levels or width; and, where the returned rows can be placed among those
-# of 'frame' in their order, 'at', their positions, 'dropped', the others, and
-# 'class', "omit" or "exclude", of the record the function left, or "omit" where
-# it left none. Rows are placed by their names, or where those do not say by
-# the function's own record. Otherwise 'at' is NULL. This follows dbarts.
 call_users_na_action <- function(na.action, frame)
 {
-  if (is.character(na.action)) na.action <- get(na.action, globalenv(), mode = "function")
-  given <- structure(as.list(frame), names = names(frame), row.names = row.names(frame),
-                     class = "data.frame", terms = attr(frame, "terms"))
-  # where the function sees none of the variables here
-  kept <- eval(as.call(list(na.action, given)), globalenv())
-  if (!is.data.frame(kept))
-    stop("'na.action' must return a data frame", call. = FALSE)
-  if (!setequal(names(given), names(kept)))
-    stop("'na.action' must return the columns it is given, ",
-         paste0("'", names(given), "'", collapse = ", "), ", and no others", call. = FALSE)
-  count <- nrow(kept)
-  if (count == 0L)
-    stop("'na.action' dropped every row", call. = FALSE)
-  n <- nrow(given)
-  names_kept <- row.names(kept)
-  record <- attr(kept, "na.action")
-  columns <- as.list(kept)[names(given)]
-
-  # whether each returned row holds every value that was there in the row of
-  # 'given' at its place in 'from', where it has one
-  agrees <- function(from)
-  {
-    result <- rep_len(TRUE, count)
-    for (name in names(given)) {
-      was <- take_rows(given[[name]], from)
-      is <- columns[[name]]
-      if (length(was) != length(is) || !is.atomic(was) || !is.atomic(is)) return(rep_len(FALSE, count))
-      alike <- is.na(was) | (!is.na(is) & as.vector(was) == as.vector(is))
-      result <- result & rowSums(!matrix(alike, count)) == 0
-    }
-    result
-  }
-  told <- match(names_kept, row.names(given))
-  # R names a copy of the row "1" "1.1", which can be another row's name
-  first <- sub("[.][0-9]+$", "", names_kept)
-  copied <- match(replace(first, first == names_kept | first %not_in% names_kept, NA), row.names(given))
-  copied <- !is.na(copied) & !is.na(told) & agrees(copied) & !agrees(told)
-  told[copied] <- NA
-  # names numbered again from 1 do not say which rows were left out
-  renumbered <- count < n && identical(names_kept, as.character(seq_len(count))) &&
-    !anyNA(told) && !all(agrees(told))
-  at <- if (!anyNA(told) && !renumbered) {
-    if (!is.unsorted(told, strictly = TRUE)) told
-  } else if (!any(copied) && is.numeric(record) && length(record) == n - count &&
-             all(record %in% seq_len(n)) && !anyDuplicated(record)) {
-    seq_len(n)[seq_len(n) %not_in% record]
-  }
-
-  kind <- function(x) list(oldClass(x), levels(x), ncol(x))
-  list(columns = columns, names = names_kept, at = at,
-       recast = names(given)[!mapply(identical, lapply(given, kind)[names(given)],
-                                     lapply(columns, kind))],
-       dropped = if (!is.null(at)) seq_len(n)[seq_len(n) %not_in% at],
-       # a stale na.exclude record, rows having gone after it, still says exclude
-       class = if (inherits(record, "exclude")) "exclude" else "omit")
+  taken <- dbarts_internal("callNaAction")(na.action, frame)
+  taken$columns <- as.list(taken$frame)
+  taken
 }
 
 take_rows <- function(x, rows)
   if (length(dim(x)) == 2L) x[rows, , drop = FALSE] else x[rows]
 
-# 'frame', a model frame on the given rows, holding what the na.action returned:
-# its values and, with 'cut', only the rows it kept, those left out recorded in
-# "na.action". Where 'at' is NULL, the frame's columns and rows are the returned
-# ones and nothing is recorded. 'by_name' is for new rows, whose factors keep the
-# fit's levels whatever levels the returned ones have.
+# The rows of a frame of 'n' that hold what the na.action returned, in the order
+# returned: those that are not left out, as lm places them, or NULL where nothing
+# tells which are.
+held_at <- function(taken, n) if (!is.null(taken$left)) seq_len(n)[seq_len(n) %not_in% taken$left]
+
+# 'frame', a model frame on the given rows, holding what the na.action returned
+# (dbarts' callNaAction): its values and, with 'cut', only the rows it kept, those
+# left out recorded in "na.action". Where nothing tells which are left out, the
+# frame's columns and rows are the returned ones and nothing is recorded.
+# 'by_name' is for new rows, whose factors keep the fit's levels whatever levels
+# the returned ones have.
 with_taken_rows <- function(frame, taken, cut = TRUE, by_name = FALSE)
 {
   attributes_of_frame <- attributes(frame)
-  if (is.null(taken$at)) {
+  at <- held_at(taken, nrow(frame))
+  if (is.null(at)) {
     columns <- intersect(names(frame), names(taken$columns))
     result <- taken$columns[columns]
-    attributes(result) <- c(list(names = columns, row.names = taken$names),
+    attributes(result) <- c(list(names = columns, row.names = row.names(taken$frame)),
                             attributes_of_frame[setdiff(names(attributes_of_frame),
                                                         c("names", "row.names"))])
     return(result)
   }
-  at <- taken$at
+  if (!identical(taken$at, at)) {
+    names <- row.names(frame)
+    names[at] <- if (is.null(taken$at)) row.names(taken$frame) else names[taken$at]
+    row.names(frame) <- make.unique(names)
+  }
   for (name in intersect(names(frame), names(taken$columns))) {
     value <- taken$columns[[name]]
     old <- frame[[name]]
@@ -108,11 +54,10 @@ with_taken_rows <- function(frame, taken, cut = TRUE, by_name = FALSE)
       if (length(dim(value)) == 2L) frame[[name]][at, ] <- value else frame[[name]][at] <- value
     }
   }
-  if (!cut || length(taken$dropped) == 0L) return(frame)
+  if (!cut || length(taken$left) == 0L) return(frame)
   result <- frame[at, , drop = FALSE]
   attr(result, "terms") <- attr(frame, "terms")
-  attr(result, "na.action") <- structure(taken$dropped, names = row.names(frame)[taken$dropped],
-                                         class = taken$class)
+  attr(result, "na.action") <- attr(taken$frame, "na.action")
   result
 }
 

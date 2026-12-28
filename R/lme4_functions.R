@@ -216,9 +216,10 @@ glFormula <- function(formula, data = NULL, subset, weights,
       ranfr <- with_taken_rows(ranfr, taken)
       refuse_missing_values(fixedfr, ranfr)
       # on the frame's rows
-      if (is.null(taken$at)) rows <- NULL
-      if (!is.null(cf_flipped) && !is.null(taken$at))
-        cf_flipped <- lapply(cf_flipped, function(x) x[match(seq_len(nrow(fr)), taken$at)])
+      at <- held_at(taken, nrow(fr))
+      if (is.null(taken$at)) rows <- NULL else rows[at] <- rows[taken$at]
+      if (!is.null(at) && !is.null(cf_flipped))
+        cf_flipped <- lapply(cf_flipped, function(x) x[match(seq_len(nrow(fr)), at)])
     }
     # the fit's frame keeps the formula's own environment, and none of the
     # values held beside it

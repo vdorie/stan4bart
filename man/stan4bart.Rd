@@ -138,11 +138,14 @@ stan4bart(formula,
   \code{na.action} of your own is called once, on a data frame of every
   variable the model reads, with the weights and offset, and the model is fit
   to what it returns, as \code{lm} fits it. It may drop rows or change values.
-  It may leave missing values only in \code{bart()} predictors. Rows are
-  told apart by name, and results are padded by the record it leaves, as in
-  \code{lm}. Where rows cannot be matched, as when they are repeated or
-  reordered, the results are on the rows it returned. In a \code{treatment}
-  fit it is not called again. An offset written with the treatment is not
+  It may leave missing values only in \code{bart()} predictors. Its rows are
+  matched to those of the data by their row names, so it should keep the names
+  and not repeat rows. If the rows were numbered again, they are taken to be the
+  ones that its record leaves, as \code{na.omit} makes one, or all of them if none
+  is gone, in order, if every value that was there is unchanged. Results have the
+  order of the rows returned, and are padded as in \code{lm} if its record is
+  that of \code{na.exclude}. Where rows cannot be matched, a fit that needs them
+  matched stops. In a \code{treatment} fit it is not called again. An offset written with the treatment is not
   given to it: it gets the variables that the offset reads, and the offset is
   computed from what it returns. The
   same holds for \code{test} and \code{treatment} data; a missing BART

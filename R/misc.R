@@ -193,20 +193,8 @@ bart_args_from_predictors <- function(settings)
   structure(list(settings = settings), class = "bart_args_from_predictors")
 
 # A value for each row, given as an array or a Matrix package value, as its
-# vector: a matrix of one column, which scale(x) is, or of one row, and an array
-# of one dimension, as dbarts takes an offset or weights. Anything else is
-# returned as it is, for the caller to take or refuse.
-row_values <- function(value)
-{
-  if (isS4(value)) {
-    if (methods::is(value, "Matrix")) value <- as.matrix(value)
-    else if (methods::is(value, "sparseVector")) value <- methods::as(value, "vector")
-  }
-  shape <- dim(value)
-  if (length(shape) == 1L || length(shape) == 2L && any(shape == 1L))
-    dim(value) <- NULL
-  value
-}
+# vector, where it is one, by dbarts' rule for an offset or weights.
+row_values <- function(value) dbarts_internal("rowValues")(value, length(value))
 
 # Functions of dbarts that fit a model, which a formula has no place for.
 dbarts_fitters <- c("bart2", "bartBT", "dbarts", "rbart_vi", "xbart", "pdbart", "pd2bart")

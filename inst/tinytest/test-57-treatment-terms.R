@@ -147,8 +147,59 @@ for (formula in list(y ~ x + I(tr * x) + bart(z), y ~ x + offset(2 * tr * x) + b
   expect_as_predicted(fit_trt(formula, na.action = first_out), flipped[-(1:4), ], info = deparse1(formula))
 turn <- function(object, ...) object[rev(seq_len(nrow(object))), ]
 expect_as_predicted(fit_trt(y ~ x + tr + I(tr * x) + bart(z), na.action = turn), flipped[n:1, ], info = "turned")
-expect_true(grepl("'na.action' returned rows that cannot be matched to those of the data",
-                  stop_of(y ~ tr + I(tr * x) + bart(z), na.action = turn), fixed = TRUE))
+
+# the rows are those of the names unless the function's own record says otherwise,
+# or they are a new count of the rows; then those whose values were kept, and where
+# neither says, they are not told. dbarts and bartCause test the same functions.
+# 'v' is not given to the function, so its rows have to be found
+local({
+  complete <- function(object) object[complete.cases(object), ]
+  unnamed <- function(object) { row.names(object) <- NULL; object }
+  as_text <- function(object) { row.names(object) <- as.character(seq_len(nrow(object))); object }
+  backwards <- function(object) object[rev(seq_len(nrow(object))), ]
+  double <- function(object) { object$x <- 2 * object$x; object }
+  recorded <- function(object, rows) structure(object, na.action = structure(rows, class = "exclude"))
+  kept <- setdiff(seq_len(n), 5:7)
+  placed <- list(
+    "complete" = list(complete, kept),
+    "recorded, unnamed" = list(function(object) unnamed(na.exclude(object)), kept),
+    "recorded, as text" = list(function(object) as_text(na.exclude(object)), kept),
+    "own record, unnamed" = list(function(object) recorded(unnamed(complete(object)), 7:5), kept),
+    "wrong record, named" = list(function(object) recorded(complete(object), 1:3), kept),
+    "recorded, more gone" = list(function(object) na.exclude(object)[5:60, ], kept[5:60]),
+    "recorded, backwards" = list(function(object) backwards(na.exclude(object)), rev(kept)),
+    "recorded, changed" = list(function(object) double(na.exclude(object)), kept),
+    "as text" = list(function(object) as_text(complete(object)), NULL),
+    "recorded, backwards, as text" = list(function(object) as_text(backwards(na.exclude(object))), NULL),
+    "recorded, backwards, unnamed" = list(function(object) unnamed(backwards(na.exclude(object))), NULL),
+    "wrong record, unnamed" = list(function(object) recorded(unnamed(complete(object)), 1:3), NULL),
+    "sorted, as text" = list(function(object) as_text(complete(object)[order(complete(object)$x), ]), NULL),
+    "repeated" = list(function(object) complete(object)[c(1L, 1:50), ], NULL))
+  for (name in names(placed)) {
+    change <- placed[[name]][[1L]]
+    rows <- placed[[name]][[2L]]
+    if (is.null(rows)) {
+      expect_true(grepl("'na.action' returned rows that cannot be matched to those of the data",
+                        stop_of(y ~ x + tr + I(tr * v) + bart(z), holes, na.action = change), fixed = TRUE), info = name)
+      next
+    }
+    fit <- fit_trt(y ~ x + tr + I(tr * v) + bart(z), holes, na.action = change)
+    expect_equal(unname(fit$X[, "I(tr * v)"]), (d$tr * d$v)[rows], info = name)
+    # under na.exclude the design at the other treatment holds each complete row
+    at_other <- unname(fit$test$X[, "I(tr * v)"])
+    if (length(at_other) > length(rows)) at_other <- at_other[match(rows, kept)]
+    expect_equal(at_other, ((1 - d$tr) * d$v)[rows], info = name)
+    gone <- if (name == "complete") integer() else setdiff(seq_len(n), rows)
+    expect_identical(which(is.na(unname(fitted(fit)))), gone, info = name)
+    # test rows have to keep their order as well
+    on_test <- function() fit_trt(y ~ x + tr + bart(z), d, treatment = NULL, test = holes[1:20, ], na.action = function(object)
+      if (nrow(object) == n) object else change(object))
+    if (name == "recorded, backwards")
+      expect_error(on_test(), "must return rows of 'test' in their order")
+    else if (name != "recorded, more gone")
+      expect_equal(unname(on_test()$test$X[, "tr"]), d$tr[setdiff(1:20, 5:7)], info = name)
+  }
+})
 
 # what cannot be worked out at the other treatment stops and says why
 beyond <- " cannot be worked out at the other treatment: "

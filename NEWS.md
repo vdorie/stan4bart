@@ -1102,7 +1102,8 @@
 * A `na.action` of your own is called once, on every variable of the model, and
   the model is fit to what it returns. 0.0-13 called it for each part, which
   stopped with a dimension mismatch for a function that left no record of the
-  rows it dropped.
+  rows it dropped, and fit the response in its old order to the predictors of a
+  function that sorted the rows.
 
 * Weights and offsets given as a one-column matrix or as a `Matrix` package
   value are read as vectors, by the fit and by `predict()`.
