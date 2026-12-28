@@ -61,13 +61,13 @@ resolve_n_cuts <- function(n.cuts, x)
   n.cols <- ncol(x)
   if (!is.null(names(n.cuts))) {
     if (!is.numeric(n.cuts) || !all(is.finite(n.cuts)) || any(n.cuts < 1) ||
-        any(n.cuts != round(n.cuts)))
+        any(n.cuts > .Machine$integer.max) || any(n.cuts != round(n.cuts)))
       stop("'n.cuts' must contain only positive integers", call. = FALSE)
     n.cuts <- dbarts_internal("readCutCounts")(n.cuts, x)
   }
   if (!is.numeric(n.cuts) || !all(is.finite(n.cuts)) ||
       !(length(n.cuts) %in% c(1L, n.cols)) ||
-      any(n.cuts < 1) || any(n.cuts != round(n.cuts)))
+      any(n.cuts < 1) || any(n.cuts > .Machine$integer.max) || any(n.cuts != round(n.cuts)))
     stop("'n.cuts' must be one positive whole number, or one per BART column", call. = FALSE)
   rep_len(as.integer(n.cuts), n.cols)
 }

@@ -254,7 +254,7 @@ for (bad in list(NA, "yes", c(TRUE, FALSE)))
   expect_error(fitWith(list(n.trees = 3, useQuantiles = bad)), "'useQuantiles'")
 
 # a bad count is refused naming n.cuts
-for (bad in list(0, -5, 2.5, NA, NA_real_, "20", c(1, 2), Inf))
+for (bad in list(0, -5, 2.5, 1e10, NA, NA_real_, "20", c(1, 2), Inf))
   expect_error(fitWith(list(n.trees = 3, n.cuts = bad)), "'n.cuts'")
 
 # counts with names go by name, as in dbarts::bart(); a term's name is that of each of its
@@ -276,6 +276,7 @@ for (case in list(
     list(c(X1 = 5, 6, 7), "'n.cuts' names some values and not others"),
     list(c(X1 = 0, .default = 30), "'n.cuts' must contain only positive integers"),
     list(c(X1 = NA, .default = 30), "'n.cuts' must contain only positive integers"),
+    list(c(X1 = 1e10, .default = 30), "'n.cuts' must contain only positive integers"),
     list(c(X1 = 2.5, .default = 30), "'n.cuts' must contain only positive integers")))
   expect_error(fitWith(list(n.trees = 3, n.cuts = case[[1L]])), case[[2L]], fixed = TRUE)
 
