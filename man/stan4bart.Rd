@@ -165,7 +165,9 @@ stan4bart(formula,
   no weights, warn once per call that the draws assume weight 1, naming the
   column to add where the weights name one. A treatment fit's
   counterfactual rows draw at the fit's weights, those written with the
-  treatment worked out again, and do not warn. Test weights
+  treatment worked out again, and do not warn. Where those cannot be worked
+  out, or are missing, the fit runs, since only \code{type = "ppd"} reads
+  them, and \code{extract} stops when asked for it. Test weights
   must be non-negative and finite, and 0 or 1 for a binary
   response. The initial fit
   for \code{bart_range} reads the rows complete in the BART predictors.
@@ -197,11 +199,19 @@ stan4bart(formula,
   such as \code{I(tr * x)}, \code{factor(tr)} or \code{scale(tr * x)}, which
   keeps the center and scale of the training rows, in the fixed effects, the
   group terms and \code{bart()}, and an \code{offset} or \code{weights}.
-  Other terms and weights keep their values. The fit stops where a value
-  cannot be worked out, and says why. An example is \code{I(d$tr * x)}, which
-  reads the treatment from \code{d} and not as a column of \code{data}. A
-  column of \code{data} that you computed from the treatment is not changed;
-  write what it holds as a term of the formula instead. The counterfactual
+  Other terms and weights keep their values. The fit stops where a term or
+  an offset cannot be worked out, and says why. This happens in two common
+  cases. The first is a value that depends on the treatment of other rows, as
+  \code{I(tr - mean(tr))}, \code{ave(x, tr)} and \code{rank(tr * x)} do:
+  a row's counterfactual changes its own treatment alone. Use
+  \code{scale(tr, scale = FALSE)} as a term by itself, or work the center out
+  before the fit. Weights may be written so. The second is a treatment read
+  from outside \code{data}, under any name, as \code{I(d$tr * x)} does, or a
+  function that finds it in the workspace. Some copies are not noticed and
+  keep the observed treatment: one read by \code{get} with an \code{envir}
+  of its own, a value computed from the treatment before the fit, such as
+  \code{1 - tr}, and a column of \code{data} that you computed from the
+  treatment. Write these as terms of the formula instead. The counterfactual
   rows follow the fit's own: a row the fit drops is omitted under
   \code{na.omit} and missing under \code{na.exclude} and the default. Where a
   term is missing only at the other treatment, the row's prediction is missing

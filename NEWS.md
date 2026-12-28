@@ -655,11 +655,17 @@
   out of the counterfactual rows, and could not fit `offset(o + 5 * tr)` with
   `treatment = tr`.
 
-* A `treatment` fit now stops where a term reads the treatment from outside the
-  data, as `I(d$tr * x)` does, or a function that finds `tr` in the workspace.
-  0.0-13 left such a term at the observed treatment in the counterfactual rows,
-  so its part of the effect was lost, with no message. Write `I(tr * x)`, or
-  give `tr` to the function.
+* A `treatment` fit now stops where a term or an offset reads the treatment from
+  outside the data, as `I(d$tr * x)` does, or a function that finds `tr` in the
+  workspace. 0.0-13 left it at the observed treatment in the counterfactual
+  rows, so its part of the effect was lost, with no message. Write `I(tr * x)`,
+  or give `tr` to the function.
+
+* A `treatment` fit now stops where a value in a row depends on the treatment of
+  other rows, as in `offset = 3 * (tr - mean(tr))` or `I(tr * x - mean(tr * x))`.
+  0.0-13 changed the treatment of all rows at once, which moved the mean as well
+  and gave a wrong effect with no message. Use `scale(tr, scale = FALSE)` as a
+  term by itself, or work the mean out before the fit.
 
 * A `treatment` fit whose formula has the treatment only inside other terms, as
   `factor(tr) * x` has, now fits; it stopped, as did one with

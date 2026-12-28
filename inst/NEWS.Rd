@@ -282,12 +282,19 @@
       \item A \code{treatment} fit given an \code{offset} left it out of the
             counterfactual rows, so the effect was off by the offset; they now
             take the fit's offset, and \code{offset_test} replaces it when given.
-      \item A \code{treatment} fit now stops where a term reads the treatment
-            from outside the data, as \code{I(d$tr * x)} does, or a function
-            that finds \code{tr} in the workspace. 0.0-13 left such a term at
-            the observed treatment in the counterfactual rows, so its part of
-            the effect was lost, with no message. Write \code{I(tr * x)}, or
-            give \code{tr} to the function.
+      \item A \code{treatment} fit now stops where a term or an offset reads
+            the treatment from outside the data, as \code{I(d$tr * x)} does,
+            or a function that finds \code{tr} in the workspace. 0.0-13 left
+            it at the observed treatment in the counterfactual rows, so its
+            part of the effect was lost, with no message. Write
+            \code{I(tr * x)}, or give \code{tr} to the function.
+      \item A \code{treatment} fit now stops where a value in a row depends on
+            the treatment of other rows, as in
+            \code{offset = 3 * (tr - mean(tr))} or
+            \code{I(tr * x - mean(tr * x))}. 0.0-13 changed the treatment of
+            all rows at once, which moved the mean as well and gave a wrong
+            effect with no message. Use \code{scale(tr, scale = FALSE)} as a
+            term by itself, or work the mean out before the fit.
       \item A \code{treatment} fit whose formula has the treatment only inside
             other terms, as \code{factor(tr) * x} has, now fits; it stopped,
             as did one with \code{poly(tr * x, 2)}, \code{scale(tr * x)} or
