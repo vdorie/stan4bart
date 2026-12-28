@@ -731,6 +731,7 @@ expandDoubleVert <- function(term) {
   if(attr(tt, "intercept") != 0) {
     newtrms <- c(1, newtrms)
   }
+  if (length(newtrms) == 0L) refuse_empty_term(term)
   res <- lapply(newtrms,
          function(t) {
              makeOp(
@@ -1194,6 +1195,7 @@ barnames <- function (bars)
 mkBlist <- function(x,frloc, drop.unused.levels=TRUE,
                     reorder.vars=FALSE, sparse = NULL)
 {
+  written <- x
   x <- bar_of(x)
   frloc <- factorize(x,frloc)
   ff0 <- replaceTerm(x[[3]], quote(`:`), quote(`%i%`))
@@ -1220,6 +1222,7 @@ mkBlist <- function(x,frloc, drop.unused.levels=TRUE,
   any.sparse.contrasts <- any(vapply(frloc, has.sparse.contrasts, FUN.VALUE = logical(1)))
   mMatrix <- if (!isTRUE(sparse) && !any.sparse.contrasts) model.matrix else Matrix::sparse.model.matrix
   mm <- mMatrix(eval(substitute( ~ foo, list(foo = x[[2]]))), frloc)
+  if (ncol(mm) == 0L) refuse_empty_term(written)
   if (reorder.vars) {
     mm <- mm[colSort(colnames(mm)),]
   }
@@ -1359,6 +1362,11 @@ refuse_old_covariance_terms <- function(formula) {
     stop("this fit has one of lme4's covariance functions in its formula, which the version of stan4bart that made it ",
          "read as (x | g); fit the model again", call. = FALSE)
 }
+
+# Stops on a group term without a column. No draw of it could be made.
+refuse_empty_term <- function(term)
+  stop("group term '", if (is_diag_term(term)) deparse1(term) else paste0("(", deparse1(term), ")"),
+       "' has no predictor; write (1 | ", deparse1(bar_of(term)[[3L]]), ") for an intercept in each group", call. = FALSE)
 
 nobars_ <- function (term) 
 {

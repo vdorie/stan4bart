@@ -124,3 +124,11 @@ old <- fit("(x | g)")
 old$formula <- y ~ x + bart(z) + diag(x | g)
 old$formula_written <- NULL
 expect_error(predict(old, d), "fit the model again", fixed = TRUE)
+
+# A term without a column stops by its name before the sampler, alone or beside
+# others
+for (term in c("(0 | g)", "(0 + offset(v) | g)", "(x - x + 0 | g)", "(-1 | g)", "(0 | g/h)", "(0 || g)", "diag(0 | g)")) for (beside in c("", " + (1 | h)")) {
+  name <- if (term == "(0 | g/h)") "(0 | h:g)" else if (term == "(0 || g)") "(0 || g)" else term
+  expect_error(fit(paste0(term, beside)), paste0("group term '", name, "' has no predictor; write (1 | "), fixed = TRUE,
+               info = paste(term, beside))
+}
