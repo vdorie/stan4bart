@@ -274,7 +274,7 @@ refuse_covariance_autoscale <- function(prior_covariance) {
 
 # Refuses a decov() with a number of values that is neither one nor what the
 # model's group terms take: of 'shape', 'scale' and 'autoscale' one for each
-# term, and, of the terms with two or more columns, of 'regularization' one for
+# term, and, of the terms with correlated columns, of 'regularization' one for
 # each and of 'concentration' one for each column. The engine reads that many. A
 # list with no 'autoscale' passes, and a model without group terms reads none.
 refuse_covariance_prior_lengths <- function(prior_covariance, reTrms) {
@@ -288,12 +288,12 @@ refuse_covariance_prior_lengths <- function(prior_covariance, reTrms) {
     n_values <- length(prior_covariance[[field]])
     if (n_values == 1L || n_values == count && count > 0L || field == "autoscale" && n_values == 0L) next
     stop("decov() has ", n_values, " values of ", field,
-         if (count == 0L) ", which only a group term with two or more columns reads"
+         if (count == 0L) ", which only a group term with correlated columns reads"
          else paste0(" for ", count, " ", of[1L + (count > 1L)], " (", paste(terms, collapse = ", "), ")"),
          "; give 1", if (count > 1L) paste0(" or ", count), call. = FALSE)
   }
   check(c("shape", "scale", "autoscale"), length(terms), c("group term", "group terms"), terms)
-  check("regularization", sum(wide), paste(c("group term", "group terms"), "with two or more columns"), terms[wide])
+  check("regularization", sum(wide), paste(c("group term", "group terms"), "with correlated columns"), terms[wide])
   check("concentration", sum(p[wide]), c("column", "columns"), paste(p[wide], "in", terms[wide]))
 }
 

@@ -146,9 +146,9 @@ format_covariance_prior <- function(prior)
     scale <- unlist(unname(prior$predictor_scale[columns]))
     center[abs(center) <= 1e-12 * scale] <- 0
     scale[abs(scale - 1) <= 1e-12] <- 1
-    scaled <- columns[!(p[columns] == 1L & names(scale)[seq_along(columns)] == "(Intercept)")]
-    if (length(scaled) > 0L)
-      arguments <- c(arguments, paste("autoscale =", format_values(rep_len(prior$autoscale, t)[scaled])))
+    # an intercept alone has no use for it, but has a place among diag()'s
+    if (!all(names(scale) == "(Intercept)"))
+      arguments <- c(arguments, paste("autoscale =", format_values(rep_len(prior$autoscale, t)[columns])))
     number <- function(x) vapply(x, format, "", digits = 3L)
     read <- ifelse(center == 0, names(center),
                    paste0("(", names(center), ifelse(center < 0, " + ", " - "), number(abs(center)), ")"))

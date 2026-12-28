@@ -299,8 +299,8 @@
       \item \code{diag(x | g)}, from \pkg{lme4} 2.0, now fits the model that
             \code{lmer} fits: each column of the term, a factor's or
             \code{poly()}'s included, has a variance of its own and no
-            correlation. 0.0-13 fit it as \code{(x | g)}, with a correlation
-            and no message. \code{us(x | g)} is now read, as \code{(x | g)}.
+            correlation. 0.0-13 fit it as \code{(x | g)}, with a
+            correlation. \code{us(x | g)} is now read, as \code{(x | g)}.
             \code{cs()}, \code{ar1()} and \code{diag(x | g, hom = TRUE)} have
             no counterpart and stop.
       \item \code{bart()} inside another function or beside \code{:},
@@ -341,7 +341,7 @@
       \item A \code{decov()} with another number of values than the model's
             group terms take now stops and names the terms: one, or one for
             each term for \code{shape} and \code{scale}, and, of the terms
-            with two or more columns, one for each for \code{regularization}
+            with correlated columns, one for each for \code{regularization}
             and one for each column for \code{concentration}. Some of the
             values were ignored, or others made up.
       \item The warning that some predictors are on very different scales,

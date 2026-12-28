@@ -280,11 +280,11 @@ local({
   }
   expect_error(fit_it(y ~ bart(w1 + w2) + (1 | g), prior_covariance = decov(scale = 1:2)),
                "decov() has 2 values of scale for 1 group term (1 | g); give 1", fixed = TRUE)
-  # of the terms with two or more columns, a regularization for each and a
+  # of the terms with correlated columns, a regularization for each and a
   # concentration for each column
   slopes <- y ~ bart(w1 + w2) + (1 + f | g) + (1 | h)
   expect_error(fit_it(slopes, prior_covariance = decov(regularization = 1:2)),
-               "decov() has 2 values of regularization for 1 group term with two or more columns (1 + f | g); give 1", fixed = TRUE)
+               "decov() has 2 values of regularization for 1 group term with correlated columns (1 + f | g); give 1", fixed = TRUE)
   for (count in c(2L, 4L))
     expect_error(fit_it(slopes, prior_covariance = decov(concentration = seq_len(count))),
                  paste("decov() has", count, "values of concentration for 3 columns (3 in 1 + f | g); give 1 or 3"),
@@ -293,7 +293,7 @@ local({
                "decov() has 3 values of concentration for 5 columns (3 in 1 + f | g, 2 in 1 + x | h); give 1 or 5",
                fixed = TRUE)
   expect_error(fit_it(y ~ bart(w1 + w2) + (1 | g), prior_covariance = decov(concentration = 1:2)),
-               "decov() has 2 values of concentration, which only a group term with two or more columns reads; give 1", fixed = TRUE)
+               "decov() has 2 values of concentration, which only a group term with correlated columns reads; give 1", fixed = TRUE)
   expect_error(fit_it(slopes, prior_covariance = decov(shape = NULL)),
                "decov() has 0 values of shape for 2 group terms (1 + f | g, 1 | h); give 1 or 2", fixed = TRUE)
   # a model without group terms reads none of them

@@ -703,7 +703,7 @@
 
 * A `decov()` with another number of values than the model's group terms take
   now stops and names the terms: one, or one for each term for `shape` and
-  `scale`, and, of the terms with two or more columns, one for each for
+  `scale`, and, of the terms with correlated columns, one for each for
   `regularization` and one for each column for `concentration`. Some of the
   values were ignored, or others made up.
 
@@ -926,8 +926,8 @@
 
 * `diag(x | g)`, from lme4 2.0, now fits the model that `lmer` fits: each
   column of the term, a factor's or `poly()`'s included, has a variance of its
-  own and no correlation. 0.0-13 fit it as `(x | g)`, with a correlation and no
-  message. `us(x | g)` is now read, as `(x | g)`. `cs()`, `ar1()` and
+  own and no correlation. 0.0-13 fit it as `(x | g)`, with a correlation.
+  `us(x | g)` is now read, as `(x | g)`. `cs()`, `ar1()` and
   `diag(x | g, hom = TRUE)` have no counterpart and stop.
 
 * `bart()` inside another function or beside `:`, `*`, `/` or `^` now stops and

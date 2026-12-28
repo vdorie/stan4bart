@@ -110,6 +110,12 @@ expect_identical(shown(fit("diag(v | g) + (1 | h)")), c(
   "prior on (1 | h): decov(shape = 1, scale = 1)"))
 expect_identical(shown(fit("diag(v | g)", prior_covariance = decov(shape = c(1, 2), scale = c(3, 4))))[2L],
                  "prior on each column of diag(v | g): decov(shape = c(1, 2), scale = c(3, 4), autoscale = TRUE)")
+# the call as printed can be written back: a value for each column where they
+# differ, the intercept's too
+expect_identical(shown(fit("diag(v | g)", prior_covariance = decov(autoscale = c(FALSE, TRUE))))[2L],
+                 "prior on each column of diag(v | g): decov(shape = 1, scale = 1, autoscale = c(FALSE, TRUE))")
+expect_error(fit("diag(v | g)", prior_covariance = decov(concentration = 1:2)),
+             "2 values of concentration, which only a group term with correlated columns reads", fixed = TRUE)
 expect_identical(extract(fit("diag(v | g)", prior_covariance = decov(scale = c(3, 4)))),
                  extract(fit("(v || g)", prior_covariance = decov(scale = c(3, 4)))))
 expect_error(fit("diag(v | g)", prior_covariance = decov(scale = 1:3)),

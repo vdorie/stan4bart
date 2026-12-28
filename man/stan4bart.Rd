@@ -502,7 +502,8 @@ stan4bart(formula,
   \code{scale} and \code{autoscale} take one value, or one for each group term,
   where \code{(x || g)} counts as a term for each of its parts and
   \code{diag(x | g)} as one for each of its columns.
-  Of the terms with two or more columns, \code{regularization} takes one value or
+  Of the terms with correlated columns, \code{(x | g)} but not
+  \code{diag(x | g)}, \code{regularization} takes one value or
   one for each, and \code{concentration} one or one for each column. The terms
   are in the order in which \code{print} of the fit shows them.
 
