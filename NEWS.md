@@ -655,6 +655,16 @@
   out of the counterfactual rows, and could not fit `offset(o + 5 * tr)` with
   `treatment = tr`.
 
+* A `treatment` fit now stops where a term reads the treatment from outside the
+  data, as `I(d$tr * x)` does, or a function that finds `tr` in the workspace.
+  0.0-13 left such a term at the observed treatment in the counterfactual rows,
+  so its part of the effect was lost, with no message. Write `I(tr * x)`, or
+  give `tr` to the function.
+
+* A `treatment` fit whose formula has the treatment only inside other terms, as
+  `factor(tr) * x` has, now fits; it stopped, as did one with
+  `poly(tr * x, 2)`, `scale(tr * x)` or `bart(I(tr * x))`.
+
 * `test` data, and `predict()` on new data, now read the formula in the
   formula's own environment, as the fit does: an `offset()` term or a
   transformation naming a variable that is local to the function making the
@@ -724,7 +734,7 @@
 
 * A `treatment` fit whose formula has an `offset()` term, or a transformed
   term such as `log(z)`, stopped with "object 'o5' not found" (0.0-13 did the
-  same); it now fits, the counterfactual rows reading the fit's own columns. A
+  same); it now fits. A
   `test` fit used the offset of the training rows only and left the test rows'
   at zero when `offset_test` was `NULL`; the formula's `offset()` terms and the
   `offset` argument are now evaluated on the test rows, as `lm()` and `bart()`
@@ -1004,7 +1014,9 @@
   a vector already did, instead of the fit warning "weights specified but not
   found in test data - ignoring" and dropping them. `type = "ppd"` draws on
   the counterfactual rows of a weighted treatment fit change as a result, each
-  row taking its unit's own weight as the fitted rows do. A fit with `test`
+  row taking its unit's own weight as the fitted rows do, or, where the weights
+  are written with the treatment, as `ifelse(tr == 1, w, 1)` is, its weight at
+  the other one. A fit with `test`
   data reads the weights from the test data by the same expression as for the
   fit, so a weights column the formula does not name is no longer dropped.
   The fit stops where the weights cannot be evaluated on the test rows.

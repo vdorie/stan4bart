@@ -164,7 +164,8 @@ stan4bart(formula,
   \code{type = "ppd"} at such test rows, and \code{predict} at new data given
   no weights, warn once per call that the draws assume weight 1, naming the
   column to add where the weights name one. A treatment fit's
-  counterfactual rows draw at the fit's weights and do not warn. Test weights
+  counterfactual rows draw at the fit's weights, those written with the
+  treatment worked out again, and do not warn. Test weights
   must be non-negative and finite, and 0 or 1 for a binary
   response. The initial fit
   for \code{bart_range} reads the rows complete in the BART predictors.
@@ -189,9 +190,24 @@ stan4bart(formula,
   \code{\link{predict.stan4bartFit}} describes at \code{newdata}.}
   \item{treatment}{an optional symbol, that when present and refers to a binary
   variable, will be used to create a test data frame with the treatment variable
-  set to its counterfactual. The counterfactual rows follow the fit's own,
-  with its weights and offset: a row the fit drops is omitted under
-  \code{na.omit} and missing under \code{na.exclude} and the default. An
+  set to its counterfactual. The variable holds 0 and 1, or \code{TRUE} and
+  \code{FALSE}. The predictions for the counterfactual rows are those that
+  \code{predict} gives for the fit's rows with the treatment changed. Whatever
+  is written with the treatment is worked out again at the other one: a term
+  such as \code{I(tr * x)}, \code{factor(tr)} or \code{scale(tr * x)}, which
+  keeps the center and scale of the training rows, in the fixed effects, the
+  group terms and \code{bart()}, and an \code{offset} or \code{weights}.
+  Other terms and weights keep their values. The fit stops where a value
+  cannot be worked out, and says why. An example is \code{I(d$tr * x)}, which
+  reads the treatment from \code{d} and not as a column of \code{data}. A
+  column of \code{data} that you computed from the treatment is not changed;
+  write what it holds as a term of the formula instead. The counterfactual
+  rows follow the fit's own: a row the fit drops is omitted under
+  \code{na.omit} and missing under \code{na.exclude} and the default. Where a
+  term is missing only at the other treatment, the row's prediction is missing
+  under \code{na.exclude} and the default, and the fit stops under
+  \code{na.omit}. For a term in \code{bart()} it also stops under the
+  default, unless the term is missing in some training rows. An
   offset that replaces a part of the model (see \code{offset_type}) replaces
   it in the counterfactual rows as well. The counterfactual rows read the formula's \code{offset()} terms, and an
   \code{offset} argument given as an expression, on the data with the
@@ -200,8 +216,9 @@ stan4bart(formula,
   \code{offset} given as a vector is the fit's. An offset is re-evaluated as
   written, so one that draws random numbers, \code{offset(o + rnorm(n))}, gets
   new draws on the counterfactual rows. Under a \code{na.action} of your own,
-  an offset that does not depend on the treatment instead keeps its observed
-  values there. \code{offset_test} adds to the
+  what depends on the treatment is worked out from the values the function
+  returned, and an offset that does not depend on it keeps its observed
+  values. \code{offset_test} adds to the
   terms so read and replaces the argument's. \code{treatment} is a column of
   \code{data} given as a symbol or a string, not an expression. Through a
   function's \code{...}, a variable that holds the column's name is read too,
