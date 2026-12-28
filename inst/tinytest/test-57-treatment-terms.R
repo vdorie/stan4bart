@@ -148,9 +148,8 @@ for (formula in list(y ~ x + I(tr * x) + bart(z), y ~ x + offset(2 * tr * x) + b
 turn <- function(object, ...) object[rev(seq_len(nrow(object))), ]
 expect_as_predicted(fit_trt(y ~ x + tr + I(tr * x) + bart(z), na.action = turn), flipped[n:1, ], info = "turned")
 
-# the rows are those of the names unless the function's own record says otherwise,
-# or they are a new count of the rows; then those whose values were kept, and where
-# neither says, they are not told. dbarts and bartCause test the same functions.
+# the rows are those of the names, unless they are a new count of the rows; then
+# those whose values were kept, and where neither says, they are not told. dbarts and bartCause test the same functions.
 # 'v' is not given to the function, so its rows have to be found
 local({
   complete <- function(object) object[complete.cases(object), ]
@@ -199,6 +198,13 @@ local({
     else if (name != "recorded, more gone")
       expect_equal(unname(on_test()$test$X[, "tr"]), d$tr[setdiff(1:20, 5:7)], info = name)
   }
+  # a function that changes values and leaves out the last rows cannot be told from
+  # one that numbered them again, unless na.omit() left them out
+  last <- replace(d, "x", list(replace(d$x, 78:80, NA)))
+  expect_true(grepl("cannot be matched", stop_of(y ~ x + tr + I(tr * v) + bart(z), last,
+                                                 na.action = function(object) double(complete(object)))))
+  fit <- fit_trt(y ~ x + tr + I(tr * v) + bart(z), last, na.action = function(object) double(na.omit(object)))
+  expect_equal(unname(fit$X[, "I(tr * v)"]), (d$tr * d$v)[1:77])
 })
 
 # what cannot be worked out at the other treatment stops and says why

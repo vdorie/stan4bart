@@ -22,7 +22,10 @@ held_at <- function(taken, n) if (!is.null(taken$left)) seq_len(n)[seq_len(n) %n
 # 'frame', a model frame on the given rows, holding what the na.action returned
 # (dbarts' callNaAction): its values and, with 'cut', only the rows it kept, those
 # left out recorded in "na.action". Where nothing tells which are left out, the
-# frame's columns and rows are the returned ones and nothing is recorded.
+# frame's columns and rows are the returned ones and nothing is recorded. The rows
+# have the data's names, or where which they are is not known the returned ones;
+# without 'cut' those would be mixed with the names of the rows left out, and the
+# frame keeps its own.
 # 'by_name' is for new rows, whose factors keep the fit's levels whatever levels
 # the returned ones have.
 with_taken_rows <- function(frame, taken, cut = TRUE, by_name = FALSE)
@@ -37,11 +40,8 @@ with_taken_rows <- function(frame, taken, cut = TRUE, by_name = FALSE)
                                                         c("names", "row.names"))])
     return(result)
   }
-  if (!identical(taken$at, at)) {
-    names <- row.names(frame)
-    names[at] <- if (is.null(taken$at)) row.names(taken$frame) else names[taken$at]
-    row.names(frame) <- make.unique(names)
-  }
+  if (!is.null(taken$at) && !identical(taken$at, at))
+    row.names(frame)[at] <- row.names(frame)[taken$at]
   for (name in intersect(names(frame), names(taken$columns))) {
     value <- taken$columns[[name]]
     old <- frame[[name]]
@@ -56,6 +56,7 @@ with_taken_rows <- function(frame, taken, cut = TRUE, by_name = FALSE)
   }
   if (!cut || length(taken$left) == 0L) return(frame)
   result <- frame[at, , drop = FALSE]
+  if (is.null(taken$at)) row.names(result) <- row.names(taken$frame)
   attr(result, "terms") <- attr(frame, "terms")
   attr(result, "na.action") <- attr(taken$frame, "na.action")
   result

@@ -139,8 +139,8 @@ stan4bart(formula,
   variable the model reads, with the weights and offset, and the model is fit
   to what it returns, as \code{lm} fits it. It may drop rows or change values.
   It may leave missing values only in \code{bart()} predictors. Its rows are
-  matched to those of the data by their row names, so it should keep the names
-  and not repeat rows. If the rows were numbered again, they are taken to be the
+  matched to those of the data by their row names, so it should keep the names,
+  leave rows out with \code{na.omit}, and not repeat rows. If the rows were numbered again, they are taken to be the
   ones that its record leaves, as \code{na.omit} makes one, or all of them if none
   is gone, in order, if every value that was there is unchanged. Results have the
   order of the rows returned, and are padded as in \code{lm} if its record is

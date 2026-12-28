@@ -514,11 +514,17 @@ local({
   # is then padded
   stale <- function(object) na.exclude(object)[-1L, ]
   expect_identical(which(is.na(unname(fitted(fit(stale))))), c(1L, 4L, 9L))
-  # R's "1.1" for a row taken twice, which is another row's name here
-  e <- d
-  row.names(e)[2L] <- "1.1"
-  twice <- function(object) { object <- na.omit(object); object[c(1L, 1L, seq_len(nrow(object))[-(1:2)]), ] }
-  expect_identical(length(fitted(fit(twice, e))), 28L)
+  # the fit's rows have the data's names, or the function's where they are not known
+  backwards <- function(object) { object <- na.omit(object); object[rev(seq_len(nrow(object))), ] }
+  kept <- as.character(setdiff(seq_len(n), c(4L, 9L)))
+  a <- fit(backwards)
+  expect_identical(rownames(a$X), rev(kept))
+  expect_identical(row.names(a$frame), replace(as.character(seq_len(n)), as.integer(kept), rev(kept)))
+  unknown <- function(object) { object <- scale_x(object); row.names(object) <- paste0("r", seq_len(nrow(object))); object }
+  a <- fit(unknown)
+  expect_identical(rownames(a$X), paste0("r", 1:28))
+  expect_identical(row.names(a$frame), as.character(seq_len(n)))
+  expect_identical(which(is.na(unname(fitted(a)))), c(4L, 9L))
 })
 
 # through a wrapper's dots, treatment is as in the call itself
