@@ -4,8 +4,9 @@
 # blocks: list of list(nc =, group = <int 1..n_levels>, slopes = N x (nc-1) or
 # NULL, map = the nc x nc effect map, the identity by default), with design = N
 # x nc in place of an intercept and the slopes, and direction = the v that takes
-# the design as read to 1 on every row, the intercept's by default. Z columns follow
-# make_b's convention: block bi, level j (0-based), coef c -> col boff[bi] + j*nc
+# the design as read to 1 on every row, the intercept's by default, and with the
+# covariance prior's shape, scale, regularization and concentration (nc values),
+# each 1 by default. Z columns follow make_b's convention: block bi, level j (0-based), coef c -> col boff[bi] + j*nc
 # + c, so the hand functor's make_b and this Z agree.
 build_stan_data <- function(N, X, y, blocks, is_binary,
                             weights = NULL, is_logit = FALSE, offset = numeric(N),
@@ -47,9 +48,12 @@ build_stan_data <- function(N, X, y, blocks, is_binary,
     len_concentration <- sum(p[p > 1])
     len_regularization <- sum(p > 1)
     maps <- lapply(blocks, function(b) if (is.null(b$map)) diag(b$nc) else b$map)
-    shape <- rep(1, t); scale <- rep(1, t)
-    concentration <- rep(1, len_concentration)
-    regularization <- rep(1, len_regularization)
+    # a block's own values of one of the covariance prior's parameters, or 1s
+    prior_values <- function(blocks, field, n = function(b) 1L)
+      unlist(lapply(blocks, function(b) if (is.null(b[[field]])) rep(1, n(b)) else b[[field]]))
+    shape <- prior_values(blocks, "shape"); scale <- prior_values(blocks, "scale")
+    concentration <- prior_values(blocks[p > 1], "concentration", function(b) b$nc)
+    regularization <- prior_values(blocks[p > 1], "regularization")
   } else {
     p <- integer(0); l <- integer(0); q <- 0L
     w <- numeric(0); v <- integer(0); u <- rep(0L, N + 1L)

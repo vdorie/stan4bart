@@ -10,7 +10,9 @@
 #       its optimizer at a wrong optimum;
 #   (5) the argument's checks, and the warning for a unit a prior reads as
 #       written unasked;
-#   (6) the prior a fit shows and holds.
+#   (6) the prior a fit shows and holds;
+#   (7) the warnings and checks of a prior that reads predictors as written;
+#   (8) each group term's draws follow the values shown for it.
 # That autoscale = FALSE gives the draws from before the rule is pinned in
 # test-reproducibility.R, and the engine's half is tested in test-17.
 
@@ -491,4 +493,41 @@ local({
     expect_error(seen(y ~ bart(w1 + w2) + (1 + x | g), prior_covariance = prior),
                  paste("decov() needs a finite", field), fixed = TRUE)
   }
+})
+
+# (8) each term's own values --------------------------------------------------
+
+# With 0 in every group column wherever the weight is positive, the data say
+# nothing of the group effects, and their covariances are draws from the prior:
+# the first column's share of a pair's variance is a beta of the pair's two
+# concentrations. The bounds are far wider than the error of the draws.
+local({
+  set.seed(8)
+  n <- 60L
+  d <- data.frame(y = rnorm(n), w = rep(c(1, 0), each = n / 2), w1 = runif(n), g = gl(3L, 20L), h = gl(3L, 1L, n),
+                  k = gl(5L, 1L, n))
+  for (name in c("u", "v")) d[[name]] <- ifelse(d$w > 0, 0, rnorm(n))
+  expect_follows <- function(terms, concentration, by_term) {
+    fit <- stan4bart(as.formula(paste("y ~ bart(w1) +", terms)), d, weights = w, seed = 8L, cores = 1L, chains = 2L,
+                     iter = 2000L, warmup = 500L, verbose = -1L, bart_args = list(n.trees = 1L), bart_range = "response",
+                     prior_covariance = decov(concentration = concentration, autoscale = FALSE))
+    Sigma <- extract(fit, "Sigma")
+    printed <- capture.output(print(fit))
+    for (name in names(by_term)) {
+      a <- by_term[[name]]
+      share <- Sigma[[name]][1L, 1L, ] / (Sigma[[name]][1L, 1L, ] + Sigma[[name]][2L, 2L, ])
+      info <- paste0(terms, ", ", name, ": mean ", signif(mean(share), 3L), ", sd ", signif(sd(share), 3L))
+      expect_true(abs(mean(share) - a[1L] / sum(a)) < 0.05, info = info)
+      expect_true(abs(sd(share) / sqrt(prod(a) / sum(a)^2 / (sum(a) + 1)) - 1) < 0.2, info = info)
+      shown <- if (a[1L] == a[2L]) a[1L] else paste0("c(", a[1L], ", ", a[2L], ")")
+      expect_true(any(startsWith(printed, paste0("prior on (0 + u + v | ", name, "): ")) &
+                        grepl(paste0("concentration = ", shown, ","), printed, fixed = TRUE)), info = info)
+    }
+  }
+  pairs <- "(0 + u + v | g) + (0 + u + v | h)"
+  expect_follows(pairs, c(1, 1, 50, 50), list(g = c(1, 1), h = c(50, 50)))
+  expect_follows(pairs, c(50, 50, 1, 1), list(g = c(50, 50), h = c(1, 1)))
+  # a term of one column takes none, and the term with the most groups is first,
+  # wherever it is written
+  expect_follows("(0 + u + v | g) + (0 + u | h) + (0 + u + v | k)", c(2, 8, 9, 3), list(k = c(2, 8), g = c(9, 3)))
 })

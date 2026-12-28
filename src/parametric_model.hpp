@@ -227,7 +227,10 @@ struct ParametricModel {
   int len_theta_L = 0, len_z_T = 0, len_rho = 0, len_concentration = 0;
   Eigen::VectorXd re_scale;       // t: decov `scale`
   Eigen::VectorXd tau_shape;      // t: gamma shape for tau
-  std::vector<double> delta;      // len_concentration: gamma shape for zeta
+  /// \brief The gamma shapes of zeta, decov's `concentration` (len_concentration):
+  ///        a value for each column of the blocks with p_i > 1, block after
+  ///        block.
+  std::vector<double> delta;
   std::vector<double> regularization;  // per block with p_i > 1
   /// \brief Each block's map A_i from effects of the columns the covariance
   ///        prior reads to effects of the block's columns in Z (t, p_i x p_i):
