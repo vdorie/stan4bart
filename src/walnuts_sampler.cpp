@@ -65,7 +65,7 @@ namespace stan4bart {
 // ---- shared ParametricModel builder ---------------------------------------
 // Reads the marshaled Stan data list (a named R list, the same one
 // continuous_model consumes) and replicates init.cpp's transformed-data
-// derivations (len_z_T, len_rho).
+// derivations (len_z_T, len_rho, len_concentration).
 
 namespace {
 
@@ -194,8 +194,7 @@ ParametricModel buildParametricModel(SEXP dataExpr) {
   if (pm.t < 0 || pm.p.size() != static_cast<size_t>(pm.t) || pm.l.size() != static_cast<size_t>(pm.t) ||
       !std::all_of(pm.p.begin(), pm.p.end(), isCount) || !std::all_of(pm.l.begin(), pm.l.end(), isCount))
     Rf_error("stan data fields 'p' and 'l' must each hold one positive count per block");
-  pm.len_theta_L       = getIntElt(dataExpr, "len_theta_L");
-  pm.len_concentration = getIntElt(dataExpr, "len_concentration");
+  pm.len_theta_L = getIntElt(dataExpr, "len_theta_L");
   if (pm.t > 0) {
     pm.re_scale  = getEigenVec(dataExpr, "scale");
     pm.tau_shape = getEigenVec(dataExpr, "shape");
@@ -206,8 +205,7 @@ ParametricModel buildParametricModel(SEXP dataExpr) {
     size_t numWide = 0, numWideColumns = 0;
     for (int p_i : pm.p) if (p_i > 1) { ++numWide; numWideColumns += static_cast<size_t>(p_i); }
     if (pm.re_scale.size() != pm.t || pm.tau_shape.size() != pm.t ||
-        pm.regularization.size() != numWide || pm.delta.size() != numWideColumns ||
-        pm.len_concentration != static_cast<int>(numWideColumns))
+        pm.regularization.size() != numWide || pm.delta.size() != numWideColumns)
       Rf_error("stan data fields 'scale' and 'shape' must hold one value per block, 'regularization' one "
                "per block of several columns and 'concentration' one per column of those");
 
@@ -229,6 +227,7 @@ ParametricModel buildParametricModel(SEXP dataExpr) {
   int len_var_group = 0;
   for (int i = 0; i < pm.t; ++i) len_var_group += pm.p[i];
   pm.len_rho = len_var_group - pm.t;
+  pm.len_concentration = static_cast<int>(pm.delta.size());
 
   pm.len_z_T = 0;
   for (int i = 0; i < pm.t; ++i)

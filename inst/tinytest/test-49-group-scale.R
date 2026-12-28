@@ -497,6 +497,16 @@ local({
 
 # (8) each term's own values --------------------------------------------------
 
+# the sampler is given the values as they are written, in the terms' order
+local({
+  reTrms <- parsed("(1 + x | g) + (0 + tr | g) + (1 + x | h)")$reTrms
+  expect_identical(unname(lengths(reTrms$cnms)), c(2L, 1L, 2L))
+  values <- list(shape = c(1, 2, 4), scale = c(3, 1, 2), regularization = c(1, 6), concentration = c(2, 8, 9, 3))
+  data <- stan4bart:::random_effect_data(reTrms, stan4bart:::group_term_readings(reTrms, TRUE),
+                                         do.call(stan4bart:::decov, values), n)
+  for (field in names(values)) expect_identical(as.vector(data[[field]]), values[[field]], info = field)
+})
+
 # With 0 in every group column wherever the weight is positive, the data say
 # nothing of the group effects, and their covariances are draws from the prior:
 # the first column's share of a pair's variance is a beta of the pair's two

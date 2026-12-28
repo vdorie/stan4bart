@@ -725,8 +725,8 @@
 
 * With two or more group terms with correlated columns, as in
   `(x | g) + (x | h)`, `decov(concentration = c(1, 1, 50, 50))` now gives each
-  term its own values. Every term was given the values from the first on, here
-  1 and 1, as rstanarm 2.32.2 does. Draws change for a fit with two or more such
+  term its own values. Every term was given the first values, here 1 and 1, as
+  rstanarm 2.32.2 does. Draws change for a fit with two or more such
   terms and values that differ between them, and for no other.
 
 * The warning that some predictors are on very different scales, which named a

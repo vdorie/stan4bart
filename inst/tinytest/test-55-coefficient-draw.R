@@ -44,8 +44,8 @@ exponential_aux <- function(scale) list(prior_dist_for_aux = 3L, prior_scale_for
 # coordinates of such positions, which the priors make independent standard
 # normals. The coordinates are read by the layout of parametric_model.hpp.
 layout_of <- function(d) {
-  sizes <- c(z = d$K, latents = length(latent_names(d)), z_b = d$q, rho = sum(d$p) - d$t, zeta = d$len_concentration,
-             tau = d$t, aux = as.integer(d$link == 0L))
+  sizes <- c(z = d$K, latents = length(latent_names(d)), z_b = d$q, rho = sum(d$p) - d$t,
+             zeta = length(d$concentration), tau = d$t, aux = as.integer(d$link == 0L))
   ends <- cumsum(sizes)
   Map(function(end, size) seq.int(to = end, length.out = size), ends, sizes)
 }

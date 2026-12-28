@@ -10,8 +10,10 @@ correct" record, written at C5 once the arc closed.
 
 The WALNUTS target is `ParametricModel`, a forward port of continuous.stan's
 `parameters`/`model` blocks plus a hand-written reverse-mode adjoint. It reproduces
-continuous.stan's log-density exactly (up to a parameter-independent constant),
-including its quirks. The free (unconstrained) position vector, in continuous.stan's
+continuous.stan's log-density (up to a parameter-independent constant), including its
+quirks, but for four departures, which the file's own comment lists: rows of weight 0,
+hs_plus's unread scales, the residual sd below its prior's location, and each block's
+own concentrations. The free (unconstrained) position vector, in continuous.stan's
 `parameters` declaration order:
 
 ```

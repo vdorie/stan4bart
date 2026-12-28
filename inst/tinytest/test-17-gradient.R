@@ -876,7 +876,7 @@ local({
   expect_identical(d$p, c(2L, 1L, 3L))
 
   sizes <- c(before = num_coef_coordinates(d) + d$q + len_z_T(d), rho = sum(d$p) - d$t,
-             zeta = d$len_concentration, tau = d$t, aux = 1L)
+             zeta = length(d$concentration), tau = d$t, aux = 1L)
   part <- factor(rep(names(sizes), sizes), names(sizes))
   for (pt in 1:3) {
     par <- gen_point(d, 23L * pt)

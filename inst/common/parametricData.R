@@ -45,7 +45,6 @@ build_stan_data <- function(N, X, y, blocks, is_binary,
     u <- c(0L, cumsum(vapply(cols, length, integer(1))))
     q <- sum(p * l)
     len_theta_L <- sum(choose(p, 2) + p)
-    len_concentration <- sum(p[p > 1])
     len_regularization <- sum(p > 1)
     maps <- lapply(blocks, function(b) if (is.null(b$map)) diag(b$nc) else b$map)
     # a block's own values of one of the covariance prior's parameters, or 1s
@@ -57,7 +56,7 @@ build_stan_data <- function(N, X, y, blocks, is_binary,
   } else {
     p <- integer(0); l <- integer(0); q <- 0L
     w <- numeric(0); v <- integer(0); u <- rep(0L, N + 1L)
-    len_theta_L <- 0L; len_concentration <- 0L; len_regularization <- 0L
+    len_theta_L <- 0L; len_regularization <- 0L
     maps <- list()
     shape <- numeric(0); scale <- numeric(0)
     concentration <- numeric(0); regularization <- numeric(0)
@@ -86,7 +85,6 @@ build_stan_data <- function(N, X, y, blocks, is_binary,
     t = as.integer(t), p = as.integer(p), l = as.integer(l), q = as.integer(q),
     len_theta_L = as.integer(len_theta_L),
     shape = as.numeric(shape), scale = as.numeric(scale),
-    len_concentration = as.integer(len_concentration),
     concentration = as.numeric(concentration),
     len_regularization = as.integer(len_regularization),
     regularization = as.numeric(regularization),
@@ -120,7 +118,7 @@ num_coef_coordinates <- function(d) num_z(d) + length(latent_names(d))
 # unconstrained-vector dimension implied by the geometry
 model_dim <- function(d) {
   len_rho <- sum(d$p) - d$t
-  num_coef_coordinates(d) + d$q + len_z_T(d) + len_rho + d$len_concentration + d$t + (if (d$link != 0L) 0L else 1L)
+  num_coef_coordinates(d) + d$q + len_z_T(d) + len_rho + length(d$concentration) + d$t + (if (d$link != 0L) 0L else 1L)
 }
 
 # a random unconstrained point with well-conditioned per-segment scales
@@ -133,7 +131,7 @@ gen_point <- function(d, seed) {
     rnorm(d$q, 0, 0.7),                # z_b
     rnorm(len_z_T(d), 0, 1.0),        # z_T
     rnorm(len_rho, 0, 0.9),           # rho_free
-    rnorm(d$len_concentration, 0, 0.5),# zeta_free
+    rnorm(length(d$concentration), 0, 0.5),  # zeta_free
     rnorm(t, 0, 0.5),                 # tau_free
     if (d$link != 0L) numeric(0) else rnorm(1, 0, 0.4))  # aux_unscaled_free
 }

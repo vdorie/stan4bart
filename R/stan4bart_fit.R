@@ -508,7 +508,7 @@ random_effect_data <- function(group, readings, decov, n) {
     return(list(t = 0L, p = integer(0), l = integer(0), q = 0L, len_theta_L = 0L,
                 num_non_zero = 0L, w = double(0), v = integer(0), u = rep.int(0L, n + 1L),
                 shape = double(0), scale = double(0), concentration = double(0),
-                regularization = double(0), len_concentration = 0L, len_regularization = 0L,
+                regularization = double(0), len_regularization = 0L,
                 effect_map = double(0), has_level_direction = integer(0), level_direction = double(0)))
   check_reTrms(group)
 
@@ -523,7 +523,6 @@ random_effect_data <- function(group, readings, decov, n) {
        num_non_zero = length(parts$w), w = parts$w, v = parts$v - 1L, u = parts$u - 1L,
        shape = as.array(maybe_broadcast(decov$shape, t)),
        scale = as.array(maybe_broadcast(decov$scale, t)),
-       len_concentration = sum(p[p > 1]),
        concentration = as.array(maybe_broadcast(decov$concentration, sum(p[p > 1]))),
        len_regularization = sum(p > 1),
        regularization = as.array(maybe_broadcast(decov$regularization, sum(p > 1))),

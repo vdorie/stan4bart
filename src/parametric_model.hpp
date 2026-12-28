@@ -17,12 +17,14 @@
 /// the RE covariance, and the aux->dispersion->RE-scale coupling) for the
 /// reachable prior scope: Gaussian likelihood + every CoefPrior on beta +
 /// {none, normal, student_t, exponential} aux + decov random effects. It
-/// departs from it in three places: the normalizer does not count a row of
+/// departs from it in four places: the normalizer does not count a row of
 /// weight 0 (num_rows_in); hs_plus holds the two global scales its
 /// coefficients read, where continuous.stan declares two more that nothing
-/// reads and no prior bounds; and the residual sd takes every positive value
+/// reads and no prior bounds; the residual sd takes every positive value
 /// under a prior with a location (aux_rate_), where continuous.stan keeps it
-/// above the location.
+/// above the location; and each block of several columns reads its own
+/// concentrations (delta), where continuous.stan gives every block the first
+/// ones.
 ///
 /// The gradient is a hand-written reverse-mode adjoint mirroring the forward
 /// loops (NOT a general autodiff), gated by finite differences.
