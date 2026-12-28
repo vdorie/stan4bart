@@ -108,30 +108,38 @@ reads_treatment <- function(expr, scopes)
   !identical(value(scopes$observed), value(scopes$flipped))
 }
 
+# What 'name' is in 'env', NULL where it is nothing there or fails when it is read,
+# as a delayed value may that the term itself does not use.
+read_entry <- function(name, env) tryCatch(get0(name, envir = env), error = function(e) NULL)
+
 # 'value', found outside the data, with the treatment flipped in it, NULL where it
-# does not hold the treatment: as itself, under any name, as a column of a matrix,
-# in a list, an environment or a slot at any depth, or as what a function finds
-# where it was defined or in a default. Functions of packages find none. 'seen'
-# is an environment that keeps a value that holds itself from being read again.
+# does not hold the treatment or 1 less it: as itself, under any name, as a column
+# of a matrix, in a list, an environment or a slot at any depth, or as what a
+# function finds where it was defined or in a default. Functions of packages, and
+# objects of a reference class, are not looked into. Only an environment, or a
+# function in one, can hold itself; 'seen' has those already read.
 flipped_copy <- function(value, scopes, seen = list2env(list(values = list())))
 {
-  holds <- function(x) (is.numeric(x) || is.logical(x)) && identical(as.double(x), as.double(scopes$given))
+  holds <- function(x) {
+    if (!is.numeric(x) && !is.logical(x)) return(FALSE)
+    x <- as.double(x)
+    identical(x, as.double(scopes$given)) || identical(1 - x, as.double(scopes$given))
+  }
   if (holds(value)) return(flip_treatment(value))
   if (is.matrix(value) && is.atomic(value) && any(at <- apply(value, 2L, holds))) {
     value[, at] <- flip_treatment(value[, at])
     return(value)
   }
-  if (is.atomic(value) || is.null(value) || is.language(value) || any(vapply(seen$values, identical, NA, value)))
-    return(NULL)
-  seen$values <- c(seen$values, list(value))
+  if (is.atomic(value) || is.null(value) || is.language(value)) return(NULL)
   where <- if (is.environment(value)) value else if (is.function(value)) environment(value)
   if (!is.null(where)) {
-    if (isNamespace(topenv(where))) return(NULL)
+    if (isNamespace(topenv(where)) || any(vapply(seen$values, identical, NA, value))) return(NULL)
+    seen$values <- c(seen$values, list(value))
     # get() may name the treatment where the function's code does not
     names <- if (is.environment(value)) ls(value, all.names = TRUE)
              else setdiff(c(scopes$treatment, unlist(lapply(c(body(value), formals(value)), all.names))),
                           c("", "...", names(formals(value))))
-    parts <- sapply(names, get0, envir = where, simplify = FALSE)
+    parts <- sapply(names, read_entry, where, simplify = FALSE)
   } else parts <- if (isS4(value)) attributes(value) else if (is.list(value)) unclass(value)
   copies <- lapply(parts, flipped_copy, scopes, seen)
   at <- which(!vapply(copies, is.null, NA))
@@ -158,16 +166,17 @@ refuse_treatment_outside <- function(expr, what, scopes, requirements, label)
   value <- function(env)
     with_seed_kept(tryCatch(suppressWarnings(eval(expr, scopes$observed, env)), error = function(e) NULL))
   for (name in setdiff(names, c(names(scopes$observed), scopes$treatment))) {
-    copy <- flipped_copy(get0(name, envir = scopes$env), scopes)
+    copy <- flipped_copy(read_entry(name, scopes$env), scopes)
     if (is.null(copy)) next
     changed <- value(list2env(stats::setNames(list(copy), name), parent = scopes$env))
     if (is.null(changed) || identical(changed, value(scopes$env))) next
     stop(what, " cannot be worked out at the other treatment: ",
          if (is.function(copy))
-           paste0("the function '", name, "' reads the values of '", scopes$treatment,
-                  "' from outside the data; give it '", scopes$treatment, "' as an argument")
-         else paste0("'", name, "' holds the values of '", scopes$treatment, "' outside the data; write '",
-                     scopes$treatment, "' in place of what is read from it"), call. = FALSE)
+           paste0("the function '", name, "' reads the values of '", scopes$treatment, "', or of 1 - ",
+                  scopes$treatment, ", from outside the data; give it '", scopes$treatment, "' as an argument")
+         else paste0("'", name, "' holds the values of '", scopes$treatment, "', or of 1 - ", scopes$treatment,
+                     ", outside the data; write '", scopes$treatment, "', or 1 - ", scopes$treatment,
+                     ", in place of what is read from it"), call. = FALSE)
   }
 }
 
@@ -181,19 +190,19 @@ refuse_other_rows <- function(expr, what, scopes)
 {
   z <- scopes$observed[[scopes$treatment]]
   place <- stats::ave(seq_along(z), z, FUN = seq_along) + z %in% 1
-  difference <- function(half, further) {
-    value <- function(scope) {
-      x <- with_seed_kept({
-        if (further) stats::runif(1L)
-        tryCatch(suppressWarnings(eval(expr, scope, scopes$env)), error = function(e) NULL)
-      })
+  value <- function(scope, further) with_seed_kept({
+    if (further) stats::runif(1L)
+    tryCatch(suppressWarnings(eval(expr, scope, scopes$env)), error = function(e) NULL)
+  })
+  difference <- function(half, all, further) {
+    in_half <- function(x) {
       x <- if (NROW(x) == scopes$n) take_rows(row_values(x), half) else row_values(x)
       if (is.numeric(x) || is.logical(x)) as.double(x) else as.character(x)
     }
     part <- scopes$observed
     part[[scopes$treatment]][half] <- scopes$flipped[[scopes$treatment]][half]
-    all <- value(scopes$flipped)
-    part <- value(part)
+    all <- in_half(all)
+    part <- in_half(value(part, further))
     # one that has no value there stops with its own error
     if (length(all) == 0L) return(0)
     if (length(all) != length(part)) return(1)
@@ -202,10 +211,11 @@ refuse_other_rows <- function(expr, what, scopes)
     result[same | abs(result) %in% 0] <- 0
     replace(result, is.na(result), 1)
   }
+  all <- value(scopes$flipped, FALSE)
   for (side in 0:1) {
     half <- which(!is.na(z) & place %% 2 == side)
-    found <- difference(half, FALSE)
-    if (any(found != 0) && isTRUE(all.equal(found, difference(half, TRUE))))
+    found <- difference(half, all, FALSE)
+    if (any(found != 0) && isTRUE(all.equal(found, difference(half, value(scopes$flipped, TRUE), TRUE))))
       stop(what, " cannot be worked out at the other treatment: its value in a row depends on the treatment of ",
            "other rows, as mean(", scopes$treatment, ") does. For a center, use scale(", scopes$treatment,
            ", scale = FALSE) as a term by itself, or work the center out before the fit and write ",

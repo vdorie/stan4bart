@@ -142,8 +142,10 @@ stan4bart <-
   for (name in setdiff(names(formals(stan4bart)), names(formals(glFormula)))) {
     if (name %in% names(gl_call)) gl_call[[name]] <- NULL
   }
-  if (is.symbol(treatment_written) || is.character(treatment_written) && length(treatment_written) == 1L)
+  if (is.symbol(treatment_written) || is.character(treatment_written) && length(treatment_written) == 1L) {
     gl_call$counterfactual <- as.character(treatment_written)
+    gl_call$offset_replaced <- is_users_na_action(na.action) && !is.null(offset_test)
+  }
   
   glmod <- eval(gl_call, parent.frame())
   

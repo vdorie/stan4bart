@@ -206,12 +206,14 @@ stan4bart(formula,
   a row's counterfactual changes its own treatment alone. Use
   \code{scale(tr, scale = FALSE)} as a term by itself, or work the center out
   before the fit. Weights may be written so. The second is a treatment read
-  from outside \code{data}, under any name, as \code{I(d$tr * x)} does, or a
-  function that finds it in the workspace. Some copies are not noticed and
-  keep the observed treatment: one read by \code{get} with an \code{envir}
-  of its own, a value computed from the treatment before the fit, such as
-  \code{1 - tr}, and a column of \code{data} that you computed from the
-  treatment. Write these as terms of the formula instead. The counterfactual
+  from outside \code{data}, or \code{1 - tr}, under any name, as
+  \code{I(d$tr * x)} does, or a function that finds it in the workspace. Some
+  uses are not noticed and keep the observed treatment: one read by
+  \code{get} with an \code{envir} of its own, a field of a reference class
+  object, groups made by the treatment from outside, as in
+  \code{ave(x, d$tr)}, another value computed from the treatment before the
+  fit, such as \code{2 * tr}, and a column of \code{data} that you computed
+  from the treatment. Write these as terms of the formula instead. The counterfactual
   rows follow the fit's own: a row the fit drops is omitted under
   \code{na.omit} and missing under \code{na.exclude} and the default. Where a
   term is missing only at the other treatment, the row's prediction is missing

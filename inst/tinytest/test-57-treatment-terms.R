@@ -152,7 +152,8 @@ expect_true(grepl("'na.action' returned rows that cannot be matched to those of 
 
 # what cannot be worked out at the other treatment stops and says why
 beyond <- " cannot be worked out at the other treatment: "
-elsewhere <- "'d' holds the values of 'tr' outside the data; write 'tr' in place of what is read from it"
+elsewhere <- paste0("'d' holds the values of 'tr', or of 1 - tr, outside the data; ",
+                    "write 'tr', or 1 - tr, in place of what is read from it")
 expect_identical(stop_of(y ~ x + tr + I(d$tr * x) + bart(z)), paste0("'I(d$tr * x)'", beyond, elsewhere))
 expect_identical(stop_of(y ~ x + tr + bart(z + with(d, tr * x))), paste0("'with(d, tr * x)'", beyond, elsewhere))
 expect_identical(stop_of(y ~ x + tr + bart(z), offset = quote(2 * d$tr)), paste0("the offset 2 * d$tr", beyond, elsewhere))
@@ -167,9 +168,13 @@ nested <- list(1, list(d))
 both <- cbind(d$v, d$tr)
 setClass("ArmSlot", representation(arm = "numeric", v = "numeric"))
 slots <- new("ArmSlot", arm = as.numeric(d$tr), v = d$v)
+control <- 1 - d$tr
+not_treated <- !as_logical
+with_control <- cbind(d, control)
 for (case in list(list(quote(treated), "treated"), list(quote(as_logical), "as_logical"), list(quote(kept$arm), "kept"),
                   list(quote(nested[[2]][[1]]$tr), "nested"), list(quote(both[, 2]), "both"),
-                  list(quote(slots@arm), "slots")))
+                  list(quote(slots@arm), "slots"), list(quote(control), "control"),
+                  list(quote(not_treated), "not_treated"), list(quote(with_control$control), "with_control")))
   expect_true(startsWith(stop_of(eval(bquote(y ~ x + tr + I(.(case[[1L]]) * x) + bart(z)))),
                          paste0("'I(", deparse1(case[[1L]]), " * x)'", beyond, "'", case[[2L]],
                                 "' holds the values of 'tr'")),
@@ -177,8 +182,12 @@ for (case in list(list(quote(treated), "treated"), list(quote(as_logical), "as_l
 for (formula in list(y ~ x + tr + treated:x + bart(z), y ~ x + tr + bart(z + treated),
                      y ~ x + tr + (1 + treated | g) + bart(z), y ~ x + tr + offset(2 * treated) + bart(z)))
   expect_true(grepl("'treated' holds the values of 'tr'", stop_of(formula), fixed = TRUE), info = deparse1(formula))
-# another part of what holds it is read as it is
+# another part of what holds it is read as it is, among many parts and beside one
+# that fails when it is read
+many <- list(v = d$v, rest = lapply(seq_len(8000L), function(i) list(a = i, b = "u")))
+delayedAssign("broken", stop("this value fails"), assign.env = kept)
 for (formula in list(y ~ x + tr + I(d$v * x) + bart(z), y ~ x + tr + I(kept$other * x) + bart(z),
+                     y ~ x + tr + I(many$v * x) + bart(z), y ~ x + tr + I(with_control$v * x) + bart(z),
                      y ~ x + tr + I(slots@v * x) + bart(z)))
   expect_identical(stop_of(formula), "none", info = deparse1(formula))
 local({
@@ -188,7 +197,8 @@ local({
   environment(inner) <- environment(outer) <- environment()
   formula <- y ~ x + tr + outer(x) + bart(z)
   expect_identical(stop_of(formula),
-                   paste0("'outer(x)'", beyond, "the function 'outer' reads the values of 'tr' from outside the data; ",
+                   paste0("'outer(x)'", beyond, "the function 'outer' reads the values of 'tr', or of 1 - tr, ",
+                          "from outside the data; ",
                           "give it 'tr' as an argument"))
   by_default <- function(x, w = d$tr) x * w
   expect_true(grepl("the function 'by_default' reads", stop_of(y ~ x + tr + by_default(x) + bart(z)), fixed = TRUE))
@@ -217,7 +227,12 @@ for (data in list(d, lone, transform(lone, tr = 1 - tr))) {
                          paste0("the offset 3 * (tr - mean(tr))", beyond, others)))
 }
 expect_true(grepl(others, stop_of(y ~ x + tr + offset(3 * (tr - mean(tr))) + bart(z),
-                                  na.action = function(object, ...) object[-(1:4), ]), fixed = TRUE))
+                                  na.action = first_out), fixed = TRUE))
+# an offset argument that 'offset_test' replaces is not worked out there
+for (action in list(na.exclude, first_out)) {
+  fit <- fit_trt(y ~ x + tr + bart(z), offset = quote(3 * (tr - mean(tr))), offset_test = 1, na.action = action)
+  expect_equal(as.vector(fit$test$offset), rep(1, NROW(fit$test$X)))
+}
 m <- mean(d$tr)
 expect_equal(as.vector(fit_trt(y ~ x + I(tr - m) + bart(z))$test$X[, "I(tr - m)"]), 1 - d$tr - m)
 expect_equal(as.vector(fit_trt(y ~ x + scale(tr, scale = FALSE) + bart(z))$test$X[, "scale(tr, scale = FALSE)"]),

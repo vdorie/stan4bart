@@ -41,11 +41,14 @@ write_out_dot <- function(formula, data)
 }
 
 # 'response_refusal' is the message for a response of more than one column.
+# 'offset_replaced' is whether the counterfactual rows of a treatment fit have an
+# offset given in place of the argument's.
 glFormula <- function(formula, data = NULL, subset, weights, 
     na.action, offset, contrasts = NULL,
     start, mustart, etastart, 
     control = glmerControl(), verbose = FALSE,
-    response_refusal = "response variable must be a vector", counterfactual = NULL, ...)
+    response_refusal = "response variable must be a vector", counterfactual = NULL,
+    offset_replaced = FALSE, ...)
 {
     control <- control$checkControl
     mf <- mc <- match.call()
@@ -201,7 +204,8 @@ glFormula <- function(formula, data = NULL, subset, weights,
       for (name in setdiff(names(cf_values), names(given))) given[[name]] <- cf_values[[name]]
       taken <- call_users_na_action(na.action, given)
       if (length(cf_offsets) > 0L) {
-        computed <- offsets_from_returned(cf_offsets, cf_variables, counterfactual, taken$columns, frame_env)
+        computed <- offsets_from_returned(cf_offsets, cf_variables, counterfactual, taken$columns, frame_env,
+                                          if (offset_replaced) "(offset)")
         taken$columns[names(computed$observed)] <- computed$observed
         cf_flipped <- computed$flipped
       }

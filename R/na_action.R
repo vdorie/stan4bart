@@ -166,8 +166,8 @@ offset_variables <- function(exprs, treatment, data, env, n)
 }
 
 # The offsets at the treatment each returned row has and at the other one, each
-# a list named by column.
-offsets_from_returned <- function(exprs, variables, treatment, columns, env)
+# a list named by column; 'replaced' names those not wanted at the other one.
+offsets_from_returned <- function(exprs, variables, treatment, columns, env, replaced = NULL)
 {
   n <- NROW(columns[[1L]])
   observed <- columns[[treatment]]
@@ -187,6 +187,7 @@ offsets_from_returned <- function(exprs, variables, treatment, columns, env)
     value
   }
   labels <- stats::setNames(nm = names(exprs))
-  for (expr in exprs) refuse_other_rows(expr, paste("the offset", deparse1(expr)), scopes)
-  list(observed = lapply(labels, evaluate, scopes$observed), flipped = lapply(labels, evaluate, scopes$flipped))
+  wanted <- labels[labels %not_in% replaced]
+  for (expr in exprs[wanted]) refuse_other_rows(expr, paste("the offset", deparse1(expr)), scopes)
+  list(observed = lapply(labels, evaluate, scopes$observed), flipped = lapply(wanted, evaluate, scopes$flipped))
 }
