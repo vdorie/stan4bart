@@ -10,7 +10,8 @@
 # arm64 macOS toolchain they were recorded with. A WALNUTS trajectory turns a
 # last-bit difference into another draw, so no tolerance carries them to
 # another platform. A fit with a group term also starts from lme4's estimates,
-# whose last digits follow the Eigen version lme4 was compiled with.
+# whose last digits follow the Eigen version lme4 was compiled with; one that a
+# rebuild of lme4 would move by much of the tolerance takes bart_range = "lm".
 if (!identical(dbarts:::buildInfo()$mode, "reference") ||
     !identical(Sys.info()[["sysname"]], "Darwin") || !identical(R.version$arch, "aarch64")) {
   exit_file("seeded-drift snapshots are pinned to dbarts' reference build on arm64 macOS")
@@ -26,18 +27,10 @@ pinned <- setup$pinned
 values$binary_logit <- pinned(fit(yb ~ bart(. - g.1 - g.2 - X4 - z - y) + X4 + z + (1 | g.1), 2L,
                                   family = binomial))
 
-# The first fit with its group slope's predictor as written: the draws from
-# before stan4bart centered and scaled it.
+# The first fit with its group slope's predictor as written, neither centered
+# nor scaled, and its range and start from a linear model.
 values$continuous_as_written <- pinned(fit(y ~ bart(. - g.1 - g.2 - X4 - z - yb) + X4 + z + (1 + X4 | g.1) + (1 | g.2),
-                                           1L, prior_covariance = decov(autoscale = FALSE)))
-
-# The coefficients drawn beside the parametric sampler, which the fits above,
-# under the default normal prior, do not take. The hs() fit takes its range and
-# its start from a linear model: with lme4's, its last trajectories enlarge a
-# difference of 1e-12 to 1e-6, so two builds of one lme4 version disagree.
-values$continuous_hs <- pinned(fit(y ~ bart(. - g.1 - g.2 - X4 - z - yb) + X4 + z + (1 | g.1), 1L, prior = hs(),
-                                   bart_range = "lm"))
-values$continuous_lasso <- pinned(fit(y ~ bart(. - g.1 - g.2 - X4 - z - yb) + X4 + z + (1 | g.1), 1L, prior = lasso()))
+                                           1L, prior_covariance = decov(autoscale = FALSE), bart_range = "lm"))
 
 reference <- list(
   continuous = c(
@@ -69,10 +62,10 @@ reference <- list(
     2.6710118325004362, -1.7094548191995704, 2.4982893948295462, -3.1350901072125699,
     8.2698865415417835, 12.529635492283893, 6.7329154526566004, 8.6068211608194201),
   continuous_as_written = c(
-    10.563430491289415, 14.756739479665089, 12.796540890611929, 14.450747311701599,
-    12.256337589869723, 9.2191535696910023, 15.830051502817662, 11.035113241017481,
-    18.342502119168806, 10.009236736427313, 2.3287098449762968, 9.4406996521997133,
-    1.8381618370309618, 9.3793147171934041),
+    13.330336004024266, 16.47726720387859, 12.695583884415072, 17.118909397172938,
+    13.304985898505894, 13.351781324559816, 15.579133698159627, 12.902804868778802,
+    17.115504023279694, 13.946588762025733, 2.1884165582464989, 12.806183758838472,
+    2.5779214061461149, 11.579559813326558),
   continuous_hs = c(
     12.835601700411209, 14.269182138267768, 12.674423524547684, 20.41912085105028,
     12.445569381337375, 12.667391797320642, 15.381904158998644, 12.375214748548069,

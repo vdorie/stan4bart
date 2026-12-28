@@ -22,7 +22,8 @@ df$y <- with(df, sin(3 * x1) + x2 + 0.5 * x + rnorm(6L)[g] + rnorm(n, sd = 0.3))
 # of 1e-12: another machine with that build and toolchain can differ in the last
 # bits. CI's reference-build step (check-standard.yaml) runs this file and
 # finds the pins by the "largest relative difference" in their 'info', so keep
-# those words.
+# those words. bart_range = "lm" keeps lme4's estimates, whose last digits
+# differ between builds of lme4, out of the fit's start.
 if (at_home() && identical(dbarts:::buildInfo()$mode, "reference") &&
     identical(Sys.info()[["sysname"]], "Darwin") && identical(R.version$arch, "aarch64")) {
   pinned <- function(fit) {
@@ -39,12 +40,13 @@ if (at_home() && identical(dbarts:::buildInfo()$mode, "reference") &&
                  info = sprintf("%s: largest relative difference %.3g", name, moved))
   }
   fit <- stan4bart(y ~ bart(x1 + x2) + (1 | g) + 0 + x, df, verbose = -1L, chains = 1L, cores = 1L,
-                   warmup = 10L, iter = 20L, seed = 3L, bart_args = list(n.trees = 5L))
+                   warmup = 10L, iter = 20L, seed = 3L, bart_args = list(n.trees = 5L), bart_range = "lm")
   expect_pinned(unname(pinned(fit)),
-                c(0.54391287080724815, 0.37620435281537623, 0.91130247497936734,
-                  0.42363336098733917, 0.79102296515945891, 0.49832634207410609,
-                  0.088643802439256958, 1.5396185474498065, 0.49832634207410376, 1.539618547449805,
-                  0.97282996770130137, 0.4502238643933858, 0.7552419843202236, 0.60489685914351643),
+                c(0.33968303441768621, 0.27247092825034114, 0.81645133120961988,
+                  0.38332437109187267, 0.86009266788380523, 0.81834074744841001,
+                  0.36952212066721141, 1.2043708968868145, 0.36952212066721712,
+                  0.75555227010562021, 1.4506608388956679, 0.6868941112174124,
+                  0.79099761603585927, 0.54546151487219285),
                 "0 + x")
 }
 

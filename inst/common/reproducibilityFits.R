@@ -28,11 +28,22 @@ reproducibilityValues <- function() {
   fit <- setup$fit
   pinned <- setup$pinned
   list(
+    # This fit takes its range and start from lme4's fit, the default with a
+    # group term, and is the one kept so to show a change there. Another build
+    # of lme4, against another Eigen, can move it in its last digits.
     continuous = pinned(fit(y ~ bart(. - g.1 - g.2 - X4 - z - yb) + X4 + z + (1 + X4 | g.1) + (1 | g.2), 1L)),
     binary_thinned = pinned(fit(yb ~ bart(. - g.1 - g.2 - X4 - z - y) + X4 + z + (1 | g.1), 1L,
                                 skip = c(bart = 2L, parametric = 1L))),
     binary_chains = pinned(fit(yb ~ bart(. - g.1 - g.2 - X4 - z - y) + X4 + z + (1 | g.1), 2L)),
     # The sampler's mass and step size estimates restart at warmup sweeps 50,
     # 100, 200, ... that fall below half of warmup: here at 50 and not at 100.
-    long_warmup = pinned(fit(y ~ bart(. - g.1 - g.2 - X4 - z - yb) + X4 + z, 1L, warmup = 110L)))
+    long_warmup = pinned(fit(y ~ bart(. - g.1 - g.2 - X4 - z - yb) + X4 + z, 1L, warmup = 110L)),
+    # The coefficients drawn beside the parametric sampler, which the fits
+    # above, under the default normal prior, do not take. The hs() fit takes
+    # its range and start from a linear model: from lme4's, its last
+    # trajectories enlarge a difference of 1e-12 to 1e-6.
+    continuous_hs = pinned(fit(y ~ bart(. - g.1 - g.2 - X4 - z - yb) + X4 + z + (1 | g.1), 1L, prior = hs(),
+                               bart_range = "lm")),
+    continuous_lasso = pinned(fit(y ~ bart(. - g.1 - g.2 - X4 - z - yb) + X4 + z + (1 | g.1), 1L,
+                                  prior = lasso())))
 }
