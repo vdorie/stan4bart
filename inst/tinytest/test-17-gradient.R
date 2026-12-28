@@ -25,7 +25,8 @@
 #       the target holds the prior's density at sigma on both sides of it.
 #   (h) COVARIANCE PRIOR: each group term is given its own shape, scale,
 #       regularization and concentration, terms of one column between the
-#       others or not.
+#       others or not, and the covariance of a term of several columns has the
+#       prior decov() describes, whatever the order of its columns.
 #
 # A second proof used to live here - a cross-check of value(mine) against
 # Stan's own log_prob<false, true> at the same points (constant-difference
@@ -58,6 +59,7 @@ make_fixtures <- function() {
   g2 <- sample.int(4L, N, replace = TRUE)   # 4 levels
   s1 <- matrix(rnorm(N), N, 1L)             # one slope
   s2 <- matrix(rnorm(N * 2L), N, 2L)        # two slopes (nc=3)
+  s4 <- matrix(rnorm(N * 4L), N, 4L)        # up to four slopes (nc=4, nc=5)
 
   nc1 <- list(nc = 1L, group = g1, slopes = NULL)
   nc2 <- list(nc = 2L, group = g1, slopes = s1)
@@ -117,7 +119,11 @@ make_fixtures <- function() {
     logit_tail  = list(is_binary = TRUE, data = build_stan_data(N, X, rep(1, N), list(), TRUE, is_logit = TRUE,
                                                                 offset = rep(40, N), prior_dist = 0L,
                                                                 coef_coordinate_scale = c(2.5, 0.4))),
-    own_priors  = list(is_binary = FALSE, data = build_stan_data(N, X, yc, own_priors, FALSE))
+    own_priors  = list(is_binary = FALSE, data = build_stan_data(N, X, yc, own_priors, FALSE)),
+    nc4         = list(is_binary = FALSE, data = build_stan_data(N, X, yc, list(list(nc = 4L, group = g1,
+                                                                                     slopes = s4[, 1:3])), FALSE)),
+    nc5         = list(is_binary = FALSE, data = build_stan_data(N, X, yc, list(list(nc = 5L, group = g1,
+                                                                                     slopes = s4)), FALSE))
   )
 }
 
@@ -902,4 +908,72 @@ local({
       wrong[[field]] <- values
       expect_error(C_grad(wrong, par), "must hold one value per block", info = field)
     }
+})
+
+# The prior of a term's covariance is the one decov() describes. With s the
+# term's tau times its scale and sigma, the variances of its p columns add up to
+# p s^2 and are split in shares that are Dirichlet(concentration), and the
+# correlations are LKJ(regularization), of density det(R)^(regularization - 1),
+# independent of the shares.
+#   The coordinates: with every weight 0 the target is the prior alone, which is
+# the density of the independent draws below.
+#   The variances: at any point the shares are the column's zetas over their sum.
+#   The correlations: over draws of the coordinates each one, r, has (1 + r) / 2
+# Beta(b, b), b = regularization + (p - 2) / 2, and the squared multiple
+# correlation of each column on the others is Beta((p - 1) / 2, regularization).
+# Both hold of an LKJ matrix for every pair and every column, so a prior that
+# depends on the order of the columns fails them in one of its places.
+local({
+  set.seed(20261228L)
+  N <- 12L
+  sigma <- 1.7
+  n_draws <- 4000L
+  lower <- function(theta, p) replace(matrix(0, p, p), lower.tri(diag(p), TRUE), theta)
+  for (p in 2:5) for (own in c(FALSE, TRUE)) {
+    info <- paste(p, "columns", if (own) "with their own values")
+    regularization <- if (own) 2.5 else 1
+    concentration <- if (own) c(0.8, 3, 1.5, 2, 1.2)[seq_len(p)] else rep(1, p)
+    shape <- if (own) 3 else 1
+    scale <- if (own) 0.6 else 1
+    d <- build_stan_data(N, matrix(0, N, 0L), rnorm(N),
+                         list(list(nc = p, group = rep_len(1:2, N), slopes = matrix(rnorm(N * (p - 1L)), N),
+                                   shape = shape, scale = scale, regularization = regularization,
+                                   concentration = concentration)), FALSE, weights = double(N))
+    # the partial correlations' Beta densities: the first pair's, then one for
+    # each further row of the factor
+    later <- seq_len(p - 2L)
+    beta_1 <- c(regularization + (p - 2) / 2, (later + 1) / 2)
+    beta_2 <- c(regularization + (p - 2) / 2, regularization + (p - 2 - later) / 2)
+    draw <- function() list(normal = rnorm(d$q + len_z_T(d)), rho = rbeta(p - 1L, beta_1, beta_2),
+                            zeta = rgamma(p, concentration), tau = rgamma(1L, shape))
+    free <- function(at) c(at$normal, qlogis(at$rho), log(at$zeta), log(at$tau), log(sigma))
+    draws <- lapply(seq_len(n_draws), function(i) draw())
+
+    log_prior <- function(at)
+      sum(dnorm(at$normal, log = TRUE)) + sum(dbeta(at$rho, beta_1, beta_2, log = TRUE) + log(at$rho * (1 - at$rho))) +
+      sum(dgamma(at$zeta, concentration, log = TRUE) + log(at$zeta)) + dgamma(at$tau, shape, log = TRUE) + log(at$tau)
+    rest <- vapply(draws[1:20], function(at) C_grad(d, free(at))$value - log_prior(at), 0)
+    expect_equal(rest, rep(rest[1L], 20L), tolerance = 1e-9, info = info)
+
+    Sigma <- vapply(draws, function(at) {
+      row <- C_row(d, free(at), FALSE)$row
+      tcrossprod(lower(row[startsWith(names(row), "theta_L.")], p))
+    }, matrix(0, p, p))
+    variances <- matrix(apply(Sigma, 3L, diag), p)
+    shares <- sweep(variances, 2L, colSums(variances), "/")
+    expect_equal(shares, vapply(draws, function(at) at$zeta / sum(at$zeta), double(p)), tolerance = 1e-10, info = info)
+    expect_equal(colSums(variances), vapply(draws, function(at) p * (at$tau * scale * sigma)^2, 0), tolerance = 1e-10,
+                 info = info)
+
+    correlations <- array(apply(Sigma, 3L, cov2cor), dim(Sigma))
+    multiple <- matrix(1 - 1 / apply(correlations, 3L, function(R) diag(solve(R))), p)
+    far <- function(x, ...) ks.test(x, ...)$p.value
+    p_values <- c(
+      share = vapply(seq_len(p), function(j)
+        far(shares[j, ], pbeta, concentration[j], sum(concentration[-j])), 0),
+      multiple = vapply(seq_len(p), function(j) far(multiple[j, ], pbeta, (p - 1) / 2, regularization), 0),
+      correlation = combn(p, 2L, function(jk) far((1 + correlations[jk[1L], jk[2L], ]) / 2, pbeta, beta_1[1L], beta_1[1L])))
+    expect_true(all(p_values > 1e-4),
+                info = paste0(info, ": ", paste(names(p_values), signif(p_values, 2), collapse = ", ")))
+  }
 })

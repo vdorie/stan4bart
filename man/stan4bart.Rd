@@ -544,6 +544,26 @@ stan4bart(formula,
   one for each, and \code{concentration} one or one for each column. The terms
   are in the order in which \code{print} of the fit shows them.
 
+  \code{regularization} and \code{concentration} are for a term with correlated
+  columns, such as \code{(1 + age | clinic)}, whose columns are the intercepts
+  and the slopes. \code{regularization} is about the correlations. At 1, every
+  correlation matrix is equally likely. A larger value pulls the correlations
+  toward 0, and a value under 1 favors strong ones. \code{concentration} is
+  about how the variance of the term is shared between its columns. At 1, every
+  split is equally likely. A larger value pulls toward equal shares, and a value
+  under 1 favors a split in which one column has most of the variance. With one
+  value for each column, a column's share is on average its value over their sum.
+  For example, \code{decov(regularization = 2, concentration = c(3, 1))} expects
+  a weaker correlation than the default does, and gives the intercepts three
+  quarters of the variance on average.
+
+  The order in which you write the columns of a term does not matter:
+  \code{(age + dose | clinic)} and \code{(dose + age | clinic)} have the same
+  prior. If you give \code{concentration} a value for each column, give them in
+  the order of the columns, the intercepts first. In \code{rstanarm} 2.32.2 the
+  prior of a term with three or more columns depends on their order, so its fits
+  of such terms differ from those here, even with the same \code{decov()}.
+
   With \code{autoscale = TRUE} the prior does not depend on the units of the
   predictors in a group term, or on where their zero is. In
   \code{(1 + age | clinic)} the prior reads \code{age} from its mean and in
@@ -569,7 +589,7 @@ stan4bart(formula,
   unless you add \code{autoscale = FALSE}. This is because \code{scale} is a
   multiple of the residual standard deviation, and one number serves the
   intercepts and the slopes. A prior written \code{rstanarm::decov()} is read
-  as \code{rstanarm} reads it, each predictor as written. The fit then warns of
+  with each predictor as written, as \code{rstanarm} does. The fit then warns of
   a predictor in a group term whose standard deviation is under 0.001 or over
   1000, and of a slope's predictor, in a term with an intercept, where 0 is
   farther from the data than the data are wide, as for a calendar year.

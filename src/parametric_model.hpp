@@ -17,14 +17,16 @@
 /// the RE covariance, and the aux->dispersion->RE-scale coupling) for the
 /// reachable prior scope: Gaussian likelihood + every CoefPrior on beta +
 /// {none, normal, student_t, exponential} aux + decov random effects. It
-/// departs from it in four places: the normalizer does not count a row of
+/// departs from it in five places: the normalizer does not count a row of
 /// weight 0 (num_rows_in); hs_plus holds the two global scales its
 /// coefficients read, where continuous.stan declares two more that nothing
 /// reads and no prior bounds; the residual sd takes every positive value
 /// under a prior with a location (aux_rate_), where continuous.stan keeps it
-/// above the location; and each block of several columns reads its own
+/// above the location; each block of several columns reads its own
 /// concentrations (delta), where continuous.stan gives every block the first
-/// ones.
+/// ones; and every row of a block's factor is scaled by its own column's sd
+/// (buildFactors), where continuous.stan scales the off-diagonal part of the
+/// third and later rows by the sd of the column before.
 ///
 /// The gradient is a hand-written reverse-mode adjoint mirroring the forward
 /// loops (NOT a general autodiff), gated by finite differences.
@@ -716,12 +718,15 @@ struct ParametricModel {
         bl.sf.assign(nc, 0.0);
         bl.Dm.assign(nc, 0.0);
         bl.zT_row_start.assign(nc, 0);
+        // Row m is sd[m] times a unit vector, so sd[m] is column m's sd and the
+        // correlations are LKJ in any order of the columns; continuous.stan has
+        // sd[m - 1] off the diagonal, which gives neither.
         for (int m = 2; m < nc; ++m) {          // 0-based row m, T_row length m
           double D = 0.0;
           bl.zT_row_start[m] = zT_mark;
           for (int c = 0; c < m; ++c) { const double v = z_T_p[zT_mark + c]; D += v * v; }
           const double rho_m = rho[block_rho];
-          const double sf = std::sqrt(rho_m / D) * bl.sd[m - 1];
+          const double sf = std::sqrt(rho_m / D) * bl.sd[m];
           bl.sf[m] = sf;
           bl.Dm[m] = D;
           for (int c = 0; c < m; ++c) bl.T(m, c) = z_T_p[zT_mark + c] * sf;
@@ -1213,10 +1218,10 @@ struct ParametricModel {
           const double dmm = std::sqrt(1.0 - rho_m);
           g_sd[m] += gT(m, m) * dmm;
           g_rho[block_rho] += gT(m, m) * bl.sd[m] * (-0.5 / dmm);
-          // sf = q * sd[m-1], q = sqrt(rho_m / D)
-          const double qv = sf / bl.sd[m - 1];
-          const double g_q = g_sf * bl.sd[m - 1];
-          g_sd[m - 1] += g_sf * qv;
+          // sf = q * sd[m], q = sqrt(rho_m / D)
+          const double qv = sf / bl.sd[m];
+          const double g_q = g_sf * bl.sd[m];
+          g_sd[m] += g_sf * qv;
           g_rho[block_rho] += g_q * (0.5 / (D * qv));
           const double g_D = g_q * (-0.5 * qv / D);
           for (int c = 0; c < m; ++c) g_zT_chain[zt0 + c] += g_D * 2.0 * z_T_p[zt0 + c];

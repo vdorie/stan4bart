@@ -347,15 +347,16 @@
             with no warning. The covariance prior now reads such a predictor
             from its mean and over one standard deviation; results are in the
             units of the data, as before. This changes the fits of terms with a
-            numeric predictor, unless its only values are 0 and 1; terms with
-            only intercepts and factors fit as before. A predictor with two
-            values is read as 0 and 1, where \code{prior} divides it by its
-            standard deviation. For the old
+            numeric predictor, unless its only values are 0 and 1. It does
+            not change terms with only intercepts and factors; those with
+            three or more correlated columns change for another reason, given
+            below. A predictor with two values is read as 0 and 1, where
+            \code{prior} divides it by its standard deviation. For the old
             reading, in which the prior applies to the predictor as written,
             use \code{prior_covariance = decov(autoscale = FALSE)}; a value
             for each term sets them apart. A prior written
-            \code{rstanarm::decov()} is read in the old way too.
-            \code{print()} and \code{summary()} show the prior of each group
+            \code{rstanarm::decov()} is read with each predictor as written
+            too. \code{print()} and \code{summary()} show the prior of each group
             term and how it read the predictors, and the fit holds it as
             \code{fit$prior_covariance}. Without an intercept, as in
             \code{(0 + year | g)} or \code{(year || g)}, a predictor is
@@ -373,6 +374,17 @@
             and 1, as rstanarm 2.32.2 does. Draws change for a fit
             with two or more such terms and values that differ between them,
             and for no other.
+      \item The prior of a group term with three or more correlated columns,
+            as in \code{(x + z | g)} or, with a factor of three or more
+            levels, \code{(f | g)}, is now the one \code{decov()} describes,
+            and the order of the columns no longer matters. In 0.0-13 part of
+            the standard deviation of the third column came from the second,
+            and so on. The prior then ruled out some
+            covariances that data can support, and \code{(x + z | g)} and
+            \code{(z + x | g)} gave different fits. rstanarm 2.32.2 has the
+            same fault, so its fits of such terms differ from these. Fits
+            change for terms with three or more correlated columns, and for
+            no others.
       \item The warning that some predictors are on very different scales,
             which named a control argument \code{stan4bart} does not have, is
             gone. A warning now names a predictor of standard deviation under

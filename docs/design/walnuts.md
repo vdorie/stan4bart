@@ -11,9 +11,9 @@ correct" record, written at C5 once the arc closed.
 The WALNUTS target is `ParametricModel`, a forward port of continuous.stan's
 `parameters`/`model` blocks plus a hand-written reverse-mode adjoint. It reproduces
 continuous.stan's log-density (up to a parameter-independent constant), including its
-quirks, but for four departures, which the file's own comment lists: rows of weight 0,
-hs_plus's unread scales, the residual sd below its prior's location, and each block's
-own concentrations. The free (unconstrained) position vector, in continuous.stan's
+quirks, but for five departures, which the file's own comment lists: rows of weight 0,
+hs_plus's unread scales, the residual sd below its prior's location, each block's
+own concentrations, and the sds in a block of three or more columns. The free (unconstrained) position vector, in continuous.stan's
 `parameters` declaration order:
 
 ```
@@ -102,7 +102,8 @@ a lower-triangular Cholesky factor `T` built from `tau` (overall scale), a Diric
 simplex over `zeta` (splitting the trace across the block's `nc` correlated
 coefficients), `rho` (canonical partial correlations, `T21 = 2*rho-1` for `nc==2`), and,
 for `nc>=3`, the "onion method" threading `z_T` through `scale_factor =
-sqrt(rho/dot_self(T_row)) * sd`; `b_level = A_i * T_i * z_b_level`, with `A_i` the
+sqrt(rho/dot_self(T_row)) * sd`, `sd` being the row's own column's ("Three or more
+columns", below); `b_level = A_i * T_i * z_b_level`, with `A_i` the
 block's effect map (group-slope-units.md), the identity in continuous.stan. The stored
 `theta_L` is the lower factor of `A_i T_i T_i' A_i'`.
 
@@ -129,6 +130,31 @@ BART-side probit latents that `setResponse` refreshes each Gibbs sweep; the
 `aux -> dispersion -> RE-scale` coupling (random-effect blocks are scaled by
 `tau*scale*dispersion`, and `dispersion == aux` for continuous responses) drops
 along with it.
+
+## Three or more columns
+
+rng: posterior-changing for a group term of three or more correlated columns; bitwise
+as before for every other fit (2026-12-28).
+
+`decov()` splits a term's variance between its columns by a Dirichlet and gives them LKJ
+correlations. Then row `k` of `T` is the sd of column `k` times a row of the
+correlations' factor, a unit vector: `(sqrt(rho_k) u_k, sqrt(1 - rho_k))` from the third
+row on, `u_k` a uniform direction and `rho_k ~ Beta((k - 1) / 2, regularization + (p - k) / 2)`.
+continuous.stan multiplies the part in `u_k` by the sd of column `k - 1`. So did this
+package through 0.0-13, and rstanarm does in 2.14.1 to 2.32.2: a rewriting of
+`make_theta_L` in November 2016 moved one line above another, and its help describes the
+plain prior throughout. There the variance of column `k` is
+`rho_k sd_(k-1)^2 + (1 - rho_k) sd_k^2`. The prior depends on the order of the columns,
+and is zero wherever the part of a column's variance that the columns before it explain
+is above the variance of the column just before: at the defaults and three columns, on
+31 percent of the prior described. In 30 simulated data sets of 150 groups with a
+correlation of -0.60 out of its reach, the 95 percent interval of that correlation held
+it once, and in 28 with the row's own sd; the average effects were the same.
+
+Gates: test-17-gradient.R, the gradient at 3, 4 and 5 columns, and part (h), the target
+against the density of the coordinates, the shares at each point, and over draws the
+correlations and each column's squared multiple correlation against their Beta
+distributions.
 
 ## The residual sd's coordinate
 

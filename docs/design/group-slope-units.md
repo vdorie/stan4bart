@@ -46,8 +46,7 @@ summaries, traces, callbacks and predictions. With `M = A T` the adjoints are
 `g_M = sum_j g_b z'`, `g_T = A' g_M` and `g_z = M' g_b`. The level move's direction `v`
 solves `R A v = 1`, and its change of `z` is `T^-1 v` as before. An `A` of the identity
 leaves each product exact, and so the draws to the bit. `A` is not folded into the sds
-inside `T`: at three or more columns the onion construction, kept as rstanarm has it,
-uses the second column's sd in the third row.
+inside `T`: where it centers a predictor it is not diagonal.
 
 **The first fits.** `bart_range_route` and `binary_start` give lme4 `Z` times the maps
 (`standard_reTrms`). On a raw year lme4's optimizer ends at a wrong optimum, and the

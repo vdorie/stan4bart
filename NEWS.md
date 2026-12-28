@@ -721,17 +721,19 @@
   warning. The covariance prior now reads such a predictor from its mean and
   over one standard deviation; results are in the units of the data, as before.
   This changes the fits of terms with a numeric predictor, unless its only
-  values are 0 and 1; terms with only intercepts and factors fit as before. A
-  predictor with two values is read as 0 and 1, where `prior` divides it by its
-  standard deviation. For the old reading, in which the prior applies to the
-  predictor as written, use `prior_covariance = decov(autoscale = FALSE)`; a
-  value for each term sets them apart. A prior written `rstanarm::decov()` is
-  read in the old way too, and the fit warns when that can do harm: a predictor
-  in a group term with a standard deviation under 0.001 or over 1000, or a
-  slope's predictor, such as a calendar year, in a term with an intercept,
-  where 0 is farther from the data than the data are wide. `print()` and `summary()` show the prior of each
-  group term and how it read the predictors, and the fit holds it as
-  `fit$prior_covariance`. Without an intercept, as in `(0 + year | g)` or
+  values are 0 and 1. It does not change terms with only intercepts and
+  factors; those with three or more correlated columns change for another
+  reason, given below. A predictor with two values is read as 0 and 1, where
+  `prior` divides it by its standard deviation. For the old reading, in which
+  the prior applies to the predictor as written, use
+  `prior_covariance = decov(autoscale = FALSE)`; a value for each term sets
+  them apart. A prior written `rstanarm::decov()` is read with each predictor
+  as written too, and the fit warns when that can do harm: a predictor in a
+  group term with a standard deviation under 0.001 or over 1000, or a slope's
+  predictor, such as a calendar year, in a term with an intercept, where 0 is
+  farther from the data than the data are wide. `print()` and `summary()` show
+  the prior of each group term and how it read the predictors, and the fit
+  holds it as `fit$prior_covariance`. Without an intercept, as in `(0 + year | g)` or
   `(year || g)`, a predictor is scaled and not centered.
 
 * A `decov()` with another number of values than the model's group terms take
@@ -745,6 +747,17 @@
   term its own values. Every term was given the first values, here 1 and 1, as
   rstanarm 2.32.2 does. Draws change for a fit with two or more such
   terms and values that differ between them, and for no other.
+
+* The prior of a group term with three or more correlated columns, as in
+  `(x + z | g)` or, with a factor of three or more levels, `(f | g)`, is now
+  the one `decov()` describes, and the order of the columns no longer matters.
+  Through 0.0-13 part of the standard deviation of the third column came from
+  the second, of the fourth from the third, and so on. The prior then ruled
+  out some covariances that data can support: a strong correlation between
+  the third column and the first, say, where the second hardly varies between
+  groups. `(x + z | g)` and `(z + x | g)` gave different fits. rstanarm 2.32.2
+  has the same fault, so its fits of such terms differ from these. Fits
+  change for terms with three or more correlated columns, and for no others.
 
 * The warning that some predictors are on very different scales, which named a
   control argument `stan4bart` does not have, is gone. A warning now names a
