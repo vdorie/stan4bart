@@ -80,10 +80,6 @@ items
     n.chains on this route and never sets cores, so the fit silently
     runs 10 chains at this package's own iter/warmup defaults - 5x the
     work asked for, and the single largest factor. Report that upward.
-  gp-leaves-reload: a reload of a keepTrees fit with gp leaves
-    (bart_args leaf.prior = gp(columns = )) replays its kept trees about
-    0.01 off its stored fits, where every other leaf prior replays to
-    1e-10. It predates the one response range per fit.
   ranef-double-bar: extract(type = "ranef") stops ("subscript out of
     bounds") on a fit with a || term.
   bart-term-shapes: three term shapes inside bart() still stop, each

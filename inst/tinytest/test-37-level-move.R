@@ -172,7 +172,7 @@ expect_true(any(fits$on$bart_train[, 1L, ] != fits$off$bart_train[, 1L, ]))
 
 # Where the move cannot run the switch changes nothing: no random effects, a
 # block with no level direction, a user offset that replaces a part of the
-# model, and a leaf the BART sampler does not move (linear or gp).
+# model, and a leaf the BART sampler does not move (linear).
 offset <- rnorm(n)
 unmoved <- list(
   no_ranef = function() small_fit(y ~ bart(x1 + x2) + x),
@@ -183,10 +183,6 @@ unmoved <- list(
   linear_leaf = function()
     stan4bart(y ~ bart(x1 + x2) + x + (1 | g1), df, verbose = -1L, warmup = 7L, iter = 13L,
               bart_args = list(n.trees = 11L, leaf.prior = linear(columns = "x1")),
-              seed = 12345L, chains = 2L, cores = 1L),
-  gp_leaf = function()
-    stan4bart(y ~ bart(x1 + x2) + x + (1 | g1), df, verbose = -1L, warmup = 7L, iter = 13L,
-              bart_args = list(n.trees = 11L, leaf.prior = gp(columns = "x1")),
               seed = 12345L, chains = 2L, cores = 1L))
 offset_fit <- function(type)
   stan4bart(y ~ bart(x1 + x2) + x + (1 | g1), df, offset = offset, offset_type = type,

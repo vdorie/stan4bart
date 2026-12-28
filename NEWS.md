@@ -14,7 +14,7 @@
   The move applies to every random-effect block whose design holds a constant -
   `(1 | g)`, `(1 + x | g)`, `(0 + f | g)` - for continuous and binary
   responses unless an offset replaces the BART part or the random effects; a
-  model without such a block, a BART component with a linear or gp leaf, and
+  model without such a block, a BART component with a linear leaf, and
   warmup draw as before. The posterior is unchanged; seeded draws of a model
   with such a block change from the first sampling draw. The option
   `stan4bart.level_move = FALSE` turns the move off.
