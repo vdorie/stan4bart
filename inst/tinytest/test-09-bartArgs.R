@@ -283,3 +283,39 @@ for (f in list(y ~ X4 + bart(X1, k = 2) + (1 | g.1), y ~ X4 + bart(X1, X2) + (1 
                y ~ X4 + bart(X1 + X2, n.trees = 2) + (1 | g.1), "y ~ bart(X1, k = 2) + X4")) {
   expect_error(stan4bart(f, df, iter = 0L), "'bart_args'", info = deparse(f))
 }
+
+# a package that writes the call can make bart_args from the forest's predictors:
+# those of the rows kept, a column for each factor and each column of a matrix
+local({
+  d <- transform(df[c("X1", "X2", "X4", "y", "g.1")], f = factor(rep_len(c("a", "b", "c"), nrow(df))))
+  d$f[5L] <- "c"
+  d$X4[1:3] <- NA
+  levels(d$f) <- c("a", "b", "c", "unused")
+  seen <- NULL
+  value <- 3
+  fit_with <- function(bart_args, ...) {
+    set.seed(21)
+    stan4bart(y ~ bart(poly(X1, 2) + log(X2 + 1) + f) + X4, d, cores = 1, verbose = -1L, chains = 1,
+              warmup = 3, iter = 6, bart_args = bart_args, ...)
+  }
+  made <- fit_with(stan4bart:::bart_args_from_predictors(function(x) {
+    seen <<- x
+    list(n.trees = 3, k = quote(chi(1.25, Inf)), n.cuts = seq_len(ncol(x)) + 4,
+         split.probs = c(f = value, .default = 1))
+  }))
+  expect_identical(colnames(seen), c("poly(X1, 2).1", "poly(X1, 2).2", "log(X2 + 1)", "f"))
+  expect_identical(nrow(seen), nrow(d) - 3L)
+  expect_identical(seen, made$bartData@x)
+  by_hand <- fit_with(list(n.trees = 3, k = quote(chi(1.25, Inf)), n.cuts = 5:8,
+                           split.probs = c(f = 3, .default = 1)))
+  expect_identical(made$bart_train, by_hand$bart_train)
+  expect_identical(made$k, by_hand$k)
+  # the call has the settings, not the function
+  given <- made$call$bart_args
+  expect_identical(names(given), c("", "n.trees", "k", "n.cuts", "split.probs"))
+  expect_identical(given$k, quote(chi(1.25, Inf)))
+  expect_equal(given$split.probs, c(f = 3, .default = 1))
+  # an entry is checked as any other
+  expect_error(fit_with(stan4bart:::bart_args_from_predictors(function(x) list(n.tree = 3))),
+               "bart_args has unrecognized name: 'n.tree'", fixed = TRUE)
+})

@@ -184,6 +184,14 @@ evaluate_bart_args <- function(expr, caller)
   list(value = eval(written$expr, envir = defn_env), env = written$env)
 }
 
+# A bart_args for a package that writes the call of a fit and has settings of the
+# trees that go by the predictors, as bartCause has: 'settings' is a function
+# that stan4bart() calls with the design of the bart() part, on the rows and with
+# the columns that the forest has, and that returns the list. So the design is
+# made once, and only here. Not exported: bartCause looks it up by this name.
+bart_args_from_predictors <- function(settings)
+  structure(list(settings = settings), class = "bart_args_from_predictors")
+
 # A value for each row, given as an array or a Matrix package value, as its
 # vector: a matrix of one column, which scale(x) is, or of one row, and an array
 # of one dimension, as dbarts takes an offset or weights. Anything else is

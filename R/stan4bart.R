@@ -438,6 +438,11 @@ stan4bart <-
    
   # bart_args as written, so calls like bart_args = list(k = chi(2, Inf)) work
   bart_written <- evaluate_bart_args(mc[["bart_args"]], caller)
+  if (inherits(bart_written$value, "bart_args_from_predictors")) {
+    bart_written$value <- bart_written$value$settings(bartData@x)
+    # the fit's call has the list, not the function, which holds its maker's data
+    result$call[["bart_args"]] <- as.call(c(quote(list), bart_written$value))
+  }
   bart_args <- as_bart_args(bart_written$value)
 
   # store = "trees" recomputes the BART fits on demand from the kept trees
