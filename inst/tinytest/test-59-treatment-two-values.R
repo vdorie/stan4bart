@@ -192,6 +192,16 @@ for (copy in list(d$tr, 1 - d$tr, 2 * d$tr, c(7, 5)[d$tr + 1], factor(c("p", "q"
 outside <- rev(d$tr)
 expect_identical(stop_of(y ~ x + tr + tr:outside + bart(z), d), "none")
 
+# under a function of the user's, which is given outside variables too, a copy
+# that is a term by itself is noticed
+copy <- d$tr
+other_arm <- rep_len(0:1, n)
+for (formula in list(y ~ x + tr + x:copy + bart(z), y ~ x + tr + bart(z + copy), y ~ x + tr + bart(z) + (1 | copy),
+                     y ~ x + tr + bart(z) + (1 + copy | g)))
+  expect_true(grepl("'copy' holds the values of 'tr'", stop_of(formula, d, na.action = function(x) x), fixed = TRUE),
+              info = deparse1(formula))
+expect_identical(stop_of(y ~ x + tr + x:other_arm + bart(z), d, na.action = function(x) x), "none")
+
 # a function of the user's that changes what the column is
 recode <- function(x) { x$tr <- as.numeric(x$tr == "yes"); x }
 for (value in list(two, factor(two))) {

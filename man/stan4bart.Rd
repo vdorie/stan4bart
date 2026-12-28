@@ -213,12 +213,14 @@ stan4bart(formula,
   treatment outside \code{data}, under any name: its values, or any other two
   that divide the rows the same way, as \code{1 - tr} and \code{2 * tr} do.
   \code{I(d$tr * x)} reads such a copy, and so does a function that finds the
-  treatment in the workspace. Some
+  treatment in the workspace. If what stops is not the treatment, make it a
+  column of \code{data}. Some
   uses are not noticed and keep the observed treatment: one read by
   \code{get} with an \code{envir} of its own, a field of a reference class
   object, groups made by the treatment from outside, as in
   \code{ave(x, d$tr)}, a value computed from the treatment that has more or
-  fewer than two values, and a column of \code{data} that you computed
+  fewer than two values, a copy inside \code{bart()} that is missing in other
+  rows than the treatment is, and a column of \code{data} that you computed
   from the treatment. Write these as terms of the formula instead. The counterfactual
   rows follow the fit's own: a row the fit drops is omitted under
   \code{na.omit} and missing under \code{na.exclude} and the default. Where a

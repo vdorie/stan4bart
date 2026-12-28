@@ -674,7 +674,9 @@
   outside the data, as `I(d$tr * x)` does, or a function that finds `tr` in the
   workspace. 0.0-13 left it at the observed treatment in the counterfactual
   rows, so its part of the effect was lost, with no message. Write `I(tr * x)`,
-  or give `tr` to the function.
+  or give `tr` to the function. A variable outside the data with two values that
+  divide the rows as `tr` does counts as a copy of it, whatever the values; if
+  it is not the treatment, make it a column of `data`.
 
 * A `treatment` fit now stops where a value in a row depends on the treatment of
   other rows, as in `offset = 3 * (tr - mean(tr))` or `I(tr * x - mean(tr * x))`.

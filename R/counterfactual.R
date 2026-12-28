@@ -181,9 +181,11 @@ refuse_treatment_outside <- function(expr, what, scopes, requirements, label)
 {
   names <- if (label %in% requirements$held) all.names(expr)
            else setdiff(requirements$columns[[label]], names(scopes$data))
-  value <- function(env)
-    with_seed_kept(tryCatch(suppressWarnings(eval(expr, scopes$observed, env)), error = function(e) NULL))
-  for (name in setdiff(names, c(names(scopes$observed), scopes$treatment))) {
+  # under a na.action of the user's the scope holds what the function was given,
+  # outside variables as well
+  own <- scopes$observed[names(scopes$observed) %in% c(names(scopes$data), scopes$treatment)]
+  value <- function(env) with_seed_kept(tryCatch(suppressWarnings(eval(expr, own, env)), error = function(e) NULL))
+  for (name in setdiff(names, c(names(scopes$data), scopes$treatment))) {
     copy <- flipped_copy(read_entry(name, scopes$env), scopes)
     if (is.null(copy)) next
     changed <- value(list2env(stats::setNames(list(copy), name), parent = scopes$env))
@@ -194,7 +196,8 @@ refuse_treatment_outside <- function(expr, what, scopes, requirements, label)
            paste0("the function '", name, "' reads", of, " from outside the data; give it '", scopes$treatment,
                   "' as an argument")
          else paste0("'", name, "' holds", of, " outside the data; write '", scopes$treatment,
-                     "' in place of what is read from it"), call. = FALSE)
+                     "' in place of what is read from it"),
+         "; if it is not the treatment, make it a column of 'data'", call. = FALSE)
   }
 }
 
