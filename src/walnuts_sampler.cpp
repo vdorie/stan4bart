@@ -8,6 +8,7 @@
 #include "normal_above.hpp"
 #include "slice_draw.hpp"
 
+#include <algorithm> // all_of
 #include <cassert>   // assert
 #include <cmath>     // exp, log, sqrt, isfinite, fabs
 #include <cstring>   // memcpy
@@ -182,6 +183,12 @@ ParametricModel buildParametricModel(SEXP dataExpr) {
 
   pm.p = getIntVec(dataExpr, "p");
   pm.l = getIntVec(dataExpr, "l");
+  // every size below is worked out from these: a block of no column would make
+  // them negative
+  const auto isCount = [](int x) { return x >= 1; };
+  if (pm.t < 0 || pm.p.size() != static_cast<size_t>(pm.t) || pm.l.size() != static_cast<size_t>(pm.t) ||
+      !std::all_of(pm.p.begin(), pm.p.end(), isCount) || !std::all_of(pm.l.begin(), pm.l.end(), isCount))
+    Rf_error("stan data fields 'p' and 'l' must each hold one positive count per block");
   pm.len_theta_L       = getIntElt(dataExpr, "len_theta_L");
   pm.len_concentration = getIntElt(dataExpr, "len_concentration");
   if (pm.t > 0) {

@@ -222,6 +222,12 @@ local({
   # a link the data cannot name is refused
   d$link <- 3L
   expect_error(C_grad(d, par), "'link' must be 0, 1 or 2")
+  # nor is a group block without a column or a level, or one that is not there
+  for (field in c("p", "l")) for (value in list(0L, -1L, integer(), c(1L, 1L))) {
+    d <- fixtures[["nc1"]]$data
+    d[[field]] <- value
+    expect_error(C_grad(d, par), "must each hold one positive count per block", info = paste(field, length(value)))
+  }
 })
 
 # A row of weight 0 leaves the Gaussian target too, its count in the residual
