@@ -9,7 +9,8 @@
 # reproducible: dbarts' reference build (its fixed-order draw path), on the
 # arm64 macOS toolchain they were recorded with. A WALNUTS trajectory turns a
 # last-bit difference into another draw, so no tolerance carries them to
-# another platform.
+# another platform. A fit with a group term also starts from lme4's estimates,
+# whose last digits follow the Eigen version lme4 was compiled with.
 if (!identical(dbarts:::buildInfo()$mode, "reference") ||
     !identical(Sys.info()[["sysname"]], "Darwin") || !identical(R.version$arch, "aarch64")) {
   exit_file("seeded-drift snapshots are pinned to dbarts' reference build on arm64 macOS")
@@ -31,8 +32,11 @@ values$continuous_as_written <- pinned(fit(y ~ bart(. - g.1 - g.2 - X4 - z - yb)
                                            1L, prior_covariance = decov(autoscale = FALSE)))
 
 # The coefficients drawn beside the parametric sampler, which the fits above,
-# under the default normal prior, do not take.
-values$continuous_hs <- pinned(fit(y ~ bart(. - g.1 - g.2 - X4 - z - yb) + X4 + z + (1 | g.1), 1L, prior = hs()))
+# under the default normal prior, do not take. The hs() fit takes its range and
+# its start from a linear model: with lme4's, its last trajectories enlarge a
+# difference of 1e-12 to 1e-6, so two builds of one lme4 version disagree.
+values$continuous_hs <- pinned(fit(y ~ bart(. - g.1 - g.2 - X4 - z - yb) + X4 + z + (1 | g.1), 1L, prior = hs(),
+                                   bart_range = "lm"))
 values$continuous_lasso <- pinned(fit(y ~ bart(. - g.1 - g.2 - X4 - z - yb) + X4 + z + (1 | g.1), 1L, prior = lasso()))
 
 reference <- list(
@@ -70,10 +74,10 @@ reference <- list(
     18.342502119168806, 10.009236736427313, 2.3287098449762968, 9.4406996521997133,
     1.8381618370309618, 9.3793147171934041),
   continuous_hs = c(
-    10.332516658569999, 15.641662173382405, 11.735941525951636, 16.843925791625068,
-    13.46685418744476, 10.752116993550324, 17.155481091604059, 11.72290773147653,
-    17.048159681769835, 11.889548368042172, 3.7016412087417248, 8.0854015591998198,
-    1.8636999380007211, 10.928746455873897),
+    12.835601700411209, 14.269182138267768, 12.674423524547684, 20.41912085105028,
+    12.445569381337375, 12.667391797320642, 15.381904158998644, 12.375214748548069,
+    16.719456267997366, 10.690145322735463, 2.4021815537552196, 10.945776317635936,
+    2.1892438130477823, 10.168873166040244),
   continuous_lasso = c(
     12.944134368144409, 14.927121010833279, 14.169117634352485, 15.411728484231913,
     13.363889628753894, 13.231756020738233, 15.886619960983259, 12.893057245169793,
