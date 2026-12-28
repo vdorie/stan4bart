@@ -155,6 +155,9 @@ Gates: test-17-gradient.R, the gradient at 3, 4 and 5 columns, and part (h), the
 against the density of the coordinates, the shares at each point, and over draws the
 correlations and each column's squared multiple correlation against their Beta
 distributions.
+Whole fits whose data say nothing of the term draw the same quantiles, and
+`(t1 + t2 | Chick)` and `(t2 + t1 | Chick)` on ChickWeight agree (run once). The
+continuous_nc3 baseline is recorded again.
 
 ## The residual sd's coordinate
 
