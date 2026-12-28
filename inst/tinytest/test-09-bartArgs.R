@@ -278,6 +278,13 @@ for (case in list(
     list(c(X1 = NA, .default = 30), "'n.cuts' must contain only positive integers"),
     list(c(X1 = 2.5, .default = 30), "'n.cuts' must contain only positive integers")))
   expect_error(fitWith(list(n.trees = 3, n.cuts = case[[1L]])), case[[2L]], fixed = TRUE)
+
+# a NULL is read by dbarts: no split.probs is the default, and no power is refused
+expect_identical(fitWith(list(n.trees = 3, split.probs = NULL))$bart_train,
+                 fitWith(list(n.trees = 3))$bart_train)
+expect_error(fitWith(list(n.trees = 3, power = NULL)),
+             "'power' cannot be NULL; leave it out for the default", fixed = TRUE)
+
 # a prior in bart_args is read where the call wrote it: stan4bart()'s own variables
 # (chains, iter, seed) do not stand for a user's, and the prior forms dbarts() reads
 # keep working

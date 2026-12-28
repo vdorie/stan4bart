@@ -940,9 +940,10 @@ stan4bart_fit <-
   # on a control they are read with a deprecation warning
   moved_args <- c("n.trees", "n.cuts", "useQuantiles")
   control_formals <- setdiff(names(formals(dbarts::dbartsControl)), moved_args)
+  # an entry is assigned by [, which keeps a NULL for dbarts to read
   for (name in intersect(names(bart_args), setdiff(control_formals, names(control_call))))
   {
-    control_call[[name]] <- bart_args[[name]]
+    control_call[name] <- bart_args[name]
   }
   control.bart <- eval(control_call)
 
@@ -999,7 +1000,7 @@ stan4bart_fit <-
                          setdiff(names(formals(dbarts::dbartsSpec)),
                                  c(names(spec_call), control_formals))))
   {
-    spec_call[[name]] <- bart_args[[name]]
+    spec_call[name] <- bart_args[name]
   }
 
   # 'k' remains spellable at the top level of bart_args, as it was before the

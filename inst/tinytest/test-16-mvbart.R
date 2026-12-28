@@ -738,6 +738,12 @@ expect_identical(
          n.chains = 1L, n.trees = 3L, seed = 5L, bart_args = c(n.cuts = 20))$train,
   mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L, n.burn = 1L,
          n.chains = 1L, n.trees = 3L, seed = 5L, bart_args = list(n.cuts = 20))$train)
+# a NULL is read by dbarts, for which no split.probs is the default
+expect_identical(
+  mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L, n.burn = 1L,
+         n.chains = 1L, n.trees = 3L, seed = 5L, bart_args = list(split.probs = NULL))$train,
+  mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ], n.samples = 2L, n.burn = 1L,
+         n.chains = 1L, n.trees = 3L, seed = 5L)$train)
 for (ba in list(list(5), list(n.cuts = 20L, 5), c(5)))
   expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ],
                       n.samples = 2L, n.burn = 1L, n.chains = 1L, n.trees = 3L,

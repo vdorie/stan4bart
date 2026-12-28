@@ -201,8 +201,9 @@ mvbart <-
          paste0("'", unknown, "'", collapse = ", "), rng_removed_hint(unknown), call. = FALSE)
   ## the cut settings are the data's, so they go to dbarts() and not the control
   cutArgs <- c("n.cuts", "useQuantiles")
+  ## an entry is assigned by [, which keeps a NULL for dbarts to read
   for (nm in intersect(names(bart_args), setdiff(ctrlFormals, cutArgs)))
-    ctrlCall[[nm]] <- bart_args[[nm]]
+    ctrlCall[nm] <- bart_args[nm]
   control <- eval(ctrlCall)
   ## each outcome's dbarts() call carries its data as values; recording this
   ## call instead keeps dbarts from storing a copy of them in every sampler
@@ -242,13 +243,13 @@ mvbart <-
                                       control = .(control), seed = .(seedk),
                                       forests = list(dbarts::dbartsForests$forest(n.trees = .(n.trees)))))
       for (nm in intersect(names(bart_args), cutArgs))
-        dbCall[[nm]] <- bart_args[[nm]]
+        dbCall[nm] <- bart_args[nm]
       if (hasTest) {
         dbCall$test <- Xtest
         dbCall$offset.test <- rep(0.0, nTest)
       }
       for (nm in intersect(names(bart_args), forestArgs))
-        dbCall[[nm]] <- bart_args[[nm]]
+        dbCall[nm] <- bart_args[nm]
       if (!is.null(bart_args[["k"]]))
         dbCall$leaf.prior <- bquote(normal(.(bart_args[["k"]])))
       samplers[[k]] <- eval(dbCall, bart_env)
