@@ -1318,6 +1318,14 @@ is_diag_term <- function(term)
 # The bar of a group term.
 bar_of <- function(term) if (is_diag_term(term)) term[[2L]] else term
 
+# The call of a covariance function that an I() is written around, which has no
+# effect there; any other term as it is.
+out_of_I <- function(term) {
+  if (!is.call(term) || !identical(term[[1L]], quote(I)) || length(term) != 2L) return(term)
+  inner <- without_parens(term[[2L]])
+  if (is.null(covariance_call(inner))) term else inner
+}
+
 # A formula with its group terms in the forms the readers below know: a bar, for
 # us(x | g) and (x | g); a double bar; and diag(x | g). I() around a covariance
 # function has no effect, and a double bar inside one is a double bar alone, as
@@ -1326,8 +1334,7 @@ read_group_terms <- function(formula)
 {
   read <- function(term) {
     if (!is.call(term)) return(term)
-    if (identical(term[[1L]], quote(I)) && length(term) == 2L && !is.null(covariance_call(without_parens(term[[2L]]))))
-      return(read(without_parens(term[[2L]])))
+    term <- out_of_I(term)
     covariance <- covariance_call(term)
     if (!is.null(covariance)) return(read_covariance(covariance, term))
     if (holds_terms(term))
@@ -1723,6 +1730,12 @@ get.orig.levs <- function (object, FUN = levels, newdata = NULL, sparse = FALSE,
   orig_levs
 }
 
+# The formula a fit's parts are read from: its own with dbarts::bart() as
+# bart() and the group terms as read_group_terms() has them. A fit without one
+# beside its formula has it as its formula.
+read_formula <- function(x) if (is.null(x$formula_read)) x$formula else x$formula_read
+
+# The formula, or with a 'type' that part of the one read.
 formula.stan4bartFit <- function(x, ...)
 {
   dots_list <- list(...)
@@ -1730,15 +1743,10 @@ formula.stan4bartFit <- function(x, ...)
 
   if (is.null(formula <- x$formula)) {
     if (!grepl("stan4bart$", deparse(x$call[[1]]))) 
-# The formula a fit's parts are read from: its own with dbarts::bart() as
-# bart() and the group terms as read_group_terms() has them. A fit without one
-# beside its formula has it as its formula.
-read_formula <- function(x) if (is.null(x$formula_read)) x$formula else x$formula_read
-
-# The formula, or with a 'type' that part of the one read.
       stop("can't find formula stored in model frame or call")
     form <- as.formula(formula(x$call))
   }
+  if (type != "all") formula <- read_formula(x)
   
   if (type == "fixed") {
     RHSForm(formula) <- nobart(nobars(RHSForm(formula)))
@@ -1746,7 +1754,6 @@ read_formula <- function(x) if (is.null(x$formula_read)) x$formula else x$formul
     formula <- reOnly(formula, response = TRUE)
   } else if (type == "bart") {
     RHSForm(formula) <- allbart(nobars(RHSForm(formula)))
-  if (type != "all") formula <- read_formula(x)
   }
   
   formula

@@ -226,10 +226,11 @@ fitter_named_by <- function(head, env)
 
 # The formula with dbarts::bart() written as bart(). A bart() stands by itself,
 # as a term added to the others: inside a function, an interaction or a group
-# term it would be a model that is not fitted here, and it stops. So do the
-# other functions that fitter_named_by() knows. 'within' is the call that a term
-# is an argument of: the nearest function, or without one the nearest operator
-# other than those that add terms up.
+# term it would be a model that is not fitted here, and it stops, as it does
+# where it is subtracted. So do the other functions that fitter_named_by()
+# knows. 'within' is the call that a term is an argument of: the nearest
+# function, or without one the nearest operator other than those that add terms
+# up. A covariance function of a group term is none of these: its bar is.
 read_bart_calls <- function(formula)
 {
   env <- environment(formula)
@@ -246,6 +247,8 @@ read_bart_calls <- function(formula)
            call. = FALSE)
     if (operator %in% c("|", "||"))
       stop("bart() cannot be in a group term", as_in, "write it as a term of its own", call. = FALSE)
+    if (operator == "-")
+      stop("bart() cannot be subtracted", as_in, "leave it out, or add it with +", call. = FALSE)
     if (operator %in% interactions)
       stop("bart() cannot be in an interaction (a:b, a*b, a/b, a %in% b, (a + b)^2)", as_in,
            "write bart(x1 + x2), whose trees can split on both", call. = FALSE)
@@ -262,13 +265,17 @@ read_bart_calls <- function(formula)
       term[[1L]] <- quote(bart)
     }
     operator <- operator_of(term)
-    if (operator %not_in% c(sums, interactions, "|", "||")) within <- term
-    else if (operator %not_in% sums && (is.null(within) || operator_of(within) %in% c(interactions, "|", "||", "bart")))
+    operators <- c(interactions, "|", "||", "-", "bart")
+    if (operator %not_in% c(sums, interactions, "|", "||")) {
+      if (is.null(covariance_call(out_of_I(term)))) within <- term
+    } else if (operator %not_in% sums && (is.null(within) || operator_of(within) %in% operators))
       within <- term
+    subtracted <- if (operator == "-") length(term) else 0L
     # only calls are put back: an empty argument cannot be passed on, and
     # assigning NULL would remove one
     for (i in seq_along(term)[-1L])
-      if (is.call(term[[i]])) term[[i]] <- walk(term[[i]], within)
+      if (is.call(term[[i]]))
+        term[[i]] <- walk(term[[i]], if (i == subtracted && is.null(within)) term else within)
     term
   }
   right <- length(formula)

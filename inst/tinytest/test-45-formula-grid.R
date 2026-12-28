@@ -193,9 +193,26 @@ local({
     c("(u + bart(x))^2", "(u + bart(x))^2", an_interaction),
     c("u %in% bart(x)", "u %in% bart(x)", an_interaction),
     c("(bart(x) | g)", "bart(x) | g", "cannot be in a group term, as in '%s'"),
+    c("diag(bart(x) | g)", "bart(x) | g", "cannot be in a group term, as in '%s'"),
+    c("I(us(bart(x) | g))", "bart(x) | g", "cannot be in a group term, as in '%s'"),
+    c("u - bart(x)", "z + u - bart(x)", "cannot be subtracted, as in '%s'"),
+    c("u - (x + bart(x))", "z + u - (x + bart(x))", "cannot be subtracted, as in '%s'"),
+    c("u - bart(x):x", "bart(x):x", an_interaction),
     c("bart(u + bart(x))", "bart(u + bart(x))", "cannot be inside another bart\\(\\), as in '%s'")))
     expect_error(fit(as.formula(paste("y ~ z +", case[1L], "+ (1 | g)"))),
                  sub("%s", quoted(case[2L]), case[3L], fixed = TRUE), info = case[1L])
+
+  expect_error(fit(y ~ -bart(x) + z), "cannot be subtracted, as in '-bart(x)'", fixed = TRUE)
+
+  # update() takes a bart() out before the fit, however it is spelled, and what
+  # is subtracted after a bart() is not bart()
+  two <- fit(y ~ z + bart(x) + dbarts::bart(u) + (1 | g))
+  expect_equal(formula(two), y ~ z + bart(x) + dbarts::bart(u) + (1 | g))
+  expect_identical(colnames(update(two, . ~ . - dbarts::bart(u))$bartData@x), "x")
+  expect_identical(colnames(update(two, . ~ . - bart(x))$bartData@x), "u")
+  expect_identical(colnames(update(two, . ~ . - bart(x) + bart(z))$bartData@x), c("u", "z"))
+  expect_equal(unname(predict(two, d[1:5, ])), unname(extract(two)[1:5, ]))
+  expect_identical(colnames(fit(y ~ z + u + bart(x) - u)$X), "z")
 
   # what is written as a sum is read as before, bart() in parentheses included
   base <- fit(y ~ z + bart(log(x)) + (1 | g))

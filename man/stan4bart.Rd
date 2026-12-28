@@ -64,7 +64,8 @@ stan4bart(formula,
   component. \code{bart()} takes only the predictors; settings for its trees go
   in \code{bart_args}. It is a term of its own, added to the others: inside
   another function, as in \code{log(bart(x))}, beside \code{:}, \code{*},
-  \code{/} or \code{^}, or in a group term it stops the fit. To transform a
+  \code{/} or \code{^}, or in a group term it stops
+  the fit, and so does subtracting it. To transform a
   predictor write \code{bart(log(x))}, and for an interaction put both
   predictors in one \code{bart(x + u)}, whose trees can split on either. A
   column of the data named \code{bart} is a term like any other. \code{dbarts::bart()} is \code{bart()}; another fitting
