@@ -29,8 +29,9 @@ reproducibilityValues <- function() {
   pinned <- setup$pinned
   list(
     # This fit takes its range and start from lme4's fit, the default with a
-    # group term, and is the one kept so to show a change there. Another build
-    # of lme4, against another Eigen, can move it in its last digits.
+    # group term, as the lasso() fit and the binary ones do, so a change there
+    # shows in them. Another build of lme4, against another Eigen, can move
+    # them in their last digits.
     continuous = pinned(fit(y ~ bart(. - g.1 - g.2 - X4 - z - yb) + X4 + z + (1 + X4 | g.1) + (1 | g.2), 1L)),
     binary_thinned = pinned(fit(yb ~ bart(. - g.1 - g.2 - X4 - z - y) + X4 + z + (1 | g.1), 1L,
                                 skip = c(bart = 2L, parametric = 1L))),
