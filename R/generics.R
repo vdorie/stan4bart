@@ -651,7 +651,19 @@ extract.stan4bartFit <-
             dimnames = list(rownames(Sigma[[1L]][[j]]), colnames(Sigma[[1L]][[j]]),
                             iterations = NULL, chains = dimnames(thetas)[[3L]]))
     })
-    names(result) <- names(Sigma[[1L]])
+    # one matrix for each term of the formula, with diag(x | g)'s variances on
+    # its diagonal
+    terms <- written_group_terms(object$reTrms)
+    result <- lapply(unname(terms), function(parts) {
+      if (length(parts) == 1L) return(result[[parts]])
+      p <- length(parts)
+      columns <- unlist(object$reTrms$cnms[parts], use.names = FALSE)
+      variances <- array(0, c(p, p, dim(result[[1L]])[3:4]),
+                         dimnames = c(list(columns, columns), dimnames(result[[1L]])[3:4]))
+      for (k in seq_len(p)) variances[k, k, , ] <- result[[parts[k]]]
+      variances
+    })
+    names(result) <- if (anyDuplicated(names(terms))) make.names(names(terms), unique = TRUE) else names(terms)
   } else if (type == "sigma") {
     # test that this exists is above
     result <- get_samples(object[[draws]][sigma_parameters,,,drop = FALSE],

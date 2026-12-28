@@ -40,8 +40,8 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
   # Create a single frame that has data for the whole formula
   # in the formula's own environment, where an offset or a transformation finds
   # the variables the user's formula named, as the fit read them
-  # a fit saved by an earlier version may hold a term no longer read
-  refuse_covariance_terms(formula(object))
+  if (is.null(object$formula_written) && length(object$reTrms) > 0L)
+    refuse_old_covariance_terms(formula(object))
   # The terms give which variables the right-hand side has, so that a response
   # the formula also subtracts there, as in y ~ . - y, is not one of them.
   # The fit's terms carry what a data-dependent transformation, as poly(x, 3)
@@ -159,7 +159,7 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
       mf.random <- with_taken_rows(mf.random, taken, by_name = TRUE)
       result$na.action.random <- attr(mf.random, "na.action")
     }
-    termvars <- unique(unlist(lapply(findbars(form.random), function(x) all.vars(x[[2]]))))
+    termvars <- unique(unlist(lapply(findbars(form.random), function(x) all.vars(bar_of(x)[[2L]]))))
     for (fn in Reduce(intersect, list(names(orig.random.cntr), termvars, names(mf.random)))) {
       if (!is.factor(mf.random[[fn]])) 
         mf.random[[fn]] <- factor(mf.random[[fn]])

@@ -175,7 +175,8 @@
       predictors by predictors by samples (by chains too when
       \code{combine_chains} is \code{FALSE}). Several terms on one grouping factor are independent, so each has its own; they
       are named as in \code{lme4::VarCorr()}, \code{g} and \code{g.1} for
-      \code{(x || g)}
+      \code{(x || g)}. \code{diag(x | g)} is one term, its matrix zero off the
+      diagonal
       \item \code{"parametric"} - raw matrix or array of the parametric
       part's draws, one row for each parameter: the \code{parametric}
       component of the fit. Until 0.0-13 this type was \code{"stan"}, which

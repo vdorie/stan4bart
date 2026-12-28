@@ -302,6 +302,14 @@ group_factor_terms <- function(reTrms)
   setNames(lapply(seq_along(reTrms$flist), function(i) which(attr(reTrms$flist, "assign") == i)),
            names(reTrms$flist))
 
+# The positions in cnms of the parts of each group term of the formula, by the
+# term's grouping factor: one part for each term but diag(x | g), which has one
+# for each of its columns. A fit saved by 0.0-13 has a part for each term.
+written_group_terms <- function(reTrms) {
+  term <- reTrms$term %ORifNULL% seq_along(reTrms$cnms)
+  setNames(unname(split(seq_along(term), term)), names(reTrms$cnms)[!duplicated(term)])
+}
+
 # The count of levels of each group term's grouping factor, in the order of the
 # terms.
 group_term_levels <- function(reTrms)

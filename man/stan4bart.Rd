@@ -70,12 +70,16 @@ stan4bart(formula,
   will be added as parametric, hierarchical varying intercepts and slopes. All
   other terms will be added as fixed effects. A \code{|} inside a function
   other than \code{bart()}, as in \code{I(u | v)} or \code{as.numeric(u | v)},
-  is R's \dQuote{or} and makes no group term. \pkg{lme4}'s covariance functions,
-  as in \code{diag(x | g)}, \code{us(x | g)}, \code{cs(x | g)} and
-  \code{ar1(x | g)}, are not read and stop the fit: for \code{us} write
-  \code{(x | g)}, and for \code{diag} write \code{(x || g)}, which gives the
-  same model where each predictor is a single column of numbers; for a factor it
-  does not. A fixed-effect formula without an
+  is R's \dQuote{or} and makes no group term. Of \pkg{lme4}'s
+  covariance functions, \code{us(x | g)} is \code{(x | g)}, and
+  \code{diag(x | g)} gives each column of the term, the intercept and each
+  column of a factor or of \code{poly()} included, a variance of its own and
+  no correlation; neither needs a version of \pkg{lme4} that has them. \code{(x || g)}
+  is the same model where each predictor is a single column of numbers, but
+  keeps the columns of a factor correlated. \code{cs(x | g)},
+  \code{ar1(x | g)} and \code{diag(x | g, hom = TRUE)} have no counterpart
+  and stop the fit, as does a group term without a predictor, such as
+  \code{(0 | g)}. A fixed-effect formula without an
   intercept that holds a factor as a main effect, as in \code{0 + f}, is fit as
   if it had one, with the intercept column dropped: the BART component carries
   the overall level, so \code{0 + f} and \code{f} give the same fit. For the same
@@ -489,7 +493,9 @@ stan4bart(formula,
   \code{decov(regularization = 1, concentration = 1, shape = 1, scale = 1,
   autoscale = TRUE)}, the default and the only choice; a prior of another kind,
   such as \code{student_t()} or \code{lkj()}, is refused. \code{shape},
-  \code{scale} and \code{autoscale} take one value, or one for each group term.
+  \code{scale} and \code{autoscale} take one value, or one for each group term,
+  where \code{(x || g)} counts as a term for each of its parts and
+  \code{diag(x | g)} as one for each of its columns.
   Of the terms with two or more columns, \code{regularization} takes one value or
   one for each, and \code{concentration} one or one for each column. The terms
   are in the order in which \code{print} of the fit shows them.
@@ -1106,7 +1112,8 @@ stan4bart(formula,
   be a named list, with effects for each grouping factor, those of all of its
   terms together}
   \item{\code{Sigma}}{samples of covariance of random effects; also a named list
-  with one element for each group term, two for \code{(x || g)}}
+  with one element for each group term, two for \code{(x || g)} and one, with
+  zeros off its diagonal, for \code{diag(x | g)}}
   \item{\code{fixef}}{samples of the fixed effects, or unmodeled coefficients}
   \item{\code{callback}}{samples returned by an optional callback function}
   
@@ -1123,7 +1130,8 @@ stan4bart(formula,
   \item{\code{prior_covariance}}{the prior on the covariances of the group
   effects, as the list \code{decov} makes, for a model with group terms. It also
   holds \code{predictor_center} and \code{predictor_scale}, lists with one
-  element for each group term: for each column of the term, the value the prior
+  element for each group term, or for each column of a \code{diag(x | g)}: for
+  each column of the term, the value the prior
   took off it and the one it divided it by, 0 and 1 for a column read as it is}
   \item{\code{mixing}}{named vector of the split R-hats of the checked
   quantities: \code{sigma}, one \dQuote{\var{group} sd} per grouping factor,

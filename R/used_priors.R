@@ -53,6 +53,8 @@ used_covariance_prior <- function(prior, group, group_readings)
              names(group$Ztlist))
   prior$predictor_center <- by_term("from")
   prior$predictor_scale <- by_term("unit")
+  # which of these are single columns of a diag() term, if any
+  if (any(group$diagonal)) prior$diagonal <- group$diagonal
   prior
 }
 
@@ -121,35 +123,42 @@ format_prior <- function(prior, of)
 
 # The lines that show the covariance prior: for each group term the call that
 # gives its prior, by the arguments the term reads, and the predictors as that
-# prior read them. A term of one column has no use for a regularization or a
-# concentration, nor one that is an intercept alone for an autoscale. A
-# predictor whose mean or sd is 0 or 1 up to rounding shows as read from or over
-# just that.
+# prior read them. diag(x | g) has a prior for each column, shown as one call.
+# A term of one column has no use for a regularization or a concentration, nor
+# one that is an intercept alone for an autoscale. A predictor whose mean or sd
+# is 0 or 1 up to rounding shows as read from or over just that.
 format_covariance_prior <- function(prior)
 {
   p <- lengths(prior$predictor_scale)
   t <- length(p)
   first <- cumsum(c(0L, ifelse(p > 1L, p, 0L)))
-  lines <- lapply(seq_len(t), function(i) {
-    values <- list(shape = rep_len(prior$shape, t)[i], scale = rep_len(prior$scale, t)[i])
+  # the columns of one diag() term follow each other under the term's name
+  by_column <- prior$diagonal %ORifNULL% logical(t)
+  starts <- !(by_column & duplicated(names(p)))
+  lines <- lapply(split(seq_len(t), cumsum(starts)), function(columns) {
+    i <- columns[1L]
+    values <- list(shape = rep_len(prior$shape, t)[columns], scale = rep_len(prior$scale, t)[columns])
     if (p[i] > 1L)
       values <- c(list(regularization = rep_len(prior$regularization, sum(p > 1L))[sum(p[seq_len(i)] > 1L)],
                        concentration = rep_len(prior$concentration, first[t + 1L])[first[i] + seq_len(p[i])]), values)
     arguments <- paste(names(values), "=", vapply(values, format_values, ""))
-    center <- prior$predictor_center[[i]]
-    scale <- prior$predictor_scale[[i]]
+    center <- unlist(unname(prior$predictor_center[columns]))
+    scale <- unlist(unname(prior$predictor_scale[columns]))
     center[abs(center) <= 1e-12 * scale] <- 0
     scale[abs(scale - 1) <= 1e-12] <- 1
-    if (!identical(names(scale), "(Intercept)")) arguments <- c(arguments, paste("autoscale =", rep_len(prior$autoscale, t)[i]))
+    scaled <- columns[!(p[columns] == 1L & names(scale)[seq_along(columns)] == "(Intercept)")]
+    if (length(scaled) > 0L)
+      arguments <- c(arguments, paste("autoscale =", format_values(rep_len(prior$autoscale, t)[scaled])))
     number <- function(x) vapply(x, format, "", digits = 3L)
     read <- ifelse(center == 0, names(center),
                    paste0("(", names(center), ifelse(center < 0, " + ", " - "), number(abs(center)), ")"))
     read <- paste0(read, ifelse(scale == 1, "", paste0(" / ", number(scale))))[center != 0 | scale != 1]
     if (length(read) > 5L) read <- c(read[1:5], paste("and", length(read) - 5L, "more"))
-    c(paste0("prior on (", names(p)[i], "): decov(", paste(arguments, collapse = ", "), ")"),
+    term <- if (by_column[i]) paste("each column of", names(p)[i]) else paste0("(", names(p)[i], ")")
+    c(paste0("prior on ", term, ": decov(", paste(arguments, collapse = ", "), ")"),
       if (length(read) > 0L) paste0("  predictors used: ", paste(read, collapse = ", ")))
   })
-  unlist(lines)
+  unlist(lines, use.names = FALSE)
 }
 
 format_priors <- function(fit)

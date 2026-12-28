@@ -280,6 +280,8 @@ refuse_covariance_autoscale <- function(prior_covariance) {
 refuse_covariance_prior_lengths <- function(prior_covariance, reTrms) {
   if (length(reTrms) == 0L) return(invisible())
   terms <- names(reTrms$Ztlist)
+  by_column <- reTrms$diagonal
+  terms[by_column] <- paste(unlist(reTrms$cnms[by_column]), "in", terms[by_column])
   p <- lengths(reTrms$cnms)
   wide <- p > 1L
   check <- function(fields, count, of, terms) for (field in fields) {

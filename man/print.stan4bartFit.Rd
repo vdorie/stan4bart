@@ -36,7 +36,8 @@
   \code{normal(location = 5, scale = 1), cut off below 0}. For a group term, the second
   line gives each predictor as the prior read it: \code{(age - 45.2) / 10.3} is
   \code{age} from its mean and over its standard deviation. A predictor that is not
-  on that line was read as it is.
+  on that line was read as it is. \code{diag(x | g)}, whose columns each have
+  a prior, shows them together.
 
   Both \code{print} and \code{summary} examine
   \code{object$adaptation$mean_leapfrog}, the mean number of leapfrog

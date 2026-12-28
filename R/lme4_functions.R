@@ -59,8 +59,7 @@ glFormula <- function(formula, data = NULL, subset, weights,
     checkCtrlLevels(cstr, control[[cstr]])
     denv <- checkFormulaData(formula, data,
                              checkLHS = control$check.formula.LHS == "stop")
-    mc$formula <- formula <- write_out_dot(as.formula(formula, env = denv), data)
-    refuse_covariance_terms(formula)
+    mc$formula <- formula <- read_group_terms(write_out_dot(as.formula(formula, env = denv), data))
     m <- match(c("data", "subset", "weights", "na.action", "offset", 
                  "mustart", "etastart"),
                names(mf), 0L)
@@ -613,6 +612,14 @@ mkReTrms <- function (bars, fr, drop.unused.levels=TRUE,
           term.names <- term.names[ord]
       }
   }
+  # diag(x | g) is the model of a term for each of its columns
+  diagonal <- vapply(bars[ord], is_diag_term, NA, USE.NAMES = FALSE)
+  columns <- ifelse(diagonal, lengths(lapply(blist, `[[`, "cnms")), 1L)
+  term <- rep(seq_along(blist), columns)
+  blist <- unlist(Map(split_block, blist, columns), recursive = FALSE)
+  nl <- rep(nl, columns)
+  term.names <- rep(term.names, columns)
+  names(blist) <- names(nl) <- barnames(bars[ord])[term]
   Ztlist <- lapply(blist, `[[`, "sm")
   Zt <- do.call(rbind, Ztlist)
   names(Ztlist) <- term.names
@@ -683,7 +690,24 @@ mkReTrms <- function (bars, fr, drop.unused.levels=TRUE,
   ll$Ztlist <- Ztlist
   ll$nl <- nl
   ll$ord <- ord
+  # which term of the formula each of these belongs to, and whether as one of
+  # diag()'s columns
+  ll$term <- term
+  ll$diagonal <- diagonal[term]
   ll
+}
+
+# A block of mkBlist() as 'n' blocks, one for each of its columns, or as it is
+# for an n of 1.
+split_block <- function(block, n)
+{
+  if (n == 1L) return(list(block))
+  lapply(seq_len(n), function(j) {
+    block$sm <- block$sm[seq.int(j, by = n, length.out = block$nl), , drop = FALSE]
+    block$cnms <- block$cnms[j]
+    block$numeric <- block$numeric[j]
+    block
+  })
 }
 
 makeOp <- function(x, y, op=NULL)
@@ -826,7 +850,7 @@ findbars_x <- function(term,
   
   fbx <- function(term) {
     if (is.name(term) || !is.language(term) || !holds_terms(term)) return(NULL)
-    if (list(term[[1]]) %in% lapply(specials,as.name)) {
+    if (is_diag_term(term) || list(term[[1]]) %in% lapply(specials,as.name)) {
       if (debug) cat("special: ",deparse(term),"\n")
       return(term)
     }
@@ -1042,6 +1066,7 @@ sub_specials <- function (term,
                         keep_args = c(2L, 2L, NA_integer_)) {
   if (is.name(term) || !is.language(term) || !holds_terms(term))
     return(term)
+  term <- bar_of(term)
   for (i in seq_along(specials)) {
     if (is.call(term) && term[[1]] == as.name(specials[i])) {
       if (is.na(keep_args[i])) {
@@ -1164,11 +1189,12 @@ if (getRversion() < "4.0.0") {
 
 
 barnames <- function (bars) 
-  vapply(bars, function(x) deparse1(x[[3]]), "")
+  vapply(bars, function(x) deparse1(bar_of(x)[[3]]), "")
 
 mkBlist <- function(x,frloc, drop.unused.levels=TRUE,
                     reorder.vars=FALSE, sparse = NULL)
 {
+  x <- bar_of(x)
   frloc <- factorize(x,frloc)
   ff0 <- replaceTerm(x[[3]], quote(`:`), quote(`%i%`))
   ff <- try(eval(substitute(makeFac(fac),
@@ -1245,11 +1271,13 @@ doCheck <- function (x)
 }
 
 # Whether a call's arguments are terms of a formula, in which a bar makes a
-# group term: a formula operator, or bart(), which is read for its terms.
+# group term: a formula operator, bart(), which is read for its terms, or diag()
+# of a bar.
 # Inside any other function's arguments, as in I(u | v), a bar is R's "or".
 holds_terms <- function(term)
   is.call(term) && is.symbol(term[[1L]]) &&
-    as.character(term[[1L]]) %in% c("~", "+", "-", "*", ":", "/", "^", "%in%", "(", "|", "||", "bart")
+    (as.character(term[[1L]]) %in% c("~", "+", "-", "*", ":", "/", "^", "%in%", "(", "|", "||", "bart") ||
+       is_diag_term(term))
 
 # Whether a call is a term of its own, as x[i], m[, 1] or ifelse(a, b, c), whose
 # arguments are no terms of the formula: one that is no formula operator and
@@ -1257,30 +1285,79 @@ holds_terms <- function(term)
 is_one_term <- function(term)
   is.call(term) && !holds_terms(term) && "bart" %not_in% called_names(term)
 
-# Stops on a term of lme4's covariance functions, a call of one of them around
-# a bar, which stan4bart does not read. The walk is over the formula's terms,
-# bart() included; a call of one of these names without a bar is R's or the
-# user's own.
-refuse_covariance_terms <- function(term) {
-  if (!is.call(term)) return(invisible())
-  if (is.symbol(term[[1L]]) && as.character(term[[1L]]) %in% c("diag", "us", "cs", "ar1")) {
-    for (argument in as.list(term)[-1L]) {
-      while (is.call(argument) && identical(argument[[1L]], quote(`(`))) argument <- argument[[2L]]
-      if (!is.call(argument) || !(identical(argument[[1L]], quote(`|`)) || identical(argument[[1L]], quote(`||`))))
-        next
-      name <- as.character(term[[1L]])
-      written <- function(bar) paste0("(", deparse1(argument[[2L]]), " ", bar, " ", deparse1(argument[[3L]]), ")")
-      stop("stan4bart does not read lme4's covariance functions, as in '", deparse1(term), "'; ",
-           switch(name,
-                  diag = paste0("write ", written("||"), " instead, which gives the same model where each ",
-                                "predictor is a single column of numbers; for a factor it does not"),
-                  us = paste0("write ", written("|"), " instead"),
-                  paste0("there is no counterpart of ", name, "()")),
-           call. = FALSE)
-    }
+without_parens <- function(term) {
+  while (is.call(term) && identical(term[[1L]], quote(`(`))) term <- term[[2L]]
+  term
+}
+
+# A call of one of lme4's covariance functions around a bar, with or without a
+# package in front, as a list of the function's 'name', the 'bar' and the 'rest'
+# of its arguments; NULL for anything else. A call of one of these names without
+# a bar is R's or the user's own.
+covariance_call <- function(term) {
+  if (!is.call(term)) return(NULL)
+  head <- term[[1L]]
+  if (is.call(head) && length(head) == 3L && as.character(head[[1L]]) %in% c("::", ":::")) head <- head[[3L]]
+  name <- as.character(head)
+  if (!is.symbol(head) || name %not_in% c("diag", "us", "cs", "ar1")) return(NULL)
+  arguments <- lapply(as.list(term)[-1L], without_parens)
+  bar <- which(vapply(arguments, isBar, NA))
+  if (length(bar) == 0L) return(NULL)
+  list(name = name, bar = arguments[[bar[1L]]], rest = as.list(term)[-1L][-bar[1L]])
+}
+
+# Whether a term is diag() of a bar, the one covariance function that
+# read_group_terms() leaves in a formula.
+is_diag_term <- function(term)
+  is.call(term) && length(term) == 2L && identical(term[[1L]], quote(diag)) && isBar(term[[2L]])
+
+# The bar of a group term.
+bar_of <- function(term) if (is_diag_term(term)) term[[2L]] else term
+
+# A formula with its group terms in the forms the readers below know: a bar, for
+# us(x | g) and (x | g); a double bar; and diag(x | g). I() around a covariance
+# function has no effect, and a double bar inside one is a double bar alone, as
+# lme4 has both. What stan4bart has no model for stops.
+read_group_terms <- function(formula)
+{
+  read <- function(term) {
+    if (!is.call(term)) return(term)
+    if (identical(term[[1L]], quote(I)) && length(term) == 2L && !is.null(covariance_call(without_parens(term[[2L]]))))
+      return(read(without_parens(term[[2L]])))
+    covariance <- covariance_call(term)
+    if (!is.null(covariance)) return(read_covariance(covariance, term))
+    if (holds_terms(term))
+      for (i in seq_along(term)[-1L]) if (is.call(term[[i]])) term[[i]] <- read(term[[i]])
+    term
   }
-  if (holds_terms(term)) for (argument in as.list(term)[-1L]) refuse_covariance_terms(argument)
-  invisible()
+  read_covariance <- function(covariance, term) {
+    written <- paste0("'", deparse1(term), "'")
+    if (covariance$name %in% c("cs", "ar1"))
+      stop("stan4bart has no counterpart of lme4's ", covariance$name, "(), as in ", written,
+           "; it reads (x | g), (x || g), us(x | g) and diag(x | g)", call. = FALSE)
+    rest <- covariance$rest
+    if (covariance$name == "diag" && identical(names(rest), "hom")) {
+      if (isTRUE(rest$hom))
+        stop("stan4bart has no counterpart of 'hom = TRUE', one variance for all columns, as in ", written,
+             "; diag(x | g) gives each column its own", call. = FALSE)
+      if (isFALSE(rest$hom)) rest <- list()
+    }
+    if (length(rest) > 0L)
+      stop(covariance$name, "() takes one group term, as in ", covariance$name, "(x | g), and no other argument",
+           if (covariance$name == "diag") " than hom = FALSE", "; the formula has ", written, call. = FALSE)
+    if (covariance$name == "us" || identical(covariance$bar[[1L]], quote(`||`))) call("(", covariance$bar)
+    else call("diag", covariance$bar)
+  }
+  formula[[length(formula)]] <- read(formula[[length(formula)]])
+  formula
+}
+
+# Stops on a fit saved by 0.0-13 whose formula has one of lme4's covariance
+# functions, which that version read as (x | g) whatever the function's name.
+refuse_old_covariance_terms <- function(formula) {
+  if (!identical(read_group_terms(formula), formula) || any(vapply(findbars(formula), is_diag_term, NA)))
+    stop("this fit has one of lme4's covariance functions in its formula, which the version of stan4bart that made it ",
+         "read as (x | g); fit the model again", call. = FALSE)
 }
 
 nobars_ <- function (term) 

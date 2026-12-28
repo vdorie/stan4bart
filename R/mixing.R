@@ -78,12 +78,13 @@ fit_mixing <- function(object)
   if (any(startsWith(parameters, "theta_L."))) {
     Sigmas <- extract(object, "Sigma", combine_chains = FALSE)
     cnms <- object$reTrms$cnms
+    groups <- names(written_group_terms(object$reTrms))
     for (j in seq_along(Sigmas)) {
       Sigma <- Sigmas[[j]]
-      group <- names(cnms)[j]
+      group <- groups[j]
       several <- sum(lengths(cnms[names(cnms) == group])) > 1L
       for (k in seq_len(dim(Sigma)[1L])) {
-        label <- paste0(group, " sd", if (several) paste0(" ", cnms[[j]][k]))
+        label <- paste0(group, " sd", if (several) paste0(" ", rownames(Sigma)[k]))
         result[label] <- split_rhat(matrix(sqrt(Sigma[k, k, , ]), dim(Sigma)[3L], dim(Sigma)[4L]))
       }
     }
