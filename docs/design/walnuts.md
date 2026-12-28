@@ -111,7 +111,9 @@ Gaussian likelihood `-n*log(actual_aux) - 0.5*lambda*sum_i w_i*(y_i-eta_i)^2` wi
 `eta = offset_ + X*beta + Z*b` (Z sparse, CSR); Normal(0,1) priors on `z_beta` (under every prior but a flat one)/`z_b`/`z_T`; Beta(a1,a2) onion-regularization priors on `rho`;
 Gamma priors on `zeta`/`tau`; the matching logit/log constraint Jacobians added by
 hand exactly where Stan's `transformed parameters` block would add them
-automatically. **The weighted-normalizer quirk**: the likelihood's normalizing term
+automatically. `zeta`'s gamma shapes, decov's `concentration`, are read block after block, a value
+for each column of the blocks of several (2026-12-28); continuous.stan, and rstanarm
+2.32.2 still, gives every block the first values. **The weighted-normalizer quirk**: the likelihood's normalizing term
 is `-n*log(actual_aux)`, NOT `-sum(w)*log(actual_aux)`, even in the weighted case -
 continuous.stan's deliberate choice.
 continuous.stan counted every row, those of weight 0 among them, which drew sigma too

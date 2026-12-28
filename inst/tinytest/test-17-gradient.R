@@ -23,6 +23,9 @@
 #       the units of its own design.
 #   (g) RESIDUAL SD'S PRIOR: under a normal or student_t prior with a location
 #       the target holds the prior's density at sigma on both sides of it.
+#   (h) COVARIANCE PRIOR: each group term is given its own shape, scale,
+#       regularization and concentration, terms of one column between the
+#       others or not.
 #
 # A second proof used to live here - a cross-check of value(mine) against
 # Stan's own log_prob<false, true> at the same points (constant-difference
@@ -60,6 +63,11 @@ make_fixtures <- function() {
   nc2 <- list(nc = 2L, group = g1, slopes = s1)
   nc3 <- list(nc = 3L, group = g1, slopes = s2)
   nc1b <- list(nc = 1L, group = g2, slopes = NULL)
+  # terms of 2, 1 and 3 columns, no two values of their prior alike
+  own_priors <- list(c(nc2, shape = 1.5, scale = 0.7, regularization = 2.5, list(concentration = c(0.6, 4))),
+                     c(nc1b, shape = 0.8, scale = 1.6),
+                     c(replace(nc3, "group", list(g2)), shape = 3, scale = 1.3, regularization = 0.7,
+                       list(concentration = c(5, 1.7, 0.9))))
 
   list(
     fe          = list(is_binary = FALSE, data = build_stan_data(N, X, yc, list(), FALSE)),
@@ -108,7 +116,8 @@ make_fixtures <- function() {
     # every y 1, far in the tail, under a flat prior
     logit_tail  = list(is_binary = TRUE, data = build_stan_data(N, X, rep(1, N), list(), TRUE, is_logit = TRUE,
                                                                 offset = rep(40, N), prior_dist = 0L,
-                                                                coef_coordinate_scale = c(2.5, 0.4)))
+                                                                coef_coordinate_scale = c(2.5, 0.4))),
+    own_priors  = list(is_binary = FALSE, data = build_stan_data(N, X, yc, own_priors, FALSE))
   )
 }
 
@@ -846,4 +855,51 @@ local({
     }, 0)
     expect_equal(rest, rep(rest[1L], length(rest)), tolerance = 1e-10, info = nm)
   }
+})
+
+# ---- (h) COVARIANCE PRIOR --------------------------------------------------
+# Against the same target with every shape, regularization and concentration 1,
+# the value holds each term's own: shape - 1 times the log of its tau,
+# concentration - 1 of each of its columns times the log of that column's zeta,
+# and regularization - 1 times the logs of the partial correlations' Beta
+# densities, log(rho (1 - rho)) for its first and log(1 - rho) for the others.
+# Its own scale multiplies its factor and its effects.
+local({
+  d <- fixtures$own_priors$data
+  ones <- d
+  for (field in c("shape", "regularization", "concentration")) ones[[field]][] <- 1
+  unscaled <- d
+  unscaled$scale[] <- 1
+  # PRECONDITION: no term's values are another's
+  for (field in c("shape", "scale", "regularization", "concentration"))
+    expect_identical(anyDuplicated(d[[field]]), 0L, info = field)
+  expect_identical(d$p, c(2L, 1L, 3L))
+
+  sizes <- c(before = num_coef_coordinates(d) + d$q + len_z_T(d), rho = sum(d$p) - d$t,
+             zeta = d$len_concentration, tau = d$t, aux = 1L)
+  part <- factor(rep(names(sizes), sizes), names(sizes))
+  for (pt in 1:3) {
+    par <- gen_point(d, 23L * pt)
+    free <- split(par, part)
+    log_rho <- plogis(free$rho, log.p = TRUE)
+    log_rest <- plogis(-free$rho, log.p = TRUE)
+    expected <- sum((d$shape - 1) * free$tau) + sum((d$concentration - 1) * free$zeta) +
+      # the first of these for the pair, the other two for the three
+      sum((d$regularization - 1) * c(log_rho[1L] + log_rest[1L], log_rho[2L] + sum(log_rest[2:3])))
+    expect_equal(C_grad(d, par)$value - C_grad(ones, par)$value, expected, tolerance = 1e-10, info = pt)
+
+    own <- C_row(d, par, FALSE)$row
+    unit <- C_row(unscaled, par, FALSE)$row
+    ratio <- function(name) unname((own / unit)[startsWith(names(own), name)])
+    expect_equal(ratio("theta_L"), rep(d$scale, d$p * (d$p + 1L) / 2L), tolerance = 1e-12, info = pt)
+    expect_equal(ratio("b."), rep(d$scale, d$p * d$l), tolerance = 1e-12, info = pt)
+  }
+
+  # a value too few or too many is refused, not read past
+  for (field in c("shape", "scale", "regularization", "concentration"))
+    for (values in list(d[[field]][-1L], c(d[[field]], 1))) {
+      wrong <- d
+      wrong[[field]] <- values
+      expect_error(C_grad(wrong, par), "must hold one value per block", info = field)
+    }
 })

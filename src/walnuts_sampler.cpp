@@ -65,7 +65,7 @@ namespace stan4bart {
 // ---- shared ParametricModel builder ---------------------------------------
 // Reads the marshaled Stan data list (a named R list, the same one
 // continuous_model consumes) and replicates init.cpp's transformed-data
-// derivations (len_z_T, len_rho, delta).
+// derivations (len_z_T, len_rho).
 
 namespace {
 
@@ -106,6 +106,11 @@ vector_d getEigenVec(SEXP list, const char* name) {
   else if (TYPEOF(e) == INTSXP)  for (R_xlen_t i = 0; i < len; ++i) out(i) = INTEGER(e)[i];
   else Rf_error("stan data field '%s' not numeric", name);
   return out;
+}
+
+std::vector<double> getDoubleVec(SEXP list, const char* name) {
+  const vector_d values = getEigenVec(list, name);
+  return std::vector<double>(values.data(), values.data() + values.size());
 }
 
 std::vector<int> getIntVec(SEXP list, const char* name) {
@@ -194,8 +199,17 @@ ParametricModel buildParametricModel(SEXP dataExpr) {
   if (pm.t > 0) {
     pm.re_scale  = getEigenVec(dataExpr, "scale");
     pm.tau_shape = getEigenVec(dataExpr, "shape");
-    vector_d reg = getEigenVec(dataExpr, "regularization");
-    pm.regularization = std::vector<double>(reg.data(), reg.data() + reg.size());
+    pm.regularization = getDoubleVec(dataExpr, "regularization");
+    pm.delta = getDoubleVec(dataExpr, "concentration");
+    // finalize() and eval() walk the last two block after block, past the
+    // blocks of one column
+    size_t numWide = 0, numWideColumns = 0;
+    for (int p_i : pm.p) if (p_i > 1) { ++numWide; numWideColumns += static_cast<size_t>(p_i); }
+    if (pm.re_scale.size() != pm.t || pm.tau_shape.size() != pm.t ||
+        pm.regularization.size() != numWide || pm.delta.size() != numWideColumns ||
+        pm.len_concentration != static_cast<int>(numWideColumns))
+      Rf_error("stan data fields 'scale' and 'shape' must hold one value per block, 'regularization' one "
+               "per block of several columns and 'concentration' one per column of those");
 
     // the blocks' p_i x p_i maps, column-major, one after another
     const vector_d maps = getEigenVec(dataExpr, "effect_map");
@@ -216,14 +230,9 @@ ParametricModel buildParametricModel(SEXP dataExpr) {
   for (int i = 0; i < pm.t; ++i) len_var_group += pm.p[i];
   pm.len_rho = len_var_group - pm.t;
 
-  vector_d concentration = pm.len_concentration > 0 ? getEigenVec(dataExpr, "concentration") : vector_d();
   pm.len_z_T = 0;
-  pm.delta.clear();
-  for (int i = 0; i < pm.t; ++i) {
-    if (pm.p[i] > 1)
-      for (int j = 0; j < pm.p[i]; ++j) pm.delta.push_back(concentration[j]);
+  for (int i = 0; i < pm.t; ++i)
     for (int j = 2; j < pm.p[i]; ++j) pm.len_z_T += pm.p[i] - 1;
-  }
 
   pm.Zw = getEigenVec(dataExpr, "w");
   pm.Zv = getIntVec(dataExpr, "v");
