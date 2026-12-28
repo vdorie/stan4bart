@@ -54,6 +54,11 @@
             both components; \code{store = "trees"} or \code{keep_fits = FALSE}
             replace \code{keepTrainingFits = FALSE}. \code{k} given with
             \code{leaf.prior} is refused in the words \pkg{dbarts} uses.
+      \item \code{n.cuts} in \code{bart_args} can give its values by name, as
+            in \code{n.cuts = c(x1 = 10, .default = 100)}. A name that no
+            predictor has, and a predictor left without a value, stop the fit.
+            0.0-13 ignored the names and used the values in order, repeating
+            them if there were too few.
       \item \code{prior = student_t(df)} now needs \code{df} of at least 1.
             A smaller \code{df}, including one passed through \code{stan_args} as in 0.0-13
             (\code{stan_args = list(prior = student_t(0.5))}), stops with

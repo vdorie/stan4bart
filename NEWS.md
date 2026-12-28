@@ -213,6 +213,12 @@
 * An entry of `bart_args` without a name (`bart_args = list(5)`) is now an
   error, where it was dropped silently.
 
+* `n.cuts` in `bart_args` can give its values by name, as in
+  `n.cuts = c(x1 = 10, .default = 100)`, and is read as `dbarts::bart()` reads
+  it: a name that no predictor has, and a predictor left without a value, stop
+  the fit. 0.0-13 ignored the names and used the values in order, repeating
+  them if there were too few.
+
 * A missing (`NA`) weight in `test` data now stops the fit, naming the rows
   (a row dropped for a missing predictor does not count), where its
   predictive draws were `NaN` with a warning. Under `na.omit` and `na.exclude`

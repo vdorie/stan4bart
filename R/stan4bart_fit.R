@@ -54,9 +54,17 @@ sampled_model <- function(object) {
   object
 }
 
-# one whole positive cut count per BART column, from one count or one per column
-resolve_n_cuts <- function(n.cuts, n.cols)
+# one whole positive cut count per column of 'x', the BART design, from one count, one
+# per column, or counts by name as dbarts reads them, a .default for the rest
+resolve_n_cuts <- function(n.cuts, x)
 {
+  n.cols <- ncol(x)
+  if (!is.null(names(n.cuts))) {
+    if (!is.numeric(n.cuts) || !all(is.finite(n.cuts)) || any(n.cuts < 1) ||
+        any(n.cuts != round(n.cuts)))
+      stop("'n.cuts' must contain only positive integers", call. = FALSE)
+    n.cuts <- dbarts_internal("readCutCounts")(n.cuts, x)
+  }
   if (!is.numeric(n.cuts) || !all(is.finite(n.cuts)) ||
       !(length(n.cuts) %in% c(1L, n.cols)) ||
       any(n.cuts < 1) || any(n.cuts != round(n.cuts)))
@@ -942,7 +950,7 @@ stan4bart_fit <-
 
   # n.cuts lives on the data object; when not given, dbarts's default stands
   if ("n.cuts" %in% names(bart_args))
-    data.bart@n.cuts <- resolve_n_cuts(bart_args[["n.cuts"]], ncol(data.bart@x))
+    data.bart@n.cuts <- resolve_n_cuts(bart_args[["n.cuts"]], data.bart@x)
   if ("useQuantiles" %in% names(bart_args)) {
     use_quantiles <- bart_args[["useQuantiles"]]
     if (!is.logical(use_quantiles) || length(use_quantiles) != 1L || is.na(use_quantiles))

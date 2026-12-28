@@ -827,7 +827,9 @@ stan4bart(formula,
       required to use \code{\link[=stan4bart-generics]{predict}}
       \item \code{n.trees}, the number of trees, and \code{n.cuts} and
       \code{useQuantiles}, which place the cut points; each is a setting of
-      the model or the data and not of the control
+      the model or the data and not of the control. \code{n.cuts} is one
+      number, one for each column of the \code{bart} part, or values by name,
+      as in \code{n.cuts = c(x1 = 10, .default = 100)}
       \item the prior arguments of \code{\link[dbarts]{dbartsSpec}} -
       \code{leaf.prior} and the tree prior's \code{power}, \code{base} and
       \code{split.probs}. These are \emph{expressions},

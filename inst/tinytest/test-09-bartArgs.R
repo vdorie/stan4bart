@@ -257,6 +257,27 @@ for (bad in list(NA, "yes", c(TRUE, FALSE)))
 for (bad in list(0, -5, 2.5, NA, NA_real_, "20", c(1, 2), Inf))
   expect_error(fitWith(list(n.trees = 3, n.cuts = bad)), "'n.cuts'")
 
+# counts with names go by name, as in dbarts::bart(); a term's name is that of each of its
+# columns, and the .default is the rest's
+cutsOf <- function(formula, n.cuts) {
+  set.seed(21)
+  fit <- stan4bart(formula, df, cores = 1, verbose = -1L, chains = 1, warmup = 3, iter = 6,
+                   bart_args = list(n.trees = 3, n.cuts = n.cuts, keepTrees = TRUE))
+  list(cuts = stan4bart:::rebuild_bart_data(fit)@n.cuts, draws = fit$bart_train)
+}
+trees123 <- y ~ bart(X1 + X2 + X3) + X4 + (1 | g.1)
+expect_identical(cutsOf(trees123, c(X3 = 9, X1 = 2, X2 = 5)), cutsOf(trees123, c(2, 5, 9)))
+expect_identical(cutsOf(trees123, c(X2 = 5, .default = 30))$cuts, c(30L, 5L, 30L))
+expect_identical(cutsOf(y ~ bart(poly(X1, 2) + X2) + X4, c(`poly(X1, 2)` = 5, .default = 30))$cuts,
+                 c(5L, 5L, 30L))
+for (case in list(
+    list(c(X9 = 5, .default = 30), "cannot assign 'n.cuts': unrecognized variable name 'X9'"),
+    list(c(X1 = 5), "cannot assign 'n.cuts': missing values for columns 'X2', 'X3'"),
+    list(c(X1 = 5, 6, 7), "'n.cuts' names some values and not others"),
+    list(c(X1 = 0, .default = 30), "'n.cuts' must contain only positive integers"),
+    list(c(X1 = NA, .default = 30), "'n.cuts' must contain only positive integers"),
+    list(c(X1 = 2.5, .default = 30), "'n.cuts' must contain only positive integers")))
+  expect_error(fitWith(list(n.trees = 3, n.cuts = case[[1L]])), case[[2L]], fixed = TRUE)
 # a prior in bart_args is read where the call wrote it: stan4bart()'s own variables
 # (chains, iter, seed) do not stand for a user's, and the prior forms dbarts() reads
 # keep working
