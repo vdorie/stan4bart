@@ -560,9 +560,7 @@ stan4bart(formula,
   The order in which you write the columns of a term does not matter:
   \code{(age + dose | clinic)} and \code{(dose + age | clinic)} have the same
   prior. If you give \code{concentration} a value for each column, give them in
-  the order of the columns, the intercepts first. In \code{rstanarm} 2.32.2 the
-  prior of a term with three or more columns depends on their order, so its fits
-  of such terms differ from those here, even with the same \code{decov()}.
+  the order of the columns, the intercepts first.
 
   With \code{autoscale = TRUE} the prior does not depend on the units of the
   predictors in a group term, or on where their zero is. In

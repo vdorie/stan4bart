@@ -371,9 +371,8 @@
             \code{(x | g) + (x | h)},
             \code{decov(concentration = c(1, 1, 50, 50))} now gives each term
             its own values. Every term was given the first values, here 1
-            and 1, as rstanarm 2.32.2 does. Draws change for a fit
-            with two or more such terms and values that differ between them,
-            and for no other.
+            and 1. Draws change for a fit with two or more such terms and
+            values that differ between them, and for no other.
       \item The prior of a group term with three or more correlated columns,
             as in \code{(x + z | g)} or, with a factor of three or more
             levels, \code{(f | g)}, is now the one \code{decov()} describes,
@@ -381,10 +380,8 @@
             the standard deviation of the third column came from the second,
             and so on. The prior then ruled out some
             covariances that data can support, and \code{(x + z | g)} and
-            \code{(z + x | g)} gave different fits. rstanarm 2.32.2 has the
-            same fault, so its fits of such terms differ from these. Fits
-            change for terms with three or more correlated columns, and for
-            no others.
+            \code{(z + x | g)} gave different fits. Fits change for terms
+            with three or more correlated columns, and for no others.
       \item The warning that some predictors are on very different scales,
             which named a control argument \code{stan4bart} does not have, is
             gone. A warning now names a predictor of standard deviation under

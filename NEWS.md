@@ -744,9 +744,9 @@
 
 * With two or more group terms with correlated columns, as in
   `(x | g) + (x | h)`, `decov(concentration = c(1, 1, 50, 50))` now gives each
-  term its own values. Every term was given the first values, here 1 and 1, as
-  rstanarm 2.32.2 does. Draws change for a fit with two or more such
-  terms and values that differ between them, and for no other.
+  term its own values. Every term was given the first values, here 1 and 1.
+  Draws change for a fit with two or more such terms and values that differ
+  between them, and for no other.
 
 * The prior of a group term with three or more correlated columns, as in
   `(x + z | g)` or, with a factor of three or more levels, `(f | g)`, is now
@@ -755,9 +755,8 @@
   the second, of the fourth from the third, and so on. The prior then ruled
   out some covariances that data can support: a strong correlation between
   the third column and the first, say, where the second hardly varies between
-  groups. `(x + z | g)` and `(z + x | g)` gave different fits. rstanarm 2.32.2
-  has the same fault, so its fits of such terms differ from these. Fits
-  change for terms with three or more correlated columns, and for no others.
+  groups. `(x + z | g)` and `(z + x | g)` gave different fits. Fits change for
+  terms with three or more correlated columns, and for no others.
 
 * The warning that some predictors are on very different scales, which named a
   control argument `stan4bart` does not have, is gone. A warning now names a
