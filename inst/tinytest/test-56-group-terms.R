@@ -80,7 +80,20 @@ expect_identical(lapply(extract(two, "Sigma"), function(x) dimnames(x)[[1L]]),
                  list(g = c("(Intercept)", "x"), g.1 = "v", h = c("fa", "fb", "fc")))
 expect_equal(unname(predict(two, new)), unname(extract(two)[c(1L, 25L, 50L, 51L), ]))
 expect_identical(update(fit("(1 | h)"), . ~ . + diag(x | g))$reTrms$term, c(1L, 1L, 2L))
-expect_equal(formula(fit("us(x | g)")), y ~ x + bart(z) + (x | g))
+
+# formula() has each term as written, so update() takes it out, as lmer's does,
+# whatever its spelling, and a refit is the fit of the formula without it
+plain <- extract(fit("(1 | h)"))
+for (term in c("us(x | g)", "diag(x | g)", "I(diag(x | g))", "base::diag(x | g)", "diag(x || g)", "us(x || g)",
+               "diag(x | g, hom = FALSE)", "(x | g)")) {
+  a <- fit(paste(term, "+ (1 | h)"))
+  expect_equal(formula(a), as.formula(paste("y ~ x + bart(z) +", term, "+ (1 | h)")), info = term)
+  without <- update(a, as.formula(paste(". ~ . -", term)))
+  expect_identical(names(without$reTrms$cnms), "h", info = term)
+  expect_identical(extract(without), plain, info = term)
+  # the parts are read from the term, from the formula or from what is beside it
+  expect_equal(unname(predict(a, new)), unname(extract(a)[c(1L, 25L, 50L, 51L), ]), info = term)
+}
 
 # the prior: shape, scale and autoscale take one value for each column, and the
 # printed line shows the term as written

@@ -95,7 +95,7 @@ stan4bart <-
     formula <- stats::as.formula(formula, env = caller)
     gl_call$formula <- formula
   }
-  # dbarts::bart() is bart(); print() keeps the formula as written
+  # dbarts::bart() is bart(); the fit keeps the formula as written
   formula_written <- formula
   formula <- read_bart_calls(formula)
   if (!identical(formula, formula_written))
@@ -209,8 +209,12 @@ stan4bart <-
                   frame = glmod$fr, formula = glmod$formula, na.action = na_recorded,
                   call = mc, family, bartData)
   # print() shows the formula as it was written, its '.' with it, where
-  # formula() has it written out, as lm's does
-  result$formula_written <- stats::as.formula(formula_written)
+  # formula() has it written out, as lm's does. The terms of both are the
+  # user's, so that update() finds the one it is told to take out; what the
+  # parts are read from is kept beside them where it differs.
+  result$formula_written <- stats::as.formula(formula_written, env = environment(glmod$formula))
+  result$formula <- write_out_dot(result$formula_written, data)
+  if (!identical(result$formula, glmod$formula)) result$formula_read <- glmod$formula
   # What test and new rows need for the variables of the formula, for the
   # weights and for the offset argument, with the fit's values of what these
   # find outside the data, whatever has become of it since.

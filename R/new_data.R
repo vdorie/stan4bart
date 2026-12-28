@@ -41,7 +41,7 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
   # in the formula's own environment, where an offset or a transformation finds
   # the variables the user's formula named, as the fit read them
   if (is.null(object$formula_written) && length(object$reTrms) > 0L)
-    refuse_old_covariance_terms(formula(object))
+    refuse_old_covariance_terms(object$formula)
   # The terms give which variables the right-hand side has, so that a response
   # the formula also subtracts there, as in y ~ . - y, is not one of them.
   # The fit's terms carry what a data-dependent transformation, as poly(x, 3)
@@ -142,7 +142,7 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
     sparse <- !is.null(orig.random.levs) && max(lengths(orig.random.levs)) > 100
     orig.random.cntr <- get.orig.levs(object, FUN = contrasts, sparse = sparse, type = "random")
     
-    re.form <- reOnly(object$formula)
+    re.form <- reOnly(read_formula(object))
     
     newdata.random <- newdata
     

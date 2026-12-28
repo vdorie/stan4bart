@@ -1079,7 +1079,8 @@ stan4bart(formula,
   \item{\code{weights}}{weights vector or null}
   \item{\code{offset}}{offset vector or null}
   \item{\code{frame}}{joint model frame for all components}
-  \item{\code{formula}}{formula used to specify the model}
+  \item{\code{formula}}{formula used to specify the model, with any \code{.}
+  written out}
   \item{\code{na.action}}{supplied na.action; the default is recorded by
   its name, \code{"na.keepPredictors"}}
   \item{\code{call}}{original call}

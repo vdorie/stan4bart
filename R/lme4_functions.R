@@ -1730,6 +1730,12 @@ formula.stan4bartFit <- function(x, ...)
 
   if (is.null(formula <- x$formula)) {
     if (!grepl("stan4bart$", deparse(x$call[[1]]))) 
+# The formula a fit's parts are read from: its own with dbarts::bart() as
+# bart() and the group terms as read_group_terms() has them. A fit without one
+# beside its formula has it as its formula.
+read_formula <- function(x) if (is.null(x$formula_read)) x$formula else x$formula_read
+
+# The formula, or with a 'type' that part of the one read.
       stop("can't find formula stored in model frame or call")
     form <- as.formula(formula(x$call))
   }
@@ -1740,6 +1746,7 @@ formula.stan4bartFit <- function(x, ...)
     formula <- reOnly(formula, response = TRUE)
   } else if (type == "bart") {
     RHSForm(formula) <- allbart(nobars(RHSForm(formula)))
+  if (type != "all") formula <- read_formula(x)
   }
   
   formula

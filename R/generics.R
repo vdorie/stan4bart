@@ -751,7 +751,7 @@ extract.stan4bartFit <-
       if (!excluded) {
         reTrms <- object$reTrms
       } else {
-        reTrms <- mkReTrms(findbars(RHSForm(formula(object))), component_frame(na.action.random))
+        reTrms <- mkReTrms(findbars(RHSForm(read_formula(object))), component_frame(na.action.random))
         unseen_random <- Reduce(`|`, lapply(names(reTrms$flist), function(name)
           reTrms$flist[[name]] %not_in% levels(object$reTrms$flist[[name]])), FALSE)
       }
