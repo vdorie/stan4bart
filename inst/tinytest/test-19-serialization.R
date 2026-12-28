@@ -114,6 +114,28 @@ fit_kept <- function(df, chains = 3L, bart_args = list(), ...) {
 # predictions take their threads from the session when they run, at most 2 here
 options(mc.cores = 2L)
 
+# The rebuild leaves R's generator as it was, or with no seed where there was
+# none, so the first prediction that draws has the live fit's draws, as every
+# later one has.
+local({
+  fit <- fit_kept(df, chains = 2L)
+  new <- df[1:5, ]
+  new$g.1 <- factor("new")
+  for (type in c("ppd", "ev")) {
+    set.seed(3); live <- predict(fit, new, type = type)
+    read <- reload(fit)
+    for (time in c("first", "second")) {
+      set.seed(3); expect_identical(predict(read, new, type = type), live, info = paste(type, time))
+    }
+  }
+  read <- reload(fit)
+  old <- get(".Random.seed", globalenv())
+  rm(".Random.seed", envir = globalenv())
+  invisible(extract(read, "trees"))
+  expect_false(exists(".Random.seed", globalenv(), inherits = FALSE))
+  assign(".Random.seed", old, globalenv())
+})
+
 # one sampler holds every chain, so a fit carries one copy of the BART data
 # whatever its chain count; it is built for the fit rather than being the
 # sampler that ran, whose engine goes when the run's handle is collected

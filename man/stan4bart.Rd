@@ -1192,8 +1192,9 @@ stan4bart(formula,
   \code{bart_env}, and the same happens when this element is removed. A saved
   fit holds a copy of the training data in the sampler, so removing both,
   \code{fit$sampler.bart <- NULL} and \code{fit$bart_env$ptr <- NULL}, just
-  before \code{saveRDS} makes the file smaller. The cost is the rebuild, which
-  draws from R's random number generator, as after a reload}
+  before \code{saveRDS} makes the file smaller. The cost is the rebuild. It
+  leaves R's random number generator as it was, so the first prediction after a
+  reload has the draws it would have had before}
   \item{\code{state.bart}}{present when \code{keepTrees} is \code{TRUE}: the
   sampler's stored state, holding every chain, from which the sampler is
   rebuilt}

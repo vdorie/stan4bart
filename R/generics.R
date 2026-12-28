@@ -388,6 +388,10 @@ refuse_replaced_part <- function(object, type, verb) {
 # rebuilt sampler is cached in object$bart_env (a reference cell), so a
 # reloaded fit rebuilds at most once and holds it for the session; the
 # in-session path returns the original live sampler untouched.
+#
+# A new sampler draws its seeds from R's generator. None of them reaches a kept
+# tree, so the generator is put back as it was: what a prediction draws after
+# is then what it draws on the live fit.
 getBartSampler <- function(object) {
   if (bart_pointer_is_live(object$sampler.bart))
     return(object$sampler.bart)
@@ -396,6 +400,10 @@ getBartSampler <- function(object) {
     return(env$ptr)
   require_kept_trees(object, "the bart component")
   restore <- object$state.bart
+  seed <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
+  on.exit(if (!is.null(seed)) assign(".Random.seed", seed, envir = globalenv())
+          else if (exists(".Random.seed", envir = globalenv(), inherits = FALSE))
+            rm(".Random.seed", envir = globalenv()))
   ptr <- restoreBartSampler(restore$control, restore$model, rebuild_bart_data(object),
                             restore$state, object$range.bart)
   if (!is.null(env)) env$ptr <- ptr
