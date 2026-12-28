@@ -628,6 +628,49 @@ local({
     expect_equal(test$caught, character(), info = info)
     expect_equal(test$value, given$value, check.attributes = FALSE, info = info)
   }
+  # weights that a function looks up or works out
+  by_table <- function(w) c(3, 1, 4, 1, 5, 9)[w]
+  by_long_table <- function(w) {
+    table <- data.frame(w = 1:n, weight = n:1)
+    table$weight[match(w, table$w)]
+  }
+  by_switch <- function(w) vapply(as.character(w), switch, 0, "1" = 1, "4" = 4, 2)
+  by_cuts <- function(w) c(1, 2, 3)[cut(w, c(0, 3, 5, 100))]
+  by_two <- function(x, w) w + findInterval(x, qnorm((1:9) / 10))
+  model <- glm(y > 0 ~ x, binomial, d)
+  by_model <- function(x) predict(model, data.frame(x = x), type = "response")
+  for (expr in list(quote(by_table(w)), quote(by_long_table(w)), quote(by_switch(w)), quote(by_cuts(w)),
+                    quote(by_two(x, w)), quote(by_model(x)), quote(cumsum(by_table(w))), quote(cfg$double(w) / mean(cfg$w)))) {
+    info <- deparse(expr)
+    given <- at_predict(expr, nd, weights = unname(eval(expr, nd)))
+    expect_equal(at_predict(expr, nd), given, info = info)
+    test <- at_test(expr, nd)
+    expect_equal(test$caught, character(), info = info)
+    expect_equal(test$value, given$value, check.attributes = FALSE, info = info)
+  }
+  # What a function reads inside itself is not looked at: one that hides values of the training rows gives these to
+  # other rows, with no message. This is meant.
+  hidden <- function(w) w * d$w
+  same <- d[n:1, ]
+  expect_equal(at_predict(quote(hidden(w)), same), at_predict(quote(hidden(w)), same, weights = same$w * d$w))
+  expect_equal(at_test(quote(hidden(w)), same)$caught, character())
+  expect_error(suppressWarnings(predict(fit_with(quote(hidden(w))), nd[1:3, ], type = "ppd")),
+               "the weights read from 'newdata' (hidden(w))", fixed = TRUE)
+  # the training rows' values in what is written, beside a function or handed to it
+  outside <- d$w
+  for (weights in list(quote(by_table(w) * cfg$w), quote(hidden(d$w) * w)))
+    expect_equal(at_predict(weights, same)$caught, no_weights_warning("newdata"), info = deparse(weights))
+  expect_equal(at_predict(quote(by_table(outside) * w), same)$caught, no_weights_warning("newdata", "outside"))
+  # the function is run for each set of other rows once
+  runs <- 0
+  counted <- function(w) {
+    runs <<- runs + 1
+    w + runif(length(w))
+  }
+  fit <- fit_with(quote(counted(w)))
+  at_fit <- runs
+  predict(fit, nd, type = "ppd")
+  expect_equal(runs, at_fit + 1)
   # rows that lack the column are told of it by its name
   for (weights in list(quote(w), quote(w * cfg$k))) {
     lacks <- as.list(nd)[names(nd) != "w"]

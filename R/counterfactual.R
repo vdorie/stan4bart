@@ -357,8 +357,8 @@ counterfactual_weights <- function(object, scopes, is_bernoulli)
   if (!is.language(expr) || is_dots_reference(expr)) return(weights)
   what <- paste0("the weights (", deparse1(expr), ")")
   tryCatch({
-    refuse_treatment_outside(expr, what, scopes, row_requirements(list(weights = expr), scopes$data, scopes$env),
-                             "weights")
+    refuse_treatment_outside(expr, what, scopes,
+                             row_requirements(list(weights = expr), scopes$data, scopes$env, once = TRUE), "weights")
     if (!reads_treatment(expr, scopes)) return(weights)
     value <- with_seed_kept(at_other_treatment(expr, what, scopes, recycle = TRUE))
     what <- paste(what, "at the other treatment")

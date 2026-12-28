@@ -102,8 +102,10 @@
   weights are read from \code{newdata} where it has columns of those names, by
   the fit's expression and never from a variable of the same name elsewhere;
   otherwise new rows draw at weight 1, and \code{type = "ppd"} warns once per
-  call that they do, naming the column to add. A missing weight is refused,
-  naming its rows. Other types read no
+  call that they do, naming the column to add. A function of your own in the
+  fit's \code{weights} is run once on \code{newdata} and what it returns is
+  used, even where it reads the training rows' values inside itself. A missing
+  weight is refused, naming its rows. Other types read no
   weights, but the form of \code{weights} is checked at every type. A
   variable in the fit's \code{weights} that is not a column of its data and has
   one value for all rows keeps its value from the fit where \code{newdata} has

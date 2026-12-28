@@ -231,10 +231,11 @@
   and 0 or 1 for a binary response. Given none, a fit whose `weights` named
   variables, columns of its data or not, reads them from `newdata` where it has
   columns of those names, by the fit's expression and never from a variable of
-  that name elsewhere, as `test` data are read; weights given beside the column
-  win. 0.0-13 drew every new row at weight 1 and ignored `weights` with a
-  warning, so new rows of a weighted fit drew noise at the scale of a weight of
-  1 whatever the weights' units; those draws change. With no `newdata`,
+  that name elsewhere, as `test` data are read; a function of your own in them
+  is run on the new rows. Weights given beside the column win. 0.0-13 drew
+  every new row at weight 1 and ignored `weights` with a warning, so new rows
+  of a weighted fit drew noise at the scale of a weight of 1 whatever the
+  weights' units; those draws change. With no `newdata`,
   `weights` replace the fit's at the training rows. A missing weight is
   refused, naming its rows. Test weights that are negative, infinite or, for a
   binary response, other than 0 or 1 now stop the fit. The form of `weights`
