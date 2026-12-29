@@ -303,7 +303,8 @@ counterfactual_frame <- function(object, scopes, na.action)
     if (!is_offset && label %not_in% c(parametric, in_bart)) next
     what <- paste0("'", label, "'")
     refuse_treatment_outside(expr, what, scopes, object$requirements, label)
-    if (!is.call(expr) || !reads_treatment(expr, scopes)) next
+    # an offset is worked out by itself, and only says here that one reads it
+    if (!is.call(expr) || is_offset && read || !reads_treatment(expr, scopes)) next
     if (!read) {
       z <- scopes$observed[[treatment]]
       refuse_treatment_values(z[if (is.null(scopes$rows)) kept else scopes$rows[kept]], treatment)
