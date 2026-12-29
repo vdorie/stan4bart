@@ -229,7 +229,7 @@ stan4bart <-
   # Test and new rows are read for weights only where these need a column of
   # them, which a vector, or d$w, does not.
   if (length(weights) > 0L && !is_dots_reference(mc[["weights"]])) {
-    requirements <- row_requirements(list(weights = mc$weights), data, written_env, once = TRUE)
+    requirements <- row_requirements(list(weights = mc$weights), data, written_env, takes_value = FALSE)
     if (length(requirements$held) == 0L && length(requirements$columns$weights) > 0L) {
       result$weights_expr <- mc$weights
       result$weights_requirements <- requirements

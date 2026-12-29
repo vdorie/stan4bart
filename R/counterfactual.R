@@ -115,13 +115,15 @@ with_frame_values <- function(given, values, rows)
   given
 }
 
-# Whether 'expr' reads the treatment: it names it, or its value changes with it,
-# as one that finds it through get() does.
+# Whether 'expr' reads the treatment: it names it, or it reads variables that it
+# does not name, as get() does, and its value changes with it.
 reads_treatment <- function(expr, scopes)
 {
   if (!is.language(expr)) return(FALSE)
   if (scopes$treatment %in% dbarts_internal("expressionDataNames")(expr, withParts = TRUE)) return(TRUE)
-  if (!is.call(expr)) return(FALSE)
+  if (!is.call(expr) ||
+      !dbarts_internal("readsByWays")(expr, dbarts_internal("variablesPlace")(scopes$observed, scopes$env)))
+    return(FALSE)
   value <- function(scope)
     with_seed_kept(tryCatch(suppressWarnings(eval(expr, scope, scopes$env)), error = function(e) NULL))
   !identical(value(scopes$observed), value(scopes$flipped))
@@ -149,8 +151,9 @@ refuse_other_rows <- function(expr, what, scopes)
 }
 
 # 'expr', called 'what', at the other treatment, on the rows of the fit's frame.
-# 'recycle' is for an offset or weights, which may be one number for all rows.
-at_other_treatment <- function(expr, what, scopes, recycle = FALSE)
+# 'recycle' is for an offset or weights, which may be one number for all rows, and
+# 'values' has the variables at the treatment.
+at_other_treatment <- function(expr, what, scopes, recycle = FALSE, values = scopes$flipped)
 {
   if (is.null(scopes$rows)) {
     # rows that are none of the data's have no value of a variable, or of a
@@ -161,7 +164,7 @@ at_other_treatment <- function(expr, what, scopes, recycle = FALSE)
       stop(what, " cannot be worked out at the other treatment: 'na.action' returned rows that cannot be ",
            "matched to those of the data", call. = FALSE)
   }
-  value <- tryCatch(eval(expr, scopes$flipped, scopes$env), error = function(e)
+  value <- tryCatch(eval(expr, values, scopes$env), error = function(e)
     stop(what, " could not be worked out at the other treatment: ", conditionMessage(e), call. = FALSE))
   if (recycle) {
     value <- row_values(value)
@@ -214,9 +217,18 @@ counterfactual_frame <- function(object, scopes, na.action)
     read <- TRUE
     if (is_offset) next
     refuse_other_rows(expr, what, scopes)
-    value <- with_seed_kept(at_other_treatment(expr, what, scopes))
+    seed <- .GlobalEnv$.Random.seed
+    is_random <- FALSE
+    value <- with_seed_kept({
+      value <- at_other_treatment(expr, what, scopes)
+      is_random <- !identical(seed, .GlobalEnv$.Random.seed)
+      value
+    })
     fitted <- frame[[label]]
-    if (isTRUE(all.equal(value, fitted, tolerance = 1e-12, check.attributes = FALSE)))
+    # random numbers are the fit's at neither treatment, and are the same at both here
+    observed <- if (is_random) with_seed_kept(at_other_treatment(expr, what, scopes, values = scopes$observed))
+                else fitted
+    if (isTRUE(all.equal(value, observed, tolerance = 1e-12, check.attributes = FALSE)))
       dbarts_internal("refuseSameAtBoth")(expr, label, treatment, take_rows(fitted, which(kept)))
     lacks <- !stats::complete.cases(value)
     lacked <- !stats::complete.cases(fitted)

@@ -8,9 +8,10 @@
 # that the fit found outside its data; 'held', the names of the expressions that
 # hold the training rows' values under no name a column could have, as rates$v
 # does; and 'env', where they are evaluated on other rows, with the fit's values
-# of what else it found outside its data. With 'once', for weights, no function of the user's is run.
-row_requirements <- function(exprs, data, env, once = FALSE)
-  dbarts_internal("newdataVars")(exprs, data, env, once = once)
+# of what else it found outside its data. Without 'takes_value', for weights, no
+# function of the user's is run.
+row_requirements <- function(exprs, data, env, takes_value = TRUE)
+  dbarts_internal("newdataVars")(exprs, data, env, takesValue = takes_value)
 
 # Stops where 'data', the argument 'rows' as given, lacks a column that the
 # expressions named need of it.

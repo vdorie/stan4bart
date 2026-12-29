@@ -65,7 +65,8 @@
   that is not a column of the fit's data is read from the new rows if they have
   a column of its name. If they do not, a variable with one value for all rows,
   as \code{k} in \code{I(x * k)}, and a table that a column indexes, as in
-  \code{tab[g]}, keep their values from the fit. What an environment, a
+  \code{tab[g]}, keep their values from the fit. A function of your own is run
+  on the new rows and what it returns is used, as in \code{lm}. What an environment, a
   reference object or a function's own variables hold is read when
   \code{predict} is called. A variable with one value for
   each training row has none for new rows, however many there are, so

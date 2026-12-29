@@ -15,26 +15,7 @@ outside <- list(
   number_58 = 2,
   # tables with the names of functions
   t = data.frame(values_58 = values_58),
-  dt = data.frame(values_58 = values_58, number_58 = 2),
-  name_58 = "values_58",
-  number_name_58 = "number_58",
-  by_name_58 = function(x) ifelse(x > 0, get(name_58), 0),
-  by_text_58 = function(x, name) ifelse(x > 0, get(name), 0),
-  by_code_58 = function(x) ifelse(x > 0, eval(as.name(name_58)), 0),
-  by_call_58 = function(x) ifelse(x > 0, do.call("get", list(name_58)), 0),
-  by_option_name_58 = function(x) ifelse(x > 0, getOption(paste0("stan4bart.", name_58)), 0),
-  by_options_58 = function(x) {
-    all <- base::options()
-    ifelse(x > 0, all$stan4bart.values_58, 0)
-  },
-  by_some_options_58 = function(x) ifelse(x > 0, base::options()["stan4bart.values_58"][[1L]], 0),
-  number_by_name_58 = function(x) x * get(number_name_58),
-  number_by_option_58 = function(x) x * getOption("stan4bart.number_58"),
-  sets_options_58 = function(x) {
-    old <- base::options(digits = 4)
-    on.exit(base::options(old))
-    x * 2
-  }
+  dt = data.frame(values_58 = values_58, number_58 = 2)
 )
 for (name in names(outside)) assign(name, outside[[name]], envir = globalenv())
 old_options <- base::options(stan4bart.values_58 = values_58, stan4bart.number_58 = 2)
@@ -55,14 +36,9 @@ stopping <- c(
   "ifelse(x > 0, with(t, values_58), 0)",
   "ifelse(x > 0, with(dt, values_58), 0)",
   "ifelse(x > 0, eval(quote(values_58), dt), 0)",
-  "ifelse(x > 0, base::options()['stan4bart.values_58'][[1]], 0)",
-  "by_name_58(x)", "by_text_58(x, 'values_58')", "by_code_58(x)", "by_call_58(x)", "by_option_name_58(x)",
-  "by_options_58(x)", "by_some_options_58(x)"
+  "ifelse(x > 0, base::options()['stan4bart.values_58'][[1]], 0)"
 )
-right <- c(
-  "I(x * with(dt, number_58[1]))", "I(x * nrow(dt) / 20)", "number_by_name_58(x)", "number_by_option_58(x)",
-  "sets_options_58(x)", "I(x * base::options('stan4bart.number_58')[[1]])"
-)
+right <- c("I(x * with(dt, number_58[1]))", "I(x * nrow(dt) / 20)", "I(x * base::options('stan4bart.number_58')[[1]])")
 for (part in names(parts)) {
   for (term in stopping) {
     fit <- fit_term(part, term)

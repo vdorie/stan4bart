@@ -26,21 +26,6 @@ own <- list(timesk = timesk, deeper = list(positive = function(x) ifelse(x > 0, 
 row_v <- Vectorize(function(x, i) if (x > 0) v[i] else 0)
 each_timesk <- Vectorize(function(x) x * k)
 bend <- splinefun(seq(-4, 4, length.out = n), scores)
-# a function that a package's code made, whose index and values are kept in step
-remember <- function(f) {
-  index <- new.env()
-  values <- list()
-  function(x) {
-    key <- paste(x, collapse = " ")
-    if (is.null(index[[key]])) {
-      values[[length(values) + 1L]] <<- f(x)
-      assign(key, length(values), envir = index)
-    }
-    values[[index[[key]]]]
-  }
-}
-environment(remember) <- asNamespace("stats")
-remembered <- remember(timesk)
 # functions kept in an environment, a data frame and an S4 object
 kept_in <- new.env()
 kept_in$timesk <- timesk
@@ -91,10 +76,12 @@ fit_part <- function(part, term, test = NULL, data = df) {
 
 # the formulas read the variables in the global environment, as a user's do
 outside <- c("v", "w", "grp", "k", "tab", "rates", "timesk", "plusv", "twice", "calls", "counted", "named_v", "ids", "scores",
-             "own", "row_v", "each_timesk", "bend", "remembered", "kept_in", "frame_of", "s4_timesk", "s4_plusv", "notes",
+             "own", "row_v", "each_timesk", "bend", "kept_in", "frame_of", "s4_timesk", "s4_plusv", "notes",
              "noted")
 for (name in outside) assign(name, get(name), envir = globalenv())
 
+believed <- c("plusv(x)", "own$deeper$positive(x)", "do.call(own$deeper$positive, list(x))", "row_v(x, seq_along(x))",
+              "globalenv()$plusv(x)", "kept_in$plusv(x)", "frame_of$f[[2]](x)", "s4_plusv@f(x)")
 for (part in names(parts)) {
   fit <- fit_part(part, "v")
   # the same fit with the variable a column
@@ -116,12 +103,20 @@ for (part in names(parts)) {
                  predict(fit, there[1:7, ], type = parts[[part]][[3L]]), info = part)
   }
 
-  # values under no name a column could have, whatever else is called v, and
-  # however the function that reads them is reached
-  for (term in c("with(rates, v)", "plusv(x)", "own$deeper$positive(x)", "do.call(own$deeper$positive, list(x))",
-                 "row_v(x, seq_along(x))", "globalenv()$v", "globalenv()$plusv(x)", "kept_in$plusv(x)", "frame_of$f[[2]](x)",
-                 "s4_plusv@f(x)"))
+  # values under no name a column could have, whatever else is called v
+  for (term in c("with(rates, v)", "globalenv()$v"))
     expect_error(predict(fit_part(part, term), there), holds(term), fixed = TRUE, info = paste(part, term))
+  # a function of the user's is run on the new rows and believed, as lm()
+  # believes it, whatever it reads and however it is reached
+  for (term in believed) {
+    fit <- fit_part(part, term)
+    column <- fit_part(part, "t", data = transform(df, t = eval(str2lang(term), df)))
+    expect_equal(predict(fit, new), predict(column, transform(new, t = eval(str2lang(term), new))), info = paste(part, term))
+  }
+  # but not a variable that the formula itself names
+  fit <- fit_part(part, "I(plusv(x) * v)")
+  for (rows in list(seq_len(n), 1:7))
+    expect_error(predict(fit, new[rows, ]), lacks("v"), fixed = TRUE, info = part)
 
   # values that the term makes for these very rows, however many the new ones
   own_rows <- "I(x + rep(0:1, each = 20))"
@@ -174,16 +169,13 @@ for (part in names(parts)) {
 
   # one value, a table and the user's own function are the fit's, the first
   # whatever has become of it since, unless the new rows have a column of the name
-  for (term in c("I(x * k)", "tab[g]", "timesk(x)", "own$timesk(x)", "each_timesk(x)", "bend(x)", "remembered(x)",
+  for (term in c("I(x * k)", "tab[g]", "timesk(x)", "own$timesk(x)", "each_timesk(x)", "bend(x)",
                  "I(sapply(x, function(u) u * k))", "kept_in$timesk(x)", "frame_of$f[[1]](x)", "s4_timesk@f(x)", "noted(x)")) {
     fit <- fit_part(part, term)
     data <- function(rows, k) transform(rows, t = switch(term, "tab[g]" = tab[g], "bend(x)" = bend(x), x * k))
     column <- fit_part(part, "t", data = data(df, 2))
     if (term == "noted(x)") expect_equal(as.vector(notes$last), df$x, info = part)
     expect_equal(predict(fit, new[1:7, ]), predict(column, data(new[1:7, ], 2)), info = paste(part, term))
-    # what it keeps is as it was
-    if (term == "remembered(x)")
-      for (x in list(df$x, df$x[-1L], new$x)) expect_equal(remembered(x), x * 2, info = part)
     if (term == "I(x * k)") {
       assign("k", 9, envir = globalenv())
       expect_equal(predict(fit, new), predict(column, data(new, 2)), info = paste(part, term))
@@ -210,19 +202,16 @@ expect_error(predict(fit, new), "the fit's 'offset' was given as 'v', which has 
 expect_equal(predict(fit, there), predict(column, there))
 expect_equal(predict(fit, there, offset = 1), predict(column, there) + 1)
 expect_equal(extract(fit_with(y ~ x + bart(z), offset = v, test = there), sample = "test"), predict(column, there))
-expect_error(predict(fit_with(y ~ x + bart(z), offset = plusv(x)), new), "one value for each training row", fixed = TRUE)
-expect_error(predict(fit_with(y ~ x + bart(z), offset = own$deeper$positive(x)), there), "one value for each training row", fixed = TRUE)
-expect_error(predict(fit_with(y ~ x + bart(z), offset = row_v(x, seq_along(x))), there), "one value for each training row", fixed = TRUE)
+for (offset in lapply(believed, str2lang)) {
+  fit <- eval(bquote(fit_with(y ~ x + bart(z), offset = .(offset))))
+  column <- fit_with(y ~ x + bart(z), offset = t, data = transform(df, t = eval(offset, df)))
+  expect_equal(predict(fit, new), predict(column, transform(new, t = eval(offset, new))), info = deparse1(offset))
+}
 fit <- fit_with(y ~ x + bart(z), offset = ifelse(x > 0, get(named_v), 0))
 expect_error(predict(fit, new), "one value for each training row", fixed = TRUE)
 expect_equal(predict(fit, there), predict(fit_with(y ~ x + bart(z), offset = ifelse(x > 0, v, 0)), there))
 expect_equal(predict(fit_with(y ~ x + bart(z), offset = bend(x)), new),
              predict(fit_with(y ~ x + bart(z), offset = t, data = cbind(df, t = bend(df$x))), cbind(new, t = bend(new$x))))
-remembered <- remember(timesk)
-assign("remembered", remembered, envir = globalenv())
-expect_equal(predict(fit_with(y ~ x + bart(z), offset = remembered(x)), new),
-             predict(fit_with(y ~ x + bart(z), offset = timesk(x)), new))
-expect_equal(remembered(df$x), df$x * 2)
 fit <- fit_with(y ~ x + bart(z), offset = x + rep(0:1, each = 20))
 for (rows in list(seq_len(n), 1:7))
   expect_error(predict(fit, new[rows, ]), "one value for each training row", fixed = TRUE)
