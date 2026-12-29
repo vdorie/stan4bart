@@ -106,9 +106,9 @@ as_bart_args <- function(bart_args) {
 # one per chain, and neither function gives a sampler more threads than chains. The
 # sparse threshold and the grow-from-root cap are settings of paths neither function
 # takes.
-refuse_bart_args <- function(bart_args, who, own = character())
+bart_args_refusals <- function(who, own = character())
 {
-  shared <- c(
+  c(own,
     updateState = paste0(who, " keeps each sampler's state itself"),
     keepTrainingFits = paste0(who, " reads each sampler's fits, so they are always kept"),
     keepFits = paste0(who, " reads each sampler's fits, so they are always kept"),
@@ -118,11 +118,68 @@ refuse_bart_args <- function(bart_args, who, own = character())
                                    who, " runs no more threads than chains"),
     sparseDensityThreshold = paste0("it lays out a sparse design, and ", who,
                                     " builds dense ones"))
-  reasons <- c(own, shared)
+}
+
+refuse_bart_args <- function(bart_args, who, own = character())
+{
+  reasons <- bart_args_refusals(who, own)
   refused <- intersect(names(bart_args), names(reasons))
   if (length(refused) > 0L)
     stop("bart_args cannot set '", refused[1L], "'; ", reasons[[refused[1L]]], call. = FALSE)
   invisible(NULL)
+}
+
+# The names that stan4bart() refuses in bart_args beside those that mvbart() does
+# too, each with the reason, as refuse_bart_args() takes them.
+stan4bart_refuses <- function() {
+  # the two fit switches name stan4bart's own memory settings, which a user
+  # writing either one wants
+  keep_fits <- paste0("stan4bart keeps each draw's fits; use store = \"trees\" ",
+                      "to drop them from the fit, or keep_fits = FALSE to store no draws")
+  # the parametric block draws the residual standard deviation and hands it to
+  # the forest at every sweep; 'sigma' is dbarts' 0.9-x name for 'sigest'
+  scale <- paste0("the parametric component draws the residual standard deviation and ",
+                  "the BART component conditions on it")
+  c(n.samples = "use stan4bart's own 'iter' and 'warmup' arguments",
+    n.burn = "use stan4bart's own 'warmup' argument",
+    n.chains = "use stan4bart's own 'chains' argument",
+    n.thin = "use stan4bart's own 'skip' argument",
+    verbose = "use stan4bart's own 'verbose' argument",
+    printEvery = "stan4bart prints its own progress; see its 'verbose' argument",
+    printCutoffs = "stan4bart prints its own progress; see its 'verbose' argument",
+    seed = "use stan4bart's own 'seed' argument",
+    rngSeed = "use stan4bart's own 'seed' argument",
+    keepTrainingFits = keep_fits,
+    keepFits = keep_fits,
+    n.threads = "stan4bart runs each chain on one thread; 'cores' sets how many chains run at once",
+    family = "use stan4bart's own 'family' argument",
+    control = "stan4bart builds the BART control itself; give its settings as bart_args entries",
+    data = "stan4bart builds the BART data from the formula and 'data'",
+    # it would leave rows out of the BART component alone
+    active = "to leave rows out, give them weight 0 in 'weights' or drop them from 'data'",
+    parentEnv = "stan4bart resolves the BART formula where it was called",
+    sigma = scale,
+    sigest = scale,
+    resid.prior = scale,
+    resid.dist = scale,
+    variance = scale,
+    # the sampler has one forest
+    forests = "stan4bart wires a single BART forest, not dbarts's multi-forest interface")
+}
+
+# The names that stan4bart() reads in bart_args once those it refuses are out.
+known_bart_args <- function() {
+  unique(c(names(formals(dbarts::dbartsControl)), names(formals(dbarts::dbartsSpec)),
+           "k", "power", "base", "split.probs", "n.cuts"))
+}
+
+# The settings of the trees that bart_args has: the names it reads, less those
+# that say nothing of a forest of stan4bart's and the retired tree.prior. Not
+# exported: bartCause looks it up by this name.
+bart_args_settings <- function() {
+  setdiff(known_bart_args(),
+          c("...", names(bart_args_refusals("stan4bart", stan4bart_refuses())),
+            "weights.type", "survival", "tree.prior"))
 }
 
 # dbarts's own refusal of a leaf prior object given with the k shorthand, worded as
@@ -893,40 +950,11 @@ stan4bart_fit <-
   # name, pointing to where it is set, rather than dropped in silence: the
   # control below fixes the counts, the thinning and the thread, and the C++
   # resets the sampler's printing to quiet after creation
-  # the two fit switches name stan4bart's own memory settings, which a user
-  # writing either one wants
-  keep_fits_reason <- paste0("stan4bart keeps each draw's fits; use store = \"trees\" ",
-                             "to drop them from the fit, or keep_fits = FALSE to store no draws")
-  refuse_bart_args(bart_args, "stan4bart",
-    own = c(n.samples = "use stan4bart's own 'iter' and 'warmup' arguments",
-            n.burn = "use stan4bart's own 'warmup' argument",
-            n.chains = "use stan4bart's own 'chains' argument",
-            n.thin = "use stan4bart's own 'skip' argument",
-            verbose = "use stan4bart's own 'verbose' argument",
-            printEvery = "stan4bart prints its own progress; see its 'verbose' argument",
-            printCutoffs = "stan4bart prints its own progress; see its 'verbose' argument",
-            seed = "use stan4bart's own 'seed' argument",
-            rngSeed = "use stan4bart's own 'seed' argument",
-            keepTrainingFits = keep_fits_reason,
-            keepFits = keep_fits_reason,
-            n.threads = "stan4bart runs each chain on one thread; 'cores' sets how many chains run at once",
-            family = "use stan4bart's own 'family' argument",
-            control = "stan4bart builds the BART control itself; give its settings as bart_args entries",
-            data = "stan4bart builds the BART data from the formula and 'data'",
-            # it would leave rows out of the BART component alone
-            active = "to leave rows out, give them weight 0 in 'weights' or drop them from 'data'",
-            parentEnv = "stan4bart resolves the BART formula where it was called"))
+  refuse_bart_args(bart_args, "stan4bart", own = stan4bart_refuses())
 
-  # every bart_args name has to be consumed by something below - either a
-  # dbartsControl/dbartsSpec formal, one of the k/power/base/split.probs
-  # shorthands, or 'sigma'/'resid.dist'/'resid.prior' (none a dbartsSpec
-  # formal, all reserved further down alongside the other residual-model
-  # names) - so any other name is refused here rather than dropped.
-  known_bart_args <- unique(c(names(formals(dbarts::dbartsControl)),
-                              names(formals(dbarts::dbartsSpec)),
-                              "k", "power", "base", "split.probs", "n.cuts",
-                              "sigma", "resid.dist", "resid.prior"))
-  unknown_bart_args <- setdiff(names(bart_args), known_bart_args)
+  # every bart_args name has to be consumed by something below, so any other
+  # name is refused here rather than dropped
+  unknown_bart_args <- setdiff(names(bart_args), known_bart_args())
   if (length(unknown_bart_args) > 0L)
     stop("bart_args has unrecognized name",
          if (length(unknown_bart_args) > 1L) "s" else "", ": ",
@@ -971,20 +999,6 @@ stan4bart_fit <-
   # nor a residual distribution nor a variance forest of its own; a binary
   # response takes dbarts' family of its link, and with it dbarts' leaf
   # scale for that link.
-  # dbartsSpec spells the creation-time estimate 'sigest'; 'sigma' is its
-  # 0.9-x spelling on dbarts, so both names are reserved.
-  reserved <- intersect(names(bart_args), c("sigma", "sigest", "resid.prior", "resid.dist", "variance"))
-  if (length(reserved) > 0L)
-    stop("bart_args cannot set ", paste0("'", reserved, "'", collapse = ", "),
-         "; the parametric component draws the residual standard deviation and ",
-         "the BART component conditions on it", call. = FALSE)
-  # 'forests' is reserved for a different reason: the Gibbs loop above wires a
-  # single BART forest, not dbarts's multi-forest 'forests' list. Refuse it
-  # here rather than let it ride the generic forwarding loop below, where it
-  # would only fail later, inside dbarts, with a less useful error.
-  if ("forests" %in% names(bart_args))
-    stop("bart_args cannot set 'forests'; stan4bart wires a single BART forest, ",
-         "not dbarts's multi-forest interface", call. = FALSE)
 
   bart_family <- if (is_continuous) "gaussian" else if (family$link == "logit") "logistic" else "probit"
 

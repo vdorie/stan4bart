@@ -135,7 +135,7 @@ fitWithLocalGroups <- function() {
 expect_true(inherits(fitWithLocalGroups(), "stan4bartFit"))
 
 # the residual model belongs to the parametric component, not the forest
-for (reserved in c("sigma", "resid.prior", "resid.dist", "variance"))
+for (reserved in c("sigma", "sigest", "resid.prior", "resid.dist", "variance"))
   expect_error(fitWith(structure(list(3, 1), names = c("n.trees", reserved))),
                paste0("cannot set '", reserved, "'"))
 
@@ -210,6 +210,18 @@ for (nm in names(s4bRefusals))
   expect_error(fitWith(setNames(list(3L, 3L), c("n.trees", nm))),
                paste0("bart_args cannot set '", nm, "'; ", s4bRefusals[[nm]]),
                fixed = TRUE, info = nm)
+
+# the settings that it has are given by name to a package that writes the call,
+# every other name that it knows being refused
+settings <- stan4bart:::bart_args_settings()
+expect_true(all(c("n.trees", "k", "power", "base", "split.probs", "n.cuts", "keepTrees",
+                  "leaf.prior", "monotone", "interactions", "blocks", "useQuantiles", "storage",
+                  "proposal.probs", "treeShift") %in% settings))
+for (nm in setdiff(stan4bart:::known_bart_args(),
+                   c(settings, "...", "weights.type", "survival", "tree.prior")))
+  expect_error(fitWith(setNames(list(3L, 3L), c("n.trees", nm))),
+               paste0("bart_args cannot set '", nm, "'; "), fixed = TRUE, info = nm)
+expect_identical(intersect(names(s4bRefusals), settings), character())
 
 # the prediction cutoff applies, predictions spreading over threads, and reaches
 # the sampler the fit predicts with
