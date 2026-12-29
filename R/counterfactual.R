@@ -270,7 +270,7 @@ at_other_treatment <- function(expr, what, scopes, recycle = FALSE)
 }
 
 # The fit's frame with the treatment flipped and every term that reads it worked
-# out again; offset() terms are left to flipped_offset().
+# out again; offset() terms are left to offsets_at_other().
 counterfactual_frame <- function(object, scopes, na.action)
 {
   frame <- object$frame
@@ -309,8 +309,8 @@ counterfactual_frame <- function(object, scopes, na.action)
       refuse_treatment_values(z[if (is.null(scopes$rows)) kept else scopes$rows[kept]], treatment)
     }
     read <- TRUE
-    refuse_other_rows(expr, what, scopes)
     if (is_offset) next
+    refuse_other_rows(expr, what, scopes)
     value <- with_seed_kept(at_other_treatment(expr, what, scopes))
     fitted <- frame[[label]]
     lacks <- !stats::complete.cases(value)
@@ -372,33 +372,22 @@ counterfactual_weights <- function(object, scopes, is_bernoulli)
   }, error = identity)
 }
 
-# The offset of the counterfactual rows. The formula's offset() terms, and the
-# offset argument where it is an expression, are read again whether or not they
-# name the treatment in so many words; an offset given as a vector is the fit's.
-# list(terms, argument), each NULL where the fit has none.
-flipped_offset <- function(object, scopes)
-{
-  frame <- object$frame
-  read <- function(expr) {
-    what <- paste("the offset", paste(deparse(expr, width.cutoff = 500L), collapse = ""))
-    value <- at_other_treatment(expr, what, scopes, recycle = TRUE)
+# The offsets 'exprs' that read the treatment (treatment_offsets), at the other
+# one: numbers, one for each row.
+offsets_at_other <- function(exprs, scopes)
+  lapply(exprs, function(expr) {
+    what <- paste("the offset", deparse1(expr))
+    refuse_other_rows(expr, what, scopes)
+    value <- with_seed_kept(at_other_treatment(expr, what, scopes, recycle = TRUE))
     if (!is.numeric(value) && !is.logical(value) || !is.null(dim(value)))
       stop(what, " is not a number for each row at the other treatment", call. = FALSE)
     as.double(value)
-  }
-  tt <- attr(frame, "terms")
-  positions <- attr(tt, "offset")
-  variables <- as.list(attr(tt, "variables"))[-1L]
-  argument <- object$offset_expr
-  list(terms = if (length(positions) > 0L) Reduce(`+`, lapply(variables[positions], read)),
-       argument = if (is.language(argument)) read(argument)
-                  else if (!is.null(argument)) frame[["(offset)"]])
-}
+  })
 
-# The same where a na.action of the user's made the fit's rows: the fit's own
-# values, those written with the treatment as computed at the other one from
-# what the function returned ('flipped', by column).
-returned_offset <- function(object, flipped)
+# The offset of the counterfactual rows: the fit's own, but for the parts in
+# 'flipped' (offsets_at_other), named by their columns in the fit's frame.
+# list(terms, argument), each NULL where the fit has none.
+counterfactual_offset <- function(object, flipped)
 {
   frame <- object$frame
   value <- function(name) flipped[[name]] %ORifNULL% as.double(row_values(frame[[name]]))

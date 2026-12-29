@@ -4,27 +4,33 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
 {
   type <- match.arg(type)
   
-  # The fit's own frame holds a transformed variable, log(z) or offset(o), as
-  # a column of that name and not the variable it is made from, so its terms
-  # and formula read those columns as they stand. New data hold the variables,
-  # which are read there and then as the fit found them; one that holds the
-  # training rows' values, rates$v, can only be a column of its own name.
-  formula_env <- environment(formula(object))
-  if (is.null(formula_env)) formula_env <- baseenv()
-  if (from_frame) {
-    read_columns <- function(x) frame_columns_as_names(x, object, names(object$frame))
-  } else {
-    refuse_missing_columns(object$requirements,
-                           column_names(if (type == "all") attr(terms(object), "variables")
-                                        else part_variables(terms(object), type)),
-                           newdata, rows)
-    formula_env <- requirements_env(object$requirements, formula_env)
-    read_columns <- function(x) {
-      x <- frame_columns_as_names(x, object, object$requirements$held)
-      environment(x) <- formula_env
-      x
-    }
+  # Every variable is worked out once, on new data as the fit found it there,
+  # and the parts read the columns of the frame this makes. The fit's own frame,
+  # 'from_frame', holds each variable, log(z) or offset(o), as a column already;
+  # of new data, one that holds the training rows' values, rates$v, can only be a
+  # column of its own name.
+  # The terms give which variables the right-hand side has, so that a response
+  # the formula also subtracts there, as in y ~ . - y, is not one of them.
+  read <- if (type == "all") terms(object) else terms(object, type = type)
+  if (!from_frame) {
+    refuse_missing_columns(object$requirements, column_names(attr(read, "variables")), newdata, rows)
+    if (is.null(object$formula_written) && length(object$reTrms) > 0L)
+      refuse_old_covariance_terms(object$formula)
   }
+  read <- delete.response(frame_columns_as_names(read, object,
+                                                 if (from_frame) names(newdata) else object$requirements$held))
+  if (!from_frame) {
+    # The fit's terms carry what a data-dependent transformation, as poly(x, 3)
+    # or bs(x), found in its rows. An offset() term is evaluated on the new rows,
+    # as predict.lm evaluates it.
+    for (i in attr(read, "offset"))
+      attr(read, "predvars")[[i + 1L]] <- attr(read, "variables")[[i + 1L]]
+    formula_env <- environment(formula(object))
+    environment(read) <- requirements_env(object$requirements, if (is.null(formula_env)) baseenv() else formula_env)
+  }
+  newdata <- stats::model.frame(read, newdata, na.action = stats::na.pass)
+  result <- list(frame = newdata)
+  read_columns <- function(x) frame_columns_as_names(x, object, names(newdata))
   
   # As for the fit, na.keepPredictors keeps a row missing only a value the
   # forest reads, and the other parts drop any incomplete row as na.exclude
@@ -37,38 +43,23 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
     na.action <- stats::na.pass
   }
   
-  # Create a single frame that has data for the whole formula
-  # in the formula's own environment, where an offset or a transformation finds
-  # the variables the user's formula named, as the fit read them
-  if (is.null(object$formula_written) && length(object$reTrms) > 0L)
-    refuse_old_covariance_terms(object$formula)
-  # The terms give which variables the right-hand side has, so that a response
-  # the formula also subtracts there, as in y ~ . - y, is not one of them.
-  # The fit's terms carry what a data-dependent transformation, as poly(x, 3)
-  # or bs(x), found in its rows. An offset() term is evaluated on the new rows,
-  # as predict.lm evaluates it.
-  mf_call <- quote(stats::model.frame(formula = rows_terms, data = newdata, na.action = "na.pass"))
-  rows_terms <- delete.response(read_columns(terms(object)))
-  if (!from_frame) for (i in attr(rows_terms, "offset"))
-    attr(rows_terms, "predvars")[[i + 1L]] <- attr(rows_terms, "variables")[[i + 1L]]
-  # one part needs the variables of the others for nothing
-  result <- list(frame = if (type == "all") eval(mf_call) else as.data.frame(newdata))
-  
   # A na.action of the user's is called once, on the whole frame of these rows,
-  # and each part is then read on every row and takes what it returned.
-  taken <- NULL
+  # and each part is then read from what it returned.
+  left <- NULL
   if (type == "all" && !from_frame && is_users_na_action(na.action)) {
     taken <- call_users_na_action(na.action, result$frame)
     if (is.unsorted(dbarts_internal("knownRows")(taken$at %ORifNULL% NA)))
       stop("'na.action' must return rows of 'test' in their order; it may drop rows or change values",
            call. = FALSE)
-    result$frame <- with_taken_rows(result$frame, taken, cut = FALSE)
+    result$frame <- with_taken_rows(newdata, taken, cut = FALSE)
+    newdata <- with_taken_rows(newdata, taken)
+    left <- attr(newdata, "na.action")
     na.action <- na.action.parametric <- stats::na.pass
   }
 
   # A row the fit dropped is dropped here whatever it holds: its factor values,
   # which may be a level no row the fit kept holds, are not read.
-  if (length(fit_dropped) > 0L && is.data.frame(newdata))
+  if (length(fit_dropped) > 0L)
     for (name in names(newdata))
       if (is.factor(newdata[[name]]) || is.character(newdata[[name]]))
         newdata[[name]][as.vector(fit_dropped)] <- NA
@@ -92,13 +83,7 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
       model.frame(terms.fixed, newdata,
                   na.action = na.action.parametric, xlev = orig.fixed.levs)
     )
-    if (!is.null(taken)) {
-      mf.fixed <- with_taken_rows(mf.fixed, taken, by_name = TRUE)
-      result$na.action.fixed <- attr(mf.fixed, "na.action")
-    }
-        
-    if (!identical(na.action.parametric, na.pass))
-      result$na.action.fixed <- attr(mf.fixed, "na.action")
+    result$na.action.fixed <- attr(mf.fixed, "na.action") %ORifNULL% left
   }
   
   if (type %in% c("all", "bart")) {
@@ -110,13 +95,7 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
       model.frame(terms, newdata,
                   na.action = na.action, xlev = orig.bart.levs)
     )
-    if (!is.null(taken)) {
-      mf.bart <- with_taken_rows(mf.bart, taken, by_name = TRUE)
-      result$na.action.bart <- attr(mf.bart, "na.action")
-    }
-    
-    if (!identical(na.action, na.pass))
-      result$na.action.bart <- attr(mf.bart, "na.action")
+    result$na.action.bart <- attr(mf.bart, "na.action") %ORifNULL% left
     
     # the forest sees none of the rows the fit dropped, as its training
     # sample does, whatever those rows hold: a dropped row's missing value
@@ -144,29 +123,15 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
     
     re.form <- reOnly(read_formula(object))
     
-    newdata.random <- newdata
-    
-    pv <- attr(tt, "predvars")
-    if (length(pv) > 1L) for (i in seq.int(2L, length(pv))) {
-      missvars <- setdiff(all.vars(pv[[i]]), c(all.vars(re.form), names(newdata)))
-      for (mv in missvars)
-        newdata.random[[mv]] <- NA
-    }
-    
-    mf.random <- suppressWarnings(model.frame(tt, newdata.random, na.action = na.action.parametric, 
+    mf.random <- suppressWarnings(model.frame(tt, newdata, na.action = na.action.parametric, 
                                               xlev = orig.random.levs))
-    if (!is.null(taken)) {
-      mf.random <- with_taken_rows(mf.random, taken, by_name = TRUE)
-      result$na.action.random <- attr(mf.random, "na.action")
-    }
+    result$na.action.random <- attr(mf.random, "na.action") %ORifNULL% left
     termvars <- unique(unlist(lapply(findbars(form.random), function(x) all.vars(bar_of(x)[[2L]]))))
     for (fn in Reduce(intersect, list(names(orig.random.cntr), termvars, names(mf.random)))) {
       if (!is.factor(mf.random[[fn]])) 
         mf.random[[fn]] <- factor(mf.random[[fn]])
       contrasts(mf.random[[fn]]) <- orig.random.cntr[[fn]]
     }
-    if (!identical(na.action.parametric, na.pass))
-      result$na.action.random <- attr(mf.random, "na.action") 
   }
   
   na.action.all <- c(result$na.action.fixed, result$na.action.random, result$na.action.bart)
@@ -223,11 +188,8 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
     
     ReTrms.test <- mkReTrms(findbars(re.form[[2]]), mf.random)
     
-    if (inherits(result$na.action.random, "omit")) {
-      attr(ReTrms.test$Zt, "na.action") <- result$na.action.all
-    } else {
-      attr(ReTrms.test$Zt, "na.action") <- attr(mf.random, "na.action")
-    }
+    attr(ReTrms.test$Zt, "na.action") <-
+      if (inherits(result$na.action.random, "omit")) result$na.action.all else result$na.action.random
     
     result$reTrms <- list(Zt      = ReTrms.test$Zt,
                           Lambdat = ReTrms.test$Lambdat,

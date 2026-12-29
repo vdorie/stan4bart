@@ -334,30 +334,18 @@ mvbart <-
   }
 
   ## ---- chain seeds & sequential run --------------------------------------
-  haveSeed <- !is.null(seed)
-  oldSeed <- if (exists(".Random.seed", envir = .GlobalEnv))
-               get(".Random.seed", envir = .GlobalEnv) else NULL
-  if (haveSeed) {
+  run_chains <- function(seeds)
+    lapply(seq_len(n.chains), function(ci) {
+      if (is.numeric(verbose) && verbose > 0 && n.chains > 1L)
+        cat(sprintf("chain %d/%d\n", ci, n.chains))
+      run_chain(seeds[ci])
+    })
+  ## Chains set the global seed for the covariance draws; a seeded call leaves
+  ## R's generator as it found it.
+  chainResults <- if (is.null(seed)) run_chains(rep(NA_integer_, n.chains)) else with_seed_kept({
     set.seed(seed)
-    chainSeeds <- sample.int(.Machine$integer.max - q - 2L, n.chains)
-  } else {
-    chainSeeds <- rep(NA_integer_, n.chains)
-  }
-
-  chainResults <- vector("list", n.chains)
-  for (ci in seq_len(n.chains)) {
-    if (is.numeric(verbose) && verbose > 0 && n.chains > 1L)
-      cat(sprintf("chain %d/%d\n", ci, n.chains))
-    chainResults[[ci]] <- run_chain(chainSeeds[ci])
-  }
-
-  ## Restore the caller's RNG state (chains set the global seed for the
-  ## covariance draws).
-  if (haveSeed) {
-    if (!is.null(oldSeed)) assign(".Random.seed", oldSeed, envir = .GlobalEnv)
-    else if (exists(".Random.seed", envir = .GlobalEnv))
-      rm(".Random.seed", envir = .GlobalEnv)
-  }
+    run_chains(sample.int(.Machine$integer.max - q - 2L, n.chains))
+  })
 
   ## ---- assemble output ---------------------------------------------------
   chainNames <- paste0("chain:", seq_len(n.chains))

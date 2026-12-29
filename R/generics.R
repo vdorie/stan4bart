@@ -400,12 +400,8 @@ getBartSampler <- function(object) {
     return(env$ptr)
   require_kept_trees(object, "the bart component")
   restore <- object$state.bart
-  seed <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
-  on.exit(if (!is.null(seed)) assign(".Random.seed", seed, envir = globalenv())
-          else if (exists(".Random.seed", envir = globalenv(), inherits = FALSE))
-            rm(".Random.seed", envir = globalenv()))
-  ptr <- restoreBartSampler(restore$control, restore$model, rebuild_bart_data(object),
-                            restore$state, object$range.bart)
+  ptr <- with_seed_kept(restoreBartSampler(restore$control, restore$model, rebuild_bart_data(object),
+                                           restore$state, object$range.bart))
   if (!is.null(env)) env$ptr <- ptr
   ptr
 }

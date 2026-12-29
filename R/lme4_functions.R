@@ -63,16 +63,10 @@ glFormula <- function(formula, data = NULL, subset, weights,
     denv <- checkFormulaData(formula, data,
                              checkLHS = control$check.formula.LHS == "stop")
     mc$formula <- formula <- read_group_terms(write_out_dot(as.formula(formula, env = denv), data))
-    m <- match(c("data", "subset", "weights", "na.action", "offset", 
-                 "mustart", "etastart"),
-               names(mf), 0L)
-    mf <- mf[c(1L, m)]
-    mf$drop.unused.levels <- TRUE
-    mf[[1L]] <- quote(stats::model.frame)
-    mf$na.action <- quote(stats::na.pass)
     
-    # fr and fr.form contains everything, build specialized
-    # frames below
+    # Every variable of the formula, the weights and the offset are worked out
+    # once, here, on all the rows of the data, and 'subset' once after them, as
+    # model.frame() does. The frames of the parts take their columns from this one.
     fr.form <- subbart(subbars(formula))
     # where the caller's 'weights' and 'offset' are found by those names, in an
     # environment of its own so that the user's is left alone
@@ -82,68 +76,87 @@ glFormula <- function(formula, data = NULL, subset, weights,
       if (!eval(bquote(missing(x = .(i))))) 
         assign(i, get(i, parent.frame()), frame_env)
     }
+    m <- match(c("data", "weights", "offset", "mustart", "etastart"), names(mf), 0L)
+    mf <- mf[c(1L, m)]
+    mf[[1L]] <- quote(stats::model.frame)
     mf$formula <- fr.form
-    # a one-column matrix or a Matrix package value is read as its vector, here
-    # and in every frame below
+    mf$na.action <- quote(stats::na.pass)
+    # a one-column matrix or a Matrix package value is read as its vector
     for (i in intersect(c("weights", "offset"), names(mf)))
       mf[[i]] <- as.call(list(quoteInNamespace("row_values", TRUE), mf[[i]]))
+    whole <- eval(mf, parent.frame())
+    n_given <- nrow(whole)
     # what an offset written with a treatment reads goes beside the frame, for a
     # na.action of the user's
     cf_offsets <- cf_variables <- list()
     own_action <- is_users_na_action(na.action)
-    mf_frame <- mf
-    # for a treatment fit, the place among the data's rows of each row that
-    # 'subset' keeps
-    n_given <- if (!is.null(counterfactual))
-      tryCatch(NROW(eval(formula[[2L]], data, frame_env)), error = function(e) NULL)
-    if (!is.null(n_given)) mf_frame[["..row"]] <- seq_len(n_given)
-    if (own_action && !is.null(n_given) && counterfactual %in% all.vars(fr.form)) {
-      cf_offsets <- treatment_offsets(terms(fr.form), if ("offset" %in% names(mc)) mc$offset,
+    if (own_action && !is.null(counterfactual) && counterfactual %in% all.vars(fr.form)) {
+      variables <- as.list(attr(attr(whole, "terms"), "variables"))
+      cf_offsets <- treatment_offsets(attr(whole, "terms"), if ("offset" %in% names(mc)) mc$offset,
                                       treatment_scopes(NULL, counterfactual, data, frame_env, seq_len(n_given),
                                                        n_given, FALSE))
       if (length(cf_offsets) > 0L) {
         cf_variables <- offset_variables(cf_offsets, counterfactual, data, frame_env, n_given)
         # the function is given the treatment as well where the formula has it in
         # its offset alone, or in a term that computes with it
-        if (!any(vapply(as.list(attr(terms(fr.form), "variables")), identical, NA, as.name(counterfactual))))
+        if (!any(vapply(variables, identical, NA, as.name(counterfactual))))
           cf_variables[[counterfactual]] <- as.name(counterfactual)
-        for (i in seq_along(cf_variables))
-          mf_frame[[paste0("..offset", i)]] <- cf_variables[[i]]
       }
     }
-    fr <- eval(mf_frame, parent.frame())
-    rows <- fr[["(..row)"]]
-    cf_columns <- sprintf("(..offset%d)", seq_along(cf_variables))
-    cf_values <- stats::setNames(as.list(fr)[cf_columns], names(cf_variables))
-    beside <- c(cf_columns, "(..row)")
-    if (any(beside %in% names(fr))) {
-      kept_terms <- attr(fr, "terms")
-      classes <- attr(kept_terms, "dataClasses")
-      attr(kept_terms, "dataClasses") <- classes[names(classes) %not_in% beside]
-      fr <- fr[names(fr) %not_in% beside]
-      attr(fr, "terms") <- kept_terms
+    cf_values <- lapply(cf_variables, eval, data, frame_env)
+    # the place among the data's rows of each row that 'subset' keeps
+    rows <- seq_len(n_given)
+    subset <- eval(mc[["subset"]], data, frame_env)
+    if (!is.null(subset)) {
+      whole[["(row)"]] <- rows
+      whole <- whole[subset, , drop = FALSE]
+      rows <- whole[["(row)"]]
+      whole[["(row)"]] <- NULL
+      cf_values <- lapply(cf_values, take_rows, rows)
     }
-    fr <- factorize(fr.form, fr, char.only = TRUE)
+    fr <- part_frame(fr.form, data, whole, stats::na.pass)
     if (NCOL(model.response(fr)) != 1L) stop(response_refusal, call. = FALSE)
-    attr(fr, "formula") <- formula
-    attr(fr, "offset") <- mf$offset
-    if (!missing(start) && is.list(start)) {
-      attr(fr, "start") <- start$fixef
-    }
-    
-    
+
     # Under na.keepPredictors a row missing only a value the forest reads is
     # kept, and the forest's frame drops only a missing response. The other
     # parts need their values, so their frames drop any incomplete row as
     # na.exclude does, which pads the fit's results back to the data's rows.
     # A missing weight or offset has no such home: it is refused on a row the
     # fit keeps, and a row dropped for another value drops with it.
-    # A na.action of the user's is called once, on the whole frame, so each
-    # part is first read on every row.
+    # A na.action of the user's is called once, on the whole frame, and each
+    # part is read from what it returned.
     keep_predictors <- keeps_predictors(na.action)
-    na_parametric <- if (keep_predictors) stats::na.exclude
-                     else if (own_action) stats::na.pass else na.action
-    mf$na.action <- na_parametric
+    na_parametric <- if (keep_predictors) stats::na.exclude else na.action
+    na_bart <- na.action
+    cf_flipped <- NULL
+    if (own_action) {
+      na_parametric <- na_bart <- stats::na.pass
+      given <- fr[names(fr) %not_in% names(cf_offsets)]
+      attr(given, "terms") <- attr(fr, "terms")
+      for (name in setdiff(names(cf_values), names(given))) given[[name]] <- cf_values[[name]]
+      taken <- call_users_na_action(na.action, given)
+      if (length(cf_offsets) > 0L) {
+        scopes <- returned_scopes(counterfactual, taken$columns, frame_env)
+        cf_offsets <- lapply(cf_offsets, sub_frame_columns, cf_variables, names(cf_variables))
+        taken$columns[names(cf_offsets)] <- lapply(cf_offsets, function(expr)
+          rep_len(as.double(row_values(eval(expr, scopes$observed, frame_env))), scopes$n))
+        cf_flipped <- offsets_at_other(cf_offsets[names(cf_offsets) != "(offset)" | !offset_replaced], scopes)
+      }
+      taken$columns <- taken$columns[names(taken$columns) %in% names(fr)]
+      at <- held_at(taken, nrow(fr))
+      fr <- with_taken_rows(fr, taken, cut = FALSE)
+      whole <- with_taken_rows(whole, taken)
+      # on the frame's rows
+      if (is.null(taken$at)) rows <- NULL else rows[at] <- rows[taken$at]
+      if (!is.null(at) && !is.null(cf_flipped))
+        cf_flipped <- lapply(cf_flipped, function(x) x[match(seq_len(nrow(fr)), at)])
+    }
+    fr <- factorize(fr.form, fr, char.only = TRUE)
+    attr(fr, "formula") <- formula
+    attr(fr, "offset") <- mf$offset
+    if (!missing(start) && is.list(start)) {
+      attr(fr, "start") <- start$fixef
+    }
 
     # the columns of a frame that some term reads, the response aside
     getVariableNames <- function(terms) {
@@ -156,77 +169,29 @@ glFormula <- function(formula, data = NULL, subset, weights,
       column_names(attr(terms, "variables"))[used]
     }
 
-    fixedform <- formula
-    RHSForm(fixedform) <- nobart(nobars(RHSForm(fixedform)))
-    RHSForm(mf$formula) <- RHSForm(fixedform)
-    fixedfr <- eval(mf, parent.frame())
-    fixedterms <- attr(fixedfr, "terms")
-    attr(attr(fr, "terms"), "variables.fixed") <- attr(fixedterms, "variables")
-    attr(attr(fr, "terms"), "predvars.fixed") <- attr(fixedterms, "predvars")
-    attr(attr(fr, "terms"), "varnames.fixed") <- getVariableNames(fixedterms)
-    
-    
-    bartform <- formula
-    RHSForm(bartform) <- allbart(nobars(RHSForm(bartform)))
-    RHSForm(mf$formula) <- RHSForm(bartform)
-    mf$drop.unused.levels <- FALSE
-    mf$na.action <- if (own_action) stats::na.pass else na.action
-    bartfr <- eval(mf, parent.frame())
-    bartterms <- attr(bartfr, "terms")
-    attr(attr(fr, "terms"), "variables.bart") <- attr(bartterms, "variables")
-    attr(attr(fr, "terms"), "predvars.bart") <- attr(bartterms, "predvars")
-    bart_columns <- getVariableNames(bartterms)
-    attr(attr(fr, "terms"), "varnames.bart") <- bart_columns
-    bartlevels <- lapply(bart_columns, function(n) levels(bartfr[[n]]))
-    names(bartlevels) <- bart_columns
-    attr(attr(fr, "terms"), "levels.bart") <- bartlevels
-    
-    ranform <- formula
+    fixedform <- bartform <- ranform <- formula
+    RHSForm(fixedform) <- nobart(nobars(RHSForm(formula)))
+    RHSForm(bartform) <- allbart(nobars(RHSForm(formula)))
     RHSForm(ranform) <- subbars(RHSForm(reOnly(formula)))
-    environment(ranform) <- frame_env
-    mf$formula <- ranform
-    mf$drop.unused.levels <- TRUE
-    mf$na.action <- na_parametric
-    ranfr <- eval(mf, parent.frame())
+    fixedfr <- part_frame(fixedform, data, whole, na_parametric)
+    bartfr <- part_frame(bartform, data, whole, na_bart, drop.unused.levels = FALSE)
+    ranfr <- part_frame(ranform, data, whole, na_parametric)
+    if (own_action) refuse_missing_values(fixedfr, ranfr)
+    bartterms <- attr(bartfr, "terms")
     ranterms <- attr(ranfr, "terms")
-    attr(attr(fr, "terms"), "variables.random") <- attr(ranterms, "variables")
-    attr(attr(fr, "terms"), "predvars.random") <- attr(ranterms, "predvars")
-    attr(attr(fr, "terms"), "varnames.random") <- getVariableNames(ranterms)
-
-    cf_flipped <- NULL
-    if (own_action) {
-      given <- fr[names(fr) %not_in% names(cf_offsets)]
-      attr(given, "terms") <- attr(fr, "terms")
-      for (name in setdiff(names(cf_values), names(given))) given[[name]] <- cf_values[[name]]
-      taken <- call_users_na_action(na.action, given)
-      if (length(cf_offsets) > 0L) {
-        computed <- offsets_from_returned(cf_offsets, cf_variables, counterfactual, taken$columns, frame_env,
-                                          if (offset_replaced) "(offset)")
-        taken$columns[names(computed$observed)] <- computed$observed
-        cf_flipped <- computed$flipped
-      }
-      taken$columns <- taken$columns[names(taken$columns) %in% names(fr)]
-      fr <- with_taken_rows(fr, taken, cut = FALSE)
-      # the function is given a text treatment as a factor, and the parts read text
-      if (!is.null(counterfactual) && is.factor(taken$columns[[counterfactual]]) &&
-          is.character(data[[counterfactual]] %ORifNULL% get0(counterfactual, envir = frame_env)))
-        taken$columns[[counterfactual]] <- as.character(taken$columns[[counterfactual]])
-      fixedfr <- with_taken_rows(fixedfr, taken)
-      bartfr <- with_taken_rows(bartfr, taken)
-      ranfr <- with_taken_rows(ranfr, taken)
-      refuse_missing_values(fixedfr, ranfr)
-      # on the frame's rows
-      at <- held_at(taken, nrow(fr))
-      if (is.null(taken$at)) rows <- NULL else rows[at] <- rows[taken$at]
-      if (!is.null(at) && !is.null(cf_flipped))
-        cf_flipped <- lapply(cf_flipped, function(x) x[match(seq_len(nrow(fr)), at)])
+    parts <- list(fixed = fixedfr, bart = bartfr, random = ranfr)
+    for (part in names(parts)) {
+      own <- attr(parts[[part]], "terms")
+      attr(attr(fr, "terms"), paste0("variables.", part)) <- attr(own, "variables")
+      attr(attr(fr, "terms"), paste0("predvars.", part)) <- attr(own, "predvars")
+      attr(attr(fr, "terms"), paste0("varnames.", part)) <- getVariableNames(own)
+      attr(fr, paste0("na.action.", part)) <- attr(parts[[part]], "na.action")
     }
+    attr(attr(fr, "terms"), "levels.bart") <-
+      sapply(attr(attr(fr, "terms"), "varnames.bart"), function(n) levels(bartfr[[n]]), simplify = FALSE)
     # the fit's frame keeps the formula's own environment, and none of the
     # values held beside it
     environment(attr(fr, "terms")) <- environment(formula)
-    attr(fr, "na.action.fixed") <- attr(fixedfr, "na.action")
-    attr(fr, "na.action.bart") <- attr(bartfr, "na.action")
-    attr(fr, "na.action.random") <- attr(ranfr, "na.action")
     
     # The total frame holds every row, and each component's frame is cut to
     # the rows the model keeps: those no component dropped for a missing
@@ -236,18 +201,10 @@ glFormula <- function(formula, data = NULL, subset, weights,
     na.action.all <- c(attr(fixedfr, "na.action"), attr(bartfr, "na.action"), attr(ranfr, "na.action"))
     if (keep_predictors && (anyNA(model.weights(fr)) || anyNA(model.offset(fr)))) {
       # a row's own values, other than its weight and offset, as the fixed and
-      # random frames read them with nothing dropped
-      incomplete <- rep(FALSE, nrow(fr))
-      mf_pass <- mf
-      mf_pass$na.action <- quote(stats::na.pass)
-      mf_pass$formula <- fr.form
-      RHSForm(mf_pass$formula) <- RHSForm(fixedform)
-      for (part in 1:2) {
-        if (part == 2L) mf_pass$formula <- ranform
-        frame_pass <- eval(mf_pass, parent.frame())
-        own <- !(names(frame_pass) %in% c("(weights)", "(offset)") | startsWith(names(frame_pass), "offset("))
-        incomplete <- incomplete | !stats::complete.cases(frame_pass[, own, drop = FALSE])
-      }
+      # random parts read them
+      own <- unique(c(names(fixedfr), names(ranfr)))
+      own <- own[!(own %in% c("(weights)", "(offset)") | startsWith(own, "offset("))]
+      incomplete <- !stats::complete.cases(whole[own])
       for (channel in c("weights", "offset")) {
         value <- if (channel == "weights") model.weights(fr) else model.offset(fr)
         if (any(is.na(value) & !incomplete))
@@ -380,6 +337,27 @@ glFormula <- function(formula, data = NULL, subset, weights,
       result$wmsgs <- c(Nlev = wmsgNlev, Zdims = wmsgZdims, Zrank = wmsgZrank)
     
     result
+}
+
+# The model frame of the formula 'part', whose variables are all in 'whole', a
+# frame of the variables, weights and offset on the rows that are fit: what
+# model.frame() gives on the data, with none of them worked out again.
+part_frame <- function(part, data, whole, na.action, drop.unused.levels = TRUE)
+{
+  tt <- terms(part, data = data)
+  variables <- attr(attr(whole, "terms"), "variables")
+  at <- match(column_names(attr(tt, "variables")), column_names(variables))
+  attr(tt, "predvars") <- as.call(c(quote(list), lapply(names(whole)[at], as.name)))
+  beside <- names(whole)[-seq_along(variables[-1L])]
+  read <- as.call(c(quote(stats::model.frame), quote(tt), quote(whole),
+                    stats::setNames(lapply(beside, as.name), gsub("[()]", "", beside))))
+  read$drop.unused.levels <- drop.unused.levels
+  read$na.action <- na.action
+  frame <- eval(read)
+  attr(attr(frame, "terms"), "predvars") <- attr(attr(whole, "terms"), "predvars")[c(1L, at + 1L)]
+  # the rows that a na.action of the user's left out of 'whole'
+  if (is.null(attr(frame, "na.action"))) attr(frame, "na.action") <- attr(whole, "na.action")
+  frame
 }
 
 # The names of the columns of a bart() model frame when every one holds a
@@ -1224,7 +1202,12 @@ mkBlist <- function(x,frloc, drop.unused.levels=TRUE,
   written <- x
   x <- bar_of(x)
   frloc <- factorize(x,frloc)
-  ff0 <- replaceTerm(x[[3]], quote(`:`), quote(`%i%`))
+  # the frame has a grouping factor that is computed, as interaction(a, b), as a
+  # column of that name
+  variables <- attr(attr(frloc, "terms"), "variables")
+  ff0 <- sub_frame_columns(x[[3]], as.list(variables)[-1L], column_names(variables))
+  frloc <- factorize(call("~", ff0), frloc)
+  ff0 <- replaceTerm(ff0, quote(`:`), quote(`%i%`))
   ff <- try(eval(substitute(makeFac(fac),
                             list(fac = ff0)),
                  frloc), silent = TRUE)

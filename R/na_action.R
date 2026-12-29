@@ -26,9 +26,7 @@ held_at <- function(taken, n) if (!is.null(taken$left)) seq_len(n)[seq_len(n) %n
 # have the data's names, or where which they are is not known the returned ones;
 # without 'cut' those would be mixed with the names of the rows left out, and the
 # frame keeps its own.
-# 'by_name' is for new rows, whose factors keep the fit's levels whatever levels
-# the returned ones have.
-with_taken_rows <- function(frame, taken, cut = TRUE, by_name = FALSE)
+with_taken_rows <- function(frame, taken, cut = TRUE)
 {
   attributes_of_frame <- attributes(frame)
   at <- held_at(taken, nrow(frame))
@@ -45,10 +43,8 @@ with_taken_rows <- function(frame, taken, cut = TRUE, by_name = FALSE)
   for (name in intersect(names(frame), names(taken$columns))) {
     value <- taken$columns[[name]]
     old <- frame[[name]]
-    if (by_name && is.factor(old) && (is.factor(value) || is.character(value)) &&
-        all(as.character(value) %in% c(levels(old), NA))) {
-      frame[[name]][at] <- as.character(value)
-    } else if (name %in% taken$recast) {
+    # text made numbers is recast as well
+    if (name %in% taken$recast || is.character(old) != is.character(value)) {
       frame[[name]] <- take_rows(value, match(seq_len(nrow(frame)), at))
     } else if (!identical(take_rows(old, at), value)) {
       if (length(dim(value)) == 2L) frame[[name]][at, ] <- value else frame[[name]][at] <- value
@@ -111,30 +107,14 @@ offset_variables <- function(exprs, treatment, data, env, n)
   result
 }
 
-# The offsets at the treatment each returned row has and at the other one, each
-# a list named by column; 'replaced' names those not wanted at the other one.
-offsets_from_returned <- function(exprs, variables, treatment, columns, env, replaced = NULL)
+# As treatment_scopes(), for rows that a na.action of the user's returned:
+# 'columns', their values.
+returned_scopes <- function(treatment, columns, env)
 {
-  n <- NROW(columns[[1L]])
-  observed <- columns[[treatment]]
-  refuse_treatment_values(observed, treatment)
-  values <- other_values(observed)
-  scopes <- list(observed = columns, flipped = replace(columns, treatment, list(flip_treatment(observed, values))),
-                 treatment = treatment, values = values, env = env, n = n)
-  if (length(variables) > 0L)
-    exprs[] <- lapply(exprs, sub_frame_columns, variables, names(variables))
-  evaluate <- function(label, scope) {
-    value <- row_values(eval(exprs[[label]], scope, env))
-    if (!is.numeric(value) && !is.logical(value) || !is.null(dim(value)) || !length(value) %in% c(1L, n))
-      stop("the offset ", deparse1(exprs[[label]]), " is not a number for each row", call. = FALSE)
-    value <- rep_len(as.double(value), n)
-    if (anyNA(value))
-      stop("the offset ", deparse1(exprs[[label]]), " is missing on some rows that 'na.action' returned",
-           call. = FALSE)
-    value
-  }
-  labels <- stats::setNames(nm = names(exprs))
-  wanted <- labels[labels %not_in% replaced]
-  for (expr in exprs[wanted]) refuse_other_rows(expr, paste("the offset", deparse1(expr)), scopes)
-  list(observed = lapply(labels, evaluate, scopes$observed), flipped = lapply(wanted, evaluate, scopes$flipped))
+  z <- columns[[treatment]]
+  refuse_treatment_values(z, treatment)
+  values <- other_values(z)
+  n <- length(z)
+  list(observed = columns, flipped = replace(columns, treatment, list(flip_treatment(z, values))),
+       treatment = treatment, values = values, env = env, n = n, rows = seq_len(n))
 }

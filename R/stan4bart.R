@@ -276,16 +276,14 @@ stan4bart <-
     # row.
     # a treatment fit's offset on the counterfactual rows, read on the data
     # with the treatment flipped
-    counterfactual_offset <- if (is_treatment) {
-      if (is.null(offset_test) && is.language(result$offset_expr)) {
-        what <- paste("the offset", deparse1(result$offset_expr))
-        refuse_treatment_outside(result$offset_expr, what, scopes, result$offset_requirements, "offset")
-        if (reads_treatment(result$offset_expr, scopes)) refuse_other_rows(result$offset_expr, what, scopes)
-      }
-      if (own_action)
-        returned_offset(result, glmod$counterfactual_offsets)
-      else
-        flipped_offset(result, scopes)
+    if (is_treatment) {
+      # 'offset_test' takes the place of the argument
+      argument <- if (is.null(offset_test)) result$offset_expr
+      if (is.language(argument))
+        refuse_treatment_outside(argument, paste("the offset", deparse1(argument)), scopes,
+                                 result$offset_requirements, "offset")
+      own_offset <- counterfactual_offset(result, if (own_action) glmod$counterfactual_offsets
+        else offsets_at_other(treatment_offsets(terms(result), argument, scopes), scopes))
     }
     drops_kind <- if (identical(na.action, stats::na.omit) || identical(na.action, "na.omit")) "omit"
                   else if (identical(na.action, stats::na.exclude) || identical(na.action, "na.exclude")) "exclude"
@@ -304,14 +302,14 @@ stan4bart <-
                paste0("'", if (is_treatment) "data" else "test", "' and 'offset_test'")), call. = FALSE)
       # it adds to the formula's offset() terms on the test rows, and takes the
       # place of what the offset argument would give there
-      terms_offset <- if (is_treatment) counterfactual_offset$terms else term_offset(testDataFrames$frame)
+      terms_offset <- if (is_treatment) own_offset$terms else term_offset(testDataFrames$frame)
       if (!is.null(terms_offset))
         offset_test <- offset_test + terms_offset
     } else if (is_treatment) {
       # the counterfactual rows are the fit's own with the treatment flipped,
       # so their offset is the fit's read on the flipped data: what names the
       # treatment changes with it
-      offset_test <- Reduce(`+`, Filter(Negate(is.null), counterfactual_offset))
+      offset_test <- Reduce(`+`, Filter(Negate(is.null), own_offset))
     } else {
       # offset() terms and the offset argument are evaluated on the test rows,
       # as bart() reads them on new rows
@@ -377,8 +375,8 @@ stan4bart <-
     if (length(dropped_more) > 0L) {
       # the rows join the ones the test frames dropped, under the same action
       class(dropped_more) <- drops_kind
-      testDataFrames <- getTestDataFrames(result, test, na.action, weights, fit_dropped = dropped_more,
-                                          from_frame = is_treatment, rows = "test")
+      testDataFrames <- getTestDataFrames(result, testDataFrames$frame, na.action, weights,
+                                          fit_dropped = dropped_more, from_frame = TRUE)
     }
     result$test <- testDataFrames
     if (length(test_weights_columns) > 0L)
