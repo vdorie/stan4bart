@@ -211,27 +211,18 @@ stan4bart(formula,
   such as \code{I(tr * x)}, \code{factor(tr)} or \code{scale(tr * x)}, which
   keeps the center and scale of the training rows, in the fixed effects, the
   group terms and \code{bart()}, and an \code{offset} or \code{weights}.
-  Other terms and weights keep their values. The fit stops where a term or
-  an offset cannot be worked out, and says why. This happens in two common
-  cases. The first is a value that depends on the treatment of other rows, as
-  \code{I(tr - mean(tr))}, \code{ave(x, tr)} and \code{rank(tr * x)} do:
-  a row's counterfactual changes its own treatment alone. Use
-  \code{scale(tr, scale = FALSE)} as a term by itself, or work the center out
-  before the fit. Weights may be written so. The second is a copy of the
-  treatment outside \code{data}, under any name: its values, or any other two
-  that divide the rows the same way, as \code{1 - tr} and \code{2 * tr} do.
-  \code{I(d$tr * x)} reads such a copy, and so does a function that finds the
-  treatment in the workspace. If what stops is not the treatment, make it a
-  column of \code{data}. Some
-  uses are not noticed and keep the observed treatment: one read by
-  \code{get} with an \code{envir} of its own, a field of a reference class
-  object, groups made by the treatment from outside, as in
-  \code{ave(x, d$tr)}, a value computed from the treatment that has more or
-  fewer than two values, a copy inside \code{bart()} that is missing in other
-  rows than the treatment is, a function in \code{weights} that reads the
-  treatment without being given it, and a column of \code{data} that you
-  computed from the treatment. Write these as terms of the formula instead, and
-  give such a function the treatment. The counterfactual
+  Everything else is used as given, wherever it comes from: a follow-up time
+  that goes with the treatment, or a copy of the treatment under another name,
+  is the same at both, and what a term does with such a copy is no part of the
+  effect. So make the treatment a column of \code{data} and write terms with
+  its name, in any wording. A term that has the name in it but is
+  the same at both treatments, as \code{I(d$tr * x)} is, stops the fit; write
+  \code{I(tr * x)}. The fit also stops where a term or an offset cannot be
+  worked out at the other treatment, as where its value in a row depends on the
+  treatment of other rows, which \code{I(tr - mean(tr))}, \code{ave(x, tr)} and
+  \code{rank(tr * x)} do: a row's counterfactual changes its own treatment
+  alone. Use \code{scale(tr, scale = FALSE)} as a term by itself, or work the
+  center out before the fit. Weights may be written so. The counterfactual
   rows follow the fit's own: a row the fit drops is omitted under
   \code{na.omit} and missing under \code{na.exclude} and the default. Where a
   term is missing only at the other treatment, the row's prediction is missing

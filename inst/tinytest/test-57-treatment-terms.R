@@ -96,11 +96,12 @@ expect_identical(fit$test$frame[["(weights)"]], fit$frame[["(weights)"]])
 expect_as_predicted(fit, type = "ppd", info = "other weights")
 fit <- fit_trt(y ~ x + tr + bart(z), weights = quote(v / ave(v, tr)))
 expect_equal(as.vector(fit$test$frame[["(weights)"]]), d$v / ave(d$v, d$tr))
+fit <- fit_trt(y ~ x + tr + bart(z), weights = quote(1 + d$tr))
+expect_equal(as.vector(fit$test$frame[["(weights)"]]), 1 + d$tr)
 # weights that are missing or cannot be worked out there stop "ppd" alone
 by_arm <- transform(d, w1 = ifelse(tr == 1, v, NA), w0 = ifelse(tr == 0, v, NA))
 refused <- "type = \"ppd\" needs the weights of the test sample, and the weights ("
 for (case in list(list(quote(ifelse(tr == 1, w1, w0)), " at the other treatment are missing in rows 1, 2, 3, 4, 5 and"),
-                  list(quote(1 + d$tr), " cannot be worked out at the other treatment: 'd' holds the values of 'tr'"),
                   list(quote(if (all(tr == d$tr)) v else stop("no such rows")),
                        " could not be worked out at the other treatment: no such rows"))) {
   fit <- fit_trt(y ~ x + tr + bart(z), by_arm, weights = case[[1L]])
@@ -209,60 +210,50 @@ local({
 
 # what cannot be worked out at the other treatment stops and says why
 beyond <- " cannot be worked out at the other treatment: "
-swapped <- " the values of 'tr', or of 'tr' with its two values swapped,"
-elsewhere <- paste0("'d' holds", swapped, " outside the data; write 'tr' in place of what is read from it",
-                    "; if it is not the treatment, make it a column of 'data'")
-expect_identical(stop_of(y ~ x + tr + I(d$tr * x) + bart(z)), paste0("'I(d$tr * x)'", beyond, elsewhere))
-expect_identical(stop_of(y ~ x + tr + bart(z + with(d, tr * x))), paste0("'with(d, tr * x)'", beyond, elsewhere))
-expect_identical(stop_of(y ~ x + tr + bart(z), offset = quote(2 * d$tr)), paste0("the offset 2 * d$tr", beyond, elsewhere))
-# whatever its name, its type and what holds it
-treated <- d$tr
-as_logical <- d$tr == 1
-kept <- new.env()
-kept$itself <- kept
-kept$arm <- as.integer(d$tr)
-kept$other <- d$v
-nested <- list(1, list(d))
-both <- cbind(d$v, d$tr)
-setClass("ArmSlot", representation(arm = "numeric", v = "numeric"))
-slots <- new("ArmSlot", arm = as.numeric(d$tr), v = d$v)
+# a term with the treatment's name in it that is the same at both treatments
+# stops, in every part of the model
+for (case in list(list(y ~ x + tr + I(d$tr * x) + bart(z), "I(d$tr * x)"),
+                  list(y ~ x + tr + bart(z + with(d, tr * x)), "with(d, tr * x)"),
+                  list(y ~ x + tr + (1 + I(d$tr * x) | g) + bart(z), "I(d$tr * x)"),
+                  list(y ~ x + tr + (1 | d$tr) + bart(z), "d$tr"),
+                  list(y ~ x + tr + poly(d$tr * x, 2) + bart(z), "poly(d$tr * x, 2)"),
+                  list(y ~ x + d$tr + bart(z), "d$tr")))
+  for (action in list(na.exclude, function(x) x))
+    expect_identical(stop_of(case[[1L]], na.action = action),
+                     paste0("'", case[[2L]], "' has 'tr' in it but is the same at both treatments; ",
+                            "write 'tr' by itself, as in I(tr * x)"))
+
+# all else is what each row has, from outside the data as from a column of it,
+# also where it goes with the treatment
+months <- ifelse(d$tr == 1, 12, 6)
+log_months <- log(months)
+arm <- factor(ifelse(d$tr == 1, "drug", "placebo"))
 control <- 1 - d$tr
-not_treated <- !as_logical
-with_control <- cbind(d, control)
-for (case in list(list(quote(treated), "treated"), list(quote(as_logical), "as_logical"), list(quote(kept$arm), "kept"),
-                  list(quote(nested[[2]][[1]]$tr), "nested"), list(quote(both[, 2]), "both"),
-                  list(quote(slots@arm), "slots"), list(quote(control), "control"),
-                  list(quote(not_treated), "not_treated"), list(quote(with_control$control), "with_control")))
-  expect_true(startsWith(stop_of(eval(bquote(y ~ x + tr + I(.(case[[1L]]) * x) + bart(z)))),
-                         paste0("'I(", deparse1(case[[1L]]), " * x)'", beyond, "'", case[[2L]],
-                                "' holds the values of 'tr'")),
-              info = case[[2L]])
-for (formula in list(y ~ x + tr + treated:x + bart(z), y ~ x + tr + bart(z + treated),
-                     y ~ x + tr + (1 + treated | g) + bart(z), y ~ x + tr + offset(2 * treated) + bart(z)))
-  expect_true(grepl("'treated' holds the values of 'tr'", stop_of(formula), fixed = TRUE), info = deparse1(formula))
-# another part of what holds it is read as it is, among many parts and beside one
-# that fails when it is read
-many <- list(v = d$v, rest = lapply(seq_len(8000L), function(i) list(a = i, b = "u")))
-delayedAssign("broken", stop("this value fails"), assign.env = kept)
-for (formula in list(y ~ x + tr + I(d$v * x) + bart(z), y ~ x + tr + I(kept$other * x) + bart(z),
-                     y ~ x + tr + I(many$v * x) + bart(z), y ~ x + tr + I(with_control$v * x) + bart(z),
-                     y ~ x + tr + I(slots@v * x) + bart(z)))
-  expect_identical(stop_of(formula), "none", info = deparse1(formula))
-local({
-  tr <- d$tr
-  inner <- function(x) x * tr
-  outer <- function(x) inner(x) + 1
-  environment(inner) <- environment(outer) <- environment()
-  formula <- y ~ x + tr + outer(x) + bart(z)
-  expect_identical(stop_of(formula),
-                   paste0("'outer(x)'", beyond, "the function 'outer' reads", swapped, " from outside the data; ",
-                          "give it 'tr' as an argument; if it is not the treatment, make it a column of 'data'"))
-  by_default <- function(x, w = d$tr) x * w
-  expect_true(grepl("the function 'by_default' reads", stop_of(y ~ x + tr + by_default(x) + bart(z)), fixed = TRUE))
-  # a 'tr' of the function's own is none of the data's
-  own <- function(x) { tr <- 2; tr * sqrt(abs(x)) }
-  expect_equal(stop_of(y ~ x + tr + own(x) + bart(z)), "none")
-})
+kept <- list2env(list(arm = d$tr, v = d$v))
+by_default <- function(x, w = d$tr) x * w
+held <- cbind(d, months, log_months, arm, control)
+for (formula in list(y ~ x + tr + offset(log(months)) + bart(z), y ~ x + tr + offset(log_months) + bart(z),
+                     y ~ x + tr + I((arm == "drug") * x) + bart(z), y ~ x + tr + x:control + bart(z),
+                     y ~ x + tr + (1 + control | g) + bart(z), y ~ x + tr + bart(z + months)))
+  for (action in list(na.exclude, function(x) x)) {
+    fit <- fit_trt(formula, na.action = action)
+    by_hand <- fit_trt(formula, held, na.action = action)
+    for (sample in c("train", "test"))
+      expect_equal(extract(fit, "ev", sample = sample), extract(by_hand, "ev", sample = sample), info = deparse1(formula))
+    expect_as_predicted(by_hand, transform(held, tr = 1 - tr), info = deparse1(formula))
+  }
+for (case in list(list(y ~ x + tr + I(kept$arm * x) + bart(z), "I(kept$arm * x)"),
+                  list(y ~ x + tr + by_default(x) + bart(z), "by_default(x)")))
+  expect_equal(unname(fit_trt(case[[1L]])$test$X[, case[[2L]]]), d$tr * d$x, info = case[[2L]])
+for (offset in list(quote(log(months)), quote(log_months), log_months, quote(2 * d$tr))) {
+  fit <- fit_trt(y ~ x + tr + bart(z), offset = offset)
+  expect_equal(as.vector(fit$test$offset), as.vector(eval(offset)))
+}
+expect_equal(unname(extract(fit_trt(y ~ x + tr + bart(z), offset = quote(log(months))), "ev", sample = "test")),
+             unname(extract(fit_trt(y ~ x + tr + offset(log(months)) + bart(z)), "ev", sample = "test")))
+# a 'tr' of a function's own is none of the data's
+own <- function(x) { tr <- 2; tr * sqrt(abs(x)) }
+expect_equal(stop_of(y ~ x + tr + own(x) + bart(z)), "none")
 # no control has x over 3
 low <- transform(d, x = ifelse(tr == 1, x, pmin(x, 3)))
 expect_true(startsWith(stop_of(y ~ x + paste(tr, x > 3) + bart(z), low),
@@ -278,7 +269,8 @@ for (formula in list(y ~ x + I(tr - mean(tr)) + bart(z), y ~ x + tr + I(tr * (x 
                      y ~ x + bart(z + I(tr - mean(tr))), y ~ x + tr + offset(3 * (tr - mean(tr))) + bart(z),
                      y ~ x + I(tr - mean(tr) + rnorm(80)) + bart(z)))
   expect_true(grepl(others, stop_of(formula), fixed = TRUE), info = deparse1(formula))
-for (data in list(d, lone, transform(lone, tr = 1 - tr))) {
+even <- transform(d, tr = rep(0:1, n / 2L))
+for (data in list(d, even, lone, transform(lone, tr = 1 - tr))) {
   expect_true(grepl(others, stop_of(y ~ x + I(tr - mean(tr)) + bart(z), data), fixed = TRUE))
   expect_true(startsWith(stop_of(y ~ x + tr + bart(z), data, offset = quote(3 * (tr - mean(tr)))),
                          paste0("the offset 3 * (tr - mean(tr))", beyond, others)))

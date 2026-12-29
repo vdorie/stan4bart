@@ -279,9 +279,6 @@ stan4bart <-
     if (is_treatment) {
       # 'offset_test' takes the place of the argument
       argument <- if (is.null(offset_test)) result$offset_expr
-      if (is.language(argument))
-        refuse_treatment_outside(argument, paste("the offset", deparse1(argument)), scopes,
-                                 result$offset_requirements, "offset")
       own_offset <- counterfactual_offset(result, if (own_action) glmod$counterfactual_offsets
         else offsets_at_other(treatment_offsets(terms(result), argument, scopes), scopes))
     }

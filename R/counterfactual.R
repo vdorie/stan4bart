@@ -66,14 +66,11 @@ with_seed_kept <- function(expr)
 # the rows of the fit's frame, NULL where they are the frame's own. A na.action
 # of the user's may have changed the values of the variables, or, where 'rows'
 # is NULL, returned rows that are none of the data's: 'data' are those the fit
-# was given, 'given' the treatment as they have it, and 'n_given' the count of
-# their rows.
+# was given, and 'n_given' the count of their rows.
 treatment_scopes <- function(frame, treatment, data, env, rows, n, own_action)
 {
   scope <- as.list(data)
   n_given <- n
-  given <- if (treatment %in% names(scope)) scope[[treatment]] else get0(treatment, envir = env)
-  if (!is.atomic(given) || length(given) != n) given <- NULL
   if (own_action) {
     variables <- as.list(attr(attr(frame, "terms"), "variables"))[-1L]
     held <- names(frame)[seq_along(variables)][vapply(variables, is.symbol, NA)]
@@ -85,7 +82,10 @@ treatment_scopes <- function(frame, treatment, data, env, rows, n, own_action)
       scope[[name]] <- with_frame_values(value, frame[[name]], rows)
     }
   }
-  if (treatment %not_in% names(scope) && !is.null(rows)) scope[[treatment]] <- given
+  if (treatment %not_in% names(scope) && !is.null(rows)) {
+    z <- get0(treatment, envir = env)
+    if (is.atomic(z) && length(z) == n) scope[[treatment]] <- z
+  }
   flipped <- scope
   z <- scope[[treatment]]
   # the rows that are fit, which alone decide the values
@@ -95,7 +95,7 @@ treatment_scopes <- function(frame, treatment, data, env, rows, n, own_action)
   values <- other_values(z[fit])
   if (!is.null(z)) flipped[[treatment]] <- flip_treatment(z, values)
   list(observed = scope, flipped = flipped, treatment = treatment, values = values, env = env, n = n, rows = rows,
-       fit = if (is.null(rows)) seq_along(given) else fit, data = data, given = given, n_given = n_given)
+       data = data, n_given = n_given)
 }
 
 # 'given', a variable on the rows of the data, with the values that the frame's
@@ -127,122 +127,25 @@ reads_treatment <- function(expr, scopes)
   !identical(value(scopes$observed), value(scopes$flipped))
 }
 
-# What 'name' is in 'env', NULL where it is nothing there or fails when it is read,
-# as a delayed value may that the term itself does not use.
-read_entry <- function(name, env) tryCatch(get0(name, envir = env), error = function(e) NULL)
-
-# 'value', found outside the data, with the treatment flipped in it, NULL where it
-# holds no copy of the treatment: a value for each row of the data with two values
-# that divide the fit's rows as the treatment does, under any name, itself, as a
-# column of a matrix, in a list, an environment or a slot at any depth, or as
-# what a function finds where it was defined or in a default. Functions of packages, and
-# objects of a reference class, are not looked into. Only an environment, or a
-# function in one, can hold itself; 'seen' has those already read.
-flipped_copy <- function(value, scopes, seen = list2env(list(values = list())))
-{
-  split <- function(x) match(x <- as.vector(x)[scopes$fit], unique(x))
-  holds <- function(x) is.atomic(x) && length(x) == length(scopes$given) && identical(split(x), split(scopes$given))
-  swap <- function(x) flip_treatment(x, unique(stats::na.omit(as.vector(x)[scopes$fit])))
-  if (holds(value)) return(swap(value))
-  if (is.matrix(value) && is.atomic(value) && any(at <- apply(value, 2L, holds))) {
-    for (i in which(at)) value[, i] <- swap(value[, i])
-    return(value)
-  }
-  if (is.atomic(value) || is.null(value) || is.language(value)) return(NULL)
-  where <- if (is.environment(value)) value else if (is.function(value)) environment(value)
-  if (!is.null(where)) {
-    if (isNamespace(topenv(where)) || any(vapply(seen$values, identical, NA, value))) return(NULL)
-    seen$values <- c(seen$values, list(value))
-    # get() may name the treatment where the function's code does not
-    names <- if (is.environment(value)) ls(value, all.names = TRUE)
-             else setdiff(c(scopes$treatment, unlist(lapply(c(body(value), formals(value)), all.names))),
-                          c("", "...", names(formals(value))))
-    parts <- sapply(names, read_entry, where, simplify = FALSE)
-  } else parts <- if (isS4(value)) attributes(value) else if (is.list(value)) unclass(value)
-  copies <- lapply(parts, flipped_copy, scopes, seen)
-  at <- which(!vapply(copies, is.null, NA))
-  if (length(at) == 0L) return(NULL)
-  if (!is.null(where)) {
-    where <- list2env(replace(parts, at, copies[at]), parent = where)
-    if (is.environment(value)) return(where)
-    environment(value) <- where
-  } else for (i in at) {
-    if (isS4(value)) attr(value, names(parts)[i]) <- copies[[i]] else value[[i]] <- copies[[i]]
-  }
-  value
-}
-
-# Stops where 'expr', called 'what', reads the training rows' treatment from
-# outside the data, where flipping the column does not reach it. 'requirements'
-# say what other rows need for 'expr', their expression 'label'
-# (row_requirements): what it reads outside the data and they do not need, as
-# d in tr * x - mean(d$tr * d$x), is a constant of the fit.
-refuse_treatment_outside <- function(expr, what, scopes, requirements, label)
-{
-  names <- if (label %in% requirements$held) all.names(expr)
-           else setdiff(requirements$columns[[label]], names(scopes$data))
-  # under a na.action of the user's the scope holds what the function was given,
-  # outside variables as well
-  own <- scopes$observed[names(scopes$observed) %in% c(names(scopes$data), scopes$treatment)]
-  value <- function(env) with_seed_kept(tryCatch(suppressWarnings(eval(expr, own, env)), error = function(e) NULL))
-  for (name in setdiff(names, c(names(scopes$data), scopes$treatment))) {
-    copy <- flipped_copy(read_entry(name, scopes$env), scopes)
-    if (is.null(copy)) next
-    changed <- value(list2env(stats::setNames(list(copy), name), parent = scopes$env))
-    if (is.null(changed) || identical(changed, value(scopes$env))) next
-    of <- paste0(" the values of '", scopes$treatment, "', or of '", scopes$treatment, "' with its two values swapped,")
-    stop(what, " cannot be worked out at the other treatment: ",
-         if (is.function(copy))
-           paste0("the function '", name, "' reads", of, " from outside the data; give it '", scopes$treatment,
-                  "' as an argument")
-         else paste0("'", name, "' holds", of, " outside the data; write '", scopes$treatment,
-                     "' in place of what is read from it"),
-         "; if it is not the treatment, make it a column of 'data'", call. = FALSE)
-  }
-}
-
 # Stops where the value of 'expr' in a row changes with the treatment of other
-# rows, as mean(tr) does: where it is not the same with half of the rows flipped
-# as with all of them. Each half has every other row of both arms, the first of
-# the treated and the first of the controls in different ones, and every row is in
-# one. A difference that is another one at another state of R's generator is
-# that of the random numbers a term draws.
+# rows, as mean(tr) does.
 refuse_other_rows <- function(expr, what, scopes)
 {
   z <- scopes$observed[[scopes$treatment]]
-  place <- stats::ave(seq_along(z), z, FUN = seq_along) + z %in% (scopes$values[2L] %ORifNULL% 1)
-  value <- function(scope, further) with_seed_kept({
-    if (further) stats::runif(1L)
-    tryCatch(suppressWarnings(eval(expr, scope, scopes$env)), error = function(e) NULL)
-  })
-  difference <- function(half, all, further) {
-    in_half <- function(x) {
-      x <- if (NROW(x) == scopes$n) take_rows(row_values(x), half) else row_values(x)
-      if (is.numeric(x) || is.logical(x)) as.double(x) else as.character(x)
-    }
-    part <- scopes$observed
-    part[[scopes$treatment]][half] <- scopes$flipped[[scopes$treatment]][half]
-    all <- in_half(all)
-    part <- in_half(value(part, further))
+  arm <- as.integer(z %in% (scopes$values[2L] %ORifNULL% 1))
+  arm[is.na(z)] <- NA
+  value_at <- function(changed) {
+    at <- which(changed != arm)
+    scope <- scopes$observed
+    scope[[scopes$treatment]][at] <- scopes$flipped[[scopes$treatment]][at]
     # one that has no value there stops with its own error
-    if (length(all) == 0L) return(0)
-    if (length(all) != length(part)) return(1)
-    same <- (is.na(all) & is.na(part)) | (all == part) %in% TRUE
-    result <- if (is.double(all) && is.double(part)) all - part else as.double(!same)
-    result[same | abs(result) %in% 0] <- 0
-    replace(result, is.na(result), 1)
+    tryCatch(suppressWarnings(eval(expr, scope, scopes$env)), error = function(e) NULL)
   }
-  all <- value(scopes$flipped, FALSE)
-  for (side in 0:1) {
-    half <- which(!is.na(z) & place %% 2 == side)
-    found <- difference(half, all, FALSE)
-    if (any(found != 0) && isTRUE(all.equal(found, difference(half, value(scopes$flipped, TRUE), TRUE))))
-      stop(what, " cannot be worked out at the other treatment: its value in a row depends on the treatment of ",
-           "other rows, as mean(", scopes$treatment, ") does. For a center, use scale(", scopes$treatment,
-           ", scale = FALSE) as a term by itself, or work the center out before the fit and write ",
-           scopes$treatment, " - m", call. = FALSE)
-  }
-  invisible(NULL)
+  if (dbarts_internal("readsOtherRows")(arm, value_at))
+    stop(what, " cannot be worked out at the other treatment: its value in a row depends on the treatment of ",
+         "other rows, as mean(", scopes$treatment, ") does. For a center, use scale(", scopes$treatment,
+         ", scale = FALSE) as a term by itself, or work the center out before the fit and write ",
+         scopes$treatment, " - m", call. = FALSE)
 }
 
 # 'expr', called 'what', at the other treatment, on the rows of the fit's frame.
@@ -302,7 +205,6 @@ counterfactual_frame <- function(object, scopes, na.action)
     # one that the formula takes out, as '. - x' does, is in no part
     if (!is_offset && label %not_in% c(parametric, in_bart)) next
     what <- paste0("'", label, "'")
-    refuse_treatment_outside(expr, what, scopes, object$requirements, label)
     # an offset is worked out by itself, and only says here that one reads it
     if (!is.call(expr) || is_offset && read || !reads_treatment(expr, scopes)) next
     if (!read) {
@@ -314,6 +216,9 @@ counterfactual_frame <- function(object, scopes, na.action)
     refuse_other_rows(expr, what, scopes)
     value <- with_seed_kept(at_other_treatment(expr, what, scopes))
     fitted <- frame[[label]]
+    if (treatment %in% all.vars(expr) && isTRUE(all.equal(value, fitted, tolerance = 1e-12, check.attributes = FALSE)))
+      stop(what, " has '", treatment, "' in it but is the same at both treatments; write '", treatment,
+           "' by itself, as in I(", deparse1(as.name(treatment), backtick = TRUE), " * x)", call. = FALSE)
     lacks <- !stats::complete.cases(value)
     lacked <- !stats::complete.cases(fitted)
     if (any(kept & lacks & !lacked) &&
@@ -358,8 +263,6 @@ counterfactual_weights <- function(object, scopes, is_bernoulli)
   if (!is.language(expr) || is_dots_reference(expr)) return(weights)
   what <- paste0("the weights (", deparse1(expr), ")")
   tryCatch({
-    refuse_treatment_outside(expr, what, scopes,
-                             row_requirements(list(weights = expr), scopes$data, scopes$env, once = TRUE), "weights")
     if (!reads_treatment(expr, scopes)) return(weights)
     value <- with_seed_kept(at_other_treatment(expr, what, scopes, recycle = TRUE))
     what <- paste(what, "at the other treatment")

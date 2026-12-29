@@ -670,13 +670,11 @@
   `offset()` terms out of the counterfactual rows, and could not fit
   `offset(o + 5 * tr)` with `treatment = tr`.
 
-* A `treatment` fit now stops where a term or an offset reads the treatment from
-  outside the data, as `I(d$tr * x)` does, or a function that finds `tr` in the
-  workspace. 0.0-13 left it at the observed treatment in the counterfactual
-  rows, so its part of the effect was lost, with no message. Write `I(tr * x)`,
-  or give `tr` to the function. A variable outside the data with two values that
-  divide the rows as `tr` does counts as a copy of it, whatever the values; if
-  it is not the treatment, make it a column of `data`.
+* A `treatment` fit now stops where a term has the treatment's name in it but is
+  the same at both treatments, as `I(d$tr * x)` is. 0.0-13 left its part of the
+  effect out, with no message. Write `I(tr * x)`. Everything else is used as
+  given, so a copy of the treatment under another name is still the same at
+  both.
 
 * A `treatment` fit now stops where a value in a row depends on the treatment of
   other rows, as in `offset = 3 * (tr - mean(tr))` or `I(tr * x - mean(tr * x))`.

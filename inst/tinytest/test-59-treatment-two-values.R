@@ -180,28 +180,6 @@ for (data in list(one, transform(one, tr = factor(two))))
     expect_true(grepl("'tr' holds one value in every row", stop_of(formula, data, na.action = na.omit), fixed = TRUE),
                 info = deparse1(formula))
 
-# a copy outside the data divides the rows as the treatment does, whatever its
-# values
-text <- transform(d, tr = two)
-for (copy in list(d$tr, 1 - d$tr, 2 * d$tr, c(7, 5)[d$tr + 1], factor(c("p", "q")[d$tr + 1]))) {
-  outside <- copy
-  for (data in list(d, text))
-    expect_true(grepl("'outside' holds the values of 'tr'", stop_of(y ~ x + tr + tr:outside + bart(z), data),
-                      fixed = TRUE), info = paste(head(copy), collapse = " "))
-}
-outside <- rev(d$tr)
-expect_identical(stop_of(y ~ x + tr + tr:outside + bart(z), d), "none")
-
-# under a function of the user's, which is given outside variables too, a copy
-# that is a term by itself is noticed
-copy <- d$tr
-other_arm <- rep_len(0:1, n)
-for (formula in list(y ~ x + tr + x:copy + bart(z), y ~ x + tr + bart(z + copy), y ~ x + tr + bart(z) + (1 | copy),
-                     y ~ x + tr + bart(z) + (1 + copy | g)))
-  expect_true(grepl("'copy' holds the values of 'tr'", stop_of(formula, d, na.action = function(x) x), fixed = TRUE),
-              info = deparse1(formula))
-expect_identical(stop_of(y ~ x + tr + x:other_arm + bart(z), d, na.action = function(x) x), "none")
-
 # a function of the user's that changes what the column is
 recode <- function(x) { x$tr <- as.numeric(x$tr == "yes"); x }
 for (value in list(two, factor(two))) {
@@ -218,11 +196,3 @@ expect_equal(nrow(extract(fit, "ev", sample = "test")), n)
 
 # many values are not told to be made 0 and 1
 expect_true(grepl(paste0("'tr' holds ", n, " values$"), stop_of(y ~ x + tr + bart(z), transform(d, tr = seq_len(n)))))
-
-# the values read from outside the data are matched as the column was given,
-# and swapped
-for (copy in list(two, rev(c("no", "yes"))[d$tr + 1], factor(two))) {
-  outside <- copy
-  expect_true(grepl("'outside' holds the values of 'tr', or of 'tr' with its two values swapped,",
-                    stop_of(y ~ x + tr + tr:outside + bart(z), text), fixed = TRUE))
-}
