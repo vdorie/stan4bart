@@ -75,7 +75,8 @@ stan4bart(formula,
   made. Terms that use the \code{\link[lme4]{lmer}}-style grouping syntax
   will be added as parametric, hierarchical varying intercepts and slopes. A
   function can make the groups, as in \code{(1 | interaction(a, b))}. It is run
-  again on new rows, so give \code{cut()} its breaks if you will predict. All
+  again on new rows, so give \code{cut()} its breaks if you will predict; without them
+  \code{predict} stops. All
   other terms will be added as fixed effects. A \code{|} inside a function
   other than \code{bart()}, as in \code{I(u | v)} or \code{as.numeric(u | v)},
   is R's \dQuote{or} and makes no group term. Of \pkg{lme4}'s
@@ -164,9 +165,9 @@ stan4bart(formula,
   weights by the fit's \code{weights} expression where they have the
   columns it needs: those of \code{data} that it names, and one for any other
   variable in it that has a value for each training row. The fit stops where
-  the expression gives an error on the test rows, or needs such a variable
-  there that the training rows did not. Weights given as a vector, or read from an
-  object as \code{d$w}, are the training rows' alone. A function of your own in
+  the expression gives an error on the test rows. Weights given as a vector, or read from an
+  object as \code{d$w}, are the training rows' alone, as are those that depend
+  on the other rows, \code{w / mean(w)}. A function of your own in
   \code{weights} is run once on the test rows and what it returns is used, even
   where it is given the training rows' values or reads them inside itself. Without weights of
   their own the test rows draw at weight 1. The fit does not warn of this; \code{extract} and
@@ -253,7 +254,8 @@ stan4bart(formula,
   dropped from the test sample. Without it, the formula's \code{offset()}
   terms and the \code{offset} argument are evaluated on the test rows, as
   \code{\link[dbarts]{bart}} reads them. An \code{offset} given as a
-  vector has values for the training rows only and is never copied onto the
+  vector, or one that depends on the other rows, as \code{x - mean(x)}, has
+  values for the training rows only and is never copied onto the
   test rows, however many there are: unless \code{test} has a column of the
   variable's name, the fit stops and asks for \code{offset_test}, as it does
   for an \code{offset} that names a column

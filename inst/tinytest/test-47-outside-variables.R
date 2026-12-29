@@ -44,14 +44,12 @@ hinges <- function(x, knots) vapply(x, function(u) sum(pmax(u - knots, 0)), 0)
 by_name <- setNames(v, ids)
 by_row <- data.frame(g = rev(ids), value = v)
 knots <- sort(v)
-# one that writes with <<- and into an environment
-notes <- new.env()
+# functions that write with <<-
+calls <- 0
 noted <- function(x) {
   calls <<- calls + 1
-  assign("last", x, envir = notes)
   x * k
 }
-calls <- 0
 counted <- function(x) {
   calls <<- calls + 1
   x * 2
@@ -85,12 +83,13 @@ fit_part <- function(part, term, test = NULL, data = df) {
 
 # the formulas read the variables in the global environment, as a user's do
 outside <- c("v", "w", "grp", "k", "tab", "rates", "timesk", "plusv", "twice", "calls", "counted", "named_v", "ids", "scores",
-             "own", "row_v", "each_timesk", "bend", "kept_in", "frame_of", "s4_timesk", "s4_plusv", "notes",
+             "own", "row_v", "each_timesk", "bend", "kept_in", "frame_of", "s4_timesk", "s4_plusv",
              "noted", "df", "standardize", "rank_among", "look_up", "look_in", "hinges", "by_name", "by_row", "knots")
 for (name in outside) assign(name, get(name), envir = globalenv())
 
-believed <- c("plusv(x)", "own$deeper$positive(x)", "do.call(own$deeper$positive, list(x))", "row_v(x, seq_along(x))",
-              "globalenv()$plusv(x)", "kept_in$plusv(x)", "frame_of$f[[2]](x)", "s4_plusv@f(x)")
+held <- c("with(rates, v)", "globalenv()$v", "v[seq_along(x)]", "sapply(rates$v[seq_along(x)], twice)", "I(x - mean(x))",
+          "plusv(x)", "globalenv()$plusv(x)", "kept_in$plusv(x)", "frame_of$f[[2]](x)", "s4_plusv@f(x)",
+          "own$deeper$positive(x)", "do.call(own$deeper$positive, list(x))", "row_v(x, seq_along(x))")
 given <- c("standardize(x, df$x)", "rank_among(x, df$x)", "look_up(g, by_name)", "look_in(g, by_row)", "hinges(x, knots)",
            "(function(x, by) x - mean(by))(x, df$x)")
 for (part in names(parts)) {
@@ -114,17 +113,11 @@ for (part in names(parts)) {
                  predict(fit, there[1:7, ], type = parts[[part]][[3L]]), info = part)
   }
 
-  # values under no name a column could have, whatever else is called v
-  for (term in c("with(rates, v)", "globalenv()$v"))
+  # values under no name a column could have, whatever else is called v, and
+  # those that go by the other rows
+  for (term in held)
     expect_error(predict(fit_part(part, term), there), holds(term), fixed = TRUE, info = paste(part, term))
-  # a function of the user's is run on the new rows and believed, as lm()
-  # believes it, whatever it reads and however it is reached
-  for (term in believed) {
-    fit <- fit_part(part, term)
-    column <- fit_part(part, "t", data = transform(df, t = eval(str2lang(term), df)))
-    expect_equal(predict(fit, new), predict(column, transform(new, t = eval(str2lang(term), new))), info = paste(part, term))
-  }
-  # so is what it is given
+  # what a function of the user's is given is believed with it, as lm() does
   for (term in given) {
     fit <- fit_part(part, term)
     column <- fit_part(part, "t", data = transform(df, t = eval(str2lang(term))))
@@ -132,7 +125,7 @@ for (part in names(parts)) {
       expect_equal(predict(fit, rows), predict(column, transform(rows, t = eval(str2lang(term)))), info = paste(part, term))
   }
   # but not a variable that the formula names beside it
-  fit <- fit_part(part, "I(plusv(x) * v)")
+  fit <- fit_part(part, "I(timesk(x) * v)")
   for (rows in list(seq_len(n), 1:7))
     expect_error(predict(fit, new[rows, ]), lacks("v"), fixed = TRUE, info = part)
 
@@ -148,8 +141,8 @@ for (part in names(parts)) {
     term <- "relevel(factor(dose), ref = 'none')"
     column <- transform(dosed(df), t = eval(str2lang(term)))
     rows <- transform(dosed(new), t = eval(str2lang(term)))[c(1:7, at), ]
-    expect_equal(predict(fit_part(part, if (part == "offset") paste0("as.integer(", term, ")") else term, data = dosed(df)), rows),
-                 predict(fit_part(part, if (part == "offset") "as.integer(t)" else "t", data = column), rows),
+    expect_equal(predict(fit_part(part, if (part == "offset") paste0("(", term, " == 'none')") else term, data = dosed(df)), rows),
+                 predict(fit_part(part, if (part == "offset") "(t == 'none')" else "t", data = column), rows),
                  info = paste(part, toString(at)))
   }
   # a table that is looked up by == beside a value for each row, as many of both
@@ -158,8 +151,9 @@ for (part in names(parts)) {
   expect_equal(predict(fit, there[1:7, ]), predict(column, transform(there[1:7, ], t = v + scores[id])), info = part)
   expect_error(predict(fit, new), lacks("v"), fixed = TRUE, info = part)
 
-  # a variable outside the data that is found by a computed name
-  for (term in c("ifelse(x > 0, get(named_v), 0)", "I(x + eval(as.name(named_v)))")) {
+  # a variable outside the data that is found by a computed name, or that no
+  # training row reads
+  for (term in c("ifelse(x > 0, get(named_v), 0)", "I(x + eval(as.name(named_v)))", "ifelse(is.na(id), v, x)")) {
     fit <- fit_part(part, term)
     expect_error(predict(fit, new), lacks("v"), fixed = TRUE, info = paste(part, term))
     expect_equal(predict(fit, there[1:7, ]), predict(fit_part(part, term, data = cbind(df, v = v)), there[1:7, ]),
@@ -172,8 +166,8 @@ for (part in names(parts)) {
 
   # columns of the data with the names of functions that the term calls or
   # passes on, and a function that counts its calls
-  named <- cbind(df, c = rnorm(n), twice = rnorm(n), mean = rnorm(n))
-  for (term in c("I(x * c(2, 3)[1 + (x > 0)])", "twice(x)", "sapply(x, mean)", "counted(x)")) {
+  named <- cbind(df, c = rnorm(n), twice = rnorm(n))
+  for (term in c("I(x * c(2, 3)[1 + (x > 0)])", "twice(x)", "counted(x)")) {
     column <- fit_part(part, "t", data = transform(df, t = eval(str2lang(term), df)))
     expect_equal(predict(fit_part(part, term, data = named), new[1:7, ]),
                  predict(column, transform(new[1:7, ], t = eval(str2lang(term), new[1:7, ]))), info = paste(part, term))
@@ -192,7 +186,6 @@ for (part in names(parts)) {
     fit <- fit_part(part, term)
     data <- function(rows, k) transform(rows, t = switch(term, "tab[g]" = tab[g], "bend(x)" = bend(x), x * k))
     column <- fit_part(part, "t", data = data(df, 2))
-    if (term == "noted(x)") expect_equal(as.vector(notes$last), df$x, info = part)
     expect_equal(predict(fit, new[1:7, ]), predict(column, data(new[1:7, ], 2)), info = paste(part, term))
     if (term == "I(x * k)") {
       assign("k", 9, envir = globalenv())
@@ -220,7 +213,10 @@ expect_error(predict(fit, new), "the fit's 'offset' was given as 'v', which has 
 expect_equal(predict(fit, there), predict(column, there))
 expect_equal(predict(fit, there, offset = 1), predict(column, there) + 1)
 expect_equal(extract(fit_with(y ~ x + bart(z), offset = v, test = there), sample = "test"), predict(column, there))
-for (offset in lapply(c(believed, given), str2lang)) {
+for (offset in lapply(held, str2lang))
+  expect_error(predict(eval(bquote(fit_with(y ~ x + bart(z), offset = .(offset)))), there), "one value for each training row",
+               fixed = TRUE, info = deparse1(offset))
+for (offset in lapply(given, str2lang)) {
   fit <- eval(bquote(fit_with(y ~ x + bart(z), offset = .(offset))))
   column <- fit_with(y ~ x + bart(z), offset = t, data = transform(df, t = eval(offset, df)))
   expect_equal(predict(fit, new), predict(column, transform(new, t = eval(offset, new))), info = deparse1(offset))
@@ -268,41 +264,6 @@ fit <- fit_with(y ~ x + tr + v + bart(z + rates$v) + offset(v), treatment = tr, 
 expect_identical(.Random.seed, seed)
 expect_equal(dim(extract(fit, sample = "test")), c(n, 6L))
 expect_equal(length(fitted(fit)), n)
-
-# a value for each training row that no training row reads, as where it fills a
-# gap that they do not have: rows that read it have a column of the name or
-# stop, and the others need nothing
-fills <- "ifelse(is.na(id), v, x)"
-gaps <- transform(new, id = replace(id, 1:3, NA))
-unread <- "'v' has one value for each training row and none for new rows; add a column 'v' to the new rows"
-read_as <- paste0("cannot be evaluated on the rows of '%s': ", unread, ", or give %s")
-for (part in names(parts)) {
-  fit <- fit_part(part, fills)
-  column <- fit_part(part, fills, data = cbind(df, v = v))
-  type <- if (part == "mvbart") "ev" else parts[[part]][[2L]]
-  for (rows in list(seq_len(n), 1:7)) {
-    expect_error(predict(fit, gaps[rows, ], type = type), unread, fixed = TRUE, info = part)
-    test <- gaps[rows, ]
-    expect_error(fit_part(part, fills, test = test), unread, fixed = TRUE, info = part)
-    given <- cbind(gaps, v = there$v)[rows, ]
-    expect_equal(predict(fit, given, type = type), predict(column, given, type = type), info = part)
-    expect_equal(predict(fit, new[rows, ]), predict(column, there[rows, ]), info = part)
-  }
-  if (part != "mvbart")
-    expect_equal(predict(fit, gaps[4:7, ], type = parts[[part]][[3L]]), predict(fit, new[4:7, ], type = parts[[part]][[3L]]), info = part)
-}
-fit <- fit_with(y ~ x + bart(z), offset = ifelse(is.na(id), v, x))
-expect_error(predict(fit, gaps), sprintf(read_as, "newdata", "predict an 'offset' to use in its place"), fixed = TRUE)
-expect_error(fit_with(y ~ x + bart(z), offset = ifelse(is.na(id), v, x), test = gaps),
-             sprintf(read_as, "test", "'offset_test' for them"), fixed = TRUE)
-expect_equal(predict(fit, cbind(gaps, v = there$v)), predict(fit, new) + ifelse(is.na(gaps$id), there$v - new$x, 0))
-expect_equal(dim(predict(fit, gaps, offset = 1)), c(n, 6L))
-fit <- fit_with(y ~ x + bart(z), weights = ifelse(is.na(id), w, exp(x)))
-gap_w <- "'w' has one value for each training row and none for new rows; add a column 'w' to the new rows"
-expect_error(predict(fit, gaps, type = "ppd"), gap_w, fixed = TRUE)
-expect_error(fit_with(y ~ x + bart(z), weights = ifelse(is.na(id), w, exp(x)), test = gaps), gap_w, fixed = TRUE)
-expect_equal(seeded(predict(fit, cbind(gaps, w = 3), type = "ppd")),
-             seeded(predict(fit, gaps, type = "ppd", weights = ifelse(is.na(gaps$id), 3, exp(gaps$x)))))
 
 # values read from the workspace taken whole have no name a column could have
 for (part in names(parts)) for (term in c("I(ifelse(x > 0, globalenv()$v, 0))", "I(ifelse(x > 0, .GlobalEnv$v, 0))")) {

@@ -313,7 +313,7 @@ stan4bart <-
       offset_test <- model.offset(testDataFrames$frame)
       argument <- offset_argument_value(result, test, n_test)
       if (!is.null(argument) && !is.numeric(argument))
-        refuse_offset_elsewhere(result, argument, "test", "give 'offset_test' for them",
+        refuse_offset_elsewhere(result, "test", "give 'offset_test' for them",
                                 same_rows = ", the same values if they are the training rows")
       if (!is.null(argument))
         offset_test <- if (is.null(offset_test)) argument else offset_test + argument
@@ -800,13 +800,11 @@ refuse_weight_values <- function(weights, is_bernoulli, what) {
 }
 
 # Stops where the fit's offset argument has no value on the rows of the
-# argument named 'rows', 'value' being what offset_argument_value gave: what it
-# is, why not, and what to give, in dbarts' words for its own fits. 'same_rows'
-# ends the message where the offset belongs to the training rows, saying how
-# those are asked for.
-refuse_offset_elsewhere <- function(object, value, rows, ..., same_rows) {
+# argument named 'rows': what it is, why not, and what to give, in dbarts' words
+# for its own fits. 'same_rows' ends the message where the offset belongs to the
+# training rows, saying how those are asked for.
+refuse_offset_elsewhere <- function(object, rows, ..., same_rows) {
   label <- object$offset_label
-  unread <- inherits(value, "condition")
   of_training <- length(object$offset_requirements$held) + length(object$offset_requirements$outside) > 0L
   stop(errorCondition(paste0(
     "the fit's 'offset' was given as ",
@@ -814,24 +812,20 @@ refuse_offset_elsewhere <- function(object, value, rows, ..., same_rows) {
     else paste0("'", if (nchar(label) > 60L) paste0(substr(label, 1L, 57L), "...") else label, "'"),
     if (of_training) ", which has one value for each training row and none for the rows of '"
     else ", which cannot be evaluated on the rows of '",
-    rows, if (unread) paste0("': ", conditionMessage(value), ", or ") else "'; ", ...,
-    if (of_training || unread) same_rows),
+    rows, "'; ", ..., if (of_training) same_rows),
     class = "stan4bartOffsetRowsError"))
 }
 
 # The fit's offset argument evaluated on new rows, as they and then the fit have
 # its variables. NULL where the fit had no offset argument, FALSE where it has no
 # value there (it belongs to the training rows, as many as the new ones or not; a
-# column is missing; or the value is not one number or one per row), the error
-# that names it where these rows are the first to read a variable with a value
-# for each training row, else one number per row.
+# column is missing; or the value is not one number or one per row), else one
+# number per row.
 offset_argument_value <- function(object, data, n) {
   if (is.null(object$offset_expr))
     return(NULL)
   value <- tryCatch(argument_on_rows(object$offset_expr, object$offset_requirements, data),
-                    dbartsNoValueError = identity, error = function(e) NULL)
-  if (inherits(value, "dbartsNoValueError"))
-    return(value)
+                    error = function(e) NULL)
   if (!is.numeric(value) && !is.logical(value) || !is.null(dim(value)) || !length(value) %in% c(1L, n))
     return(FALSE)
   rep_len(as.double(value), n)

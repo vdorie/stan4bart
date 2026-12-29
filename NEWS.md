@@ -791,11 +791,13 @@
   for all rows, such as `k` in `I(x * k)`, and a table that a column indexes
   keep their values from the fit, where 0.0-13 read them again; a column of the
   new rows with the name is read first. A term that makes values for the
-  training rows itself, as `x + rep(0:1, each = 30)` does, stops too. So does
-  one where a new row is the first to use an object that holds values for the
-  training rows, even for one number: `ifelse(is.na(x), mean(d$x), x)`, fit to
-  rows with no missing `x`, stops on a new row without `x`, where 0.0-13 used
-  the mean. Write `m <- mean(d$x)` first and use `m`.
+  training rows itself, as `x + rep(0:1, each = 30)` does, stops too.
+
+* `predict()` and `test` now stop where the value of a term, or of an `offset`,
+  depends on the other rows, as `x - mean(x)`, `cut(x, 4)` and `rank(x)` do.
+  0.0-13 worked them out again from the new rows alone, so its predictions were
+  wrong. Add the term to the data as a column. `scale()` and `poly()` as terms
+  by themselves are worked out with the training rows' numbers, as in `lm()`.
 
 * `predict()` of a type that is one part of the model, such as `"indiv.bart"`,
   needs the variables of that part alone in `newdata`.

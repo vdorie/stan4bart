@@ -66,14 +66,16 @@
   a column of its name. If they do not, a variable with one value for all rows,
   as \code{k} in \code{I(x * k)}, and a table that a column indexes, as in
   \code{tab[g]}, keep their values from the fit. A function of your own is run
-  on the new rows, with what else it is given, and what it returns is used, as
-  in \code{lm}. What an environment, a
+  on the new rows, with what else it is given. What an environment, a
   reference object or a function's own variables hold is read when
   \code{predict} is called. A variable with one value for
   each training row has none for new rows, however many there are, so
   \code{predict} stops and names it: add it to \code{newdata} as a column, or
   use \code{fitted} for the training rows. It also stops where a term makes
-  values for the training rows itself, as \code{x + rep(0:1, each = 30)} does.
+  values for the training rows itself, as \code{x + rep(0:1, each = 30)} does,
+  or its value in a row depends on the other rows, as those of
+  \code{x - mean(x)} and \code{cut(x, 4)} do: add it to the data as a column
+  and fit again.
   The rule, and the few uses that it cannot tell apart, are those of
   \code{\link[dbarts]{bart}}, under \code{newdata}. A type that is one part of
   the model needs the variables of that part alone.}
@@ -91,7 +93,8 @@
   \code{newdata} has a column of the variable's name, this must be given,
   however many rows \code{newdata} has, and it is used in place of the fit's
   vector. The same holds for an
-  \code{offset} argument that cannot be evaluated on \code{newdata}. This is
+  \code{offset} argument whose value in a row depends on the other rows, as
+  \code{x - mean(x)}, or that cannot be evaluated on \code{newdata}. This is
   refused without \code{newdata}, where the draws are at the training rows and
   the fit's offset.}
   \item{weights}{optional weights for the \code{"ppd"} draws: one number, or one
