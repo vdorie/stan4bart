@@ -168,7 +168,7 @@ stan4bart(formula,
   there that the training rows did not. Weights given as a vector, or read from an
   object as \code{d$w}, are the training rows' alone. A function of your own in
   \code{weights} is run once on the test rows and what it returns is used, even
-  where it reads the training rows' values inside itself. Without weights of
+  where it is given the training rows' values or reads them inside itself. Without weights of
   their own the test rows draw at weight 1. The fit does not warn of this; \code{extract} and
   \code{fitted} of
   \code{type = "ppd"} at such test rows, and \code{predict} at new data given

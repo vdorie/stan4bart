@@ -653,7 +653,9 @@ local({
   # a table that a column looks up may have as many values as the data have rows
   per_unit <- seq_len(n) / 10
   sizes <- data.frame(id = n:1, r = per_unit)
-  for (expr in list(quote(by_two(x, per_unit[w])), quote(by_table(w) * sizes$r[match(w, sizes$id)]))) {
+  look_up <- function(w, values) values[w]
+  for (expr in list(quote(by_two(x, per_unit[w])), quote(by_table(w) * sizes$r[match(w, sizes$id)]),
+                    quote(look_up(w, sizes$r)), quote(look_up(w, per_unit)))) {
     info <- deparse(expr)
     given <- at_predict(expr, nd, weights = eval(expr, nd))
     expect_equal(at_predict(expr, nd), given, info = info)
@@ -661,27 +663,24 @@ local({
     expect_equal(test$caught, character(), info = info)
     expect_equal(test$value, given$value, check.attributes = FALSE, info = info)
   }
-  # given whole to a function it could be the rows' own values
-  look_up <- function(w, values) values[w]
-  expect_equal(at_predict(quote(look_up(w, sizes$r)), nd)$caught, no_weights_warning("newdata"))
-  expect_equal(at_predict(quote(look_up(w, per_unit)), nd)$caught, no_weights_warning("newdata", "per_unit", beside = TRUE))
-  # What a function reads inside itself is not looked at: one that hides values of the training rows gives these to
-  # other rows, with no message. This is meant.
+  # What a function is given or reads inside itself is not looked at: one that takes values of the training rows gives
+  # these to other rows, with no message. This is meant.
   hidden <- function(w) w * d$w
   same <- d[n:1, ]
   expect_equal(at_predict(quote(hidden(w)), same), at_predict(quote(hidden(w)), same, weights = same$w * d$w))
   expect_equal(at_test(quote(hidden(w)), same)$caught, character())
+  expect_equal(at_predict(quote(hidden(d$w) * w), same),
+               at_predict(quote(hidden(d$w) * w), same, weights = d$w^2 * same$w))
   expect_error(suppressWarnings(at_predict(quote(hidden(w)), nd[1:3, ])),
                paste("the weights read from 'newdata' (hidden(w)) must be one number or one per newdata row (3);",
                      "state the weights in 'weights'"), fixed = TRUE)
   expect_error(suppressWarnings(at_test(quote(hidden(w)), nd[1:3, ])),
                paste("the test weights (hidden(w)) must be one number or one per test row (3);",
                      "leave 'test' out and give predict() 'weights' for those rows"), fixed = TRUE)
-  # the training rows' values in what is written, beside a function or handed to it
+  # the training rows' values in what is written beside a function
   outside <- d$w
-  for (weights in list(quote(by_table(w) * cfg$w), quote(hidden(d$w) * w)))
-    expect_equal(at_predict(weights, same)$caught, no_weights_warning("newdata"), info = deparse(weights))
-  expect_equal(at_predict(quote(by_table(outside) * w), same)$caught, no_weights_warning("newdata", "outside", beside = TRUE))
+  expect_equal(at_predict(quote(by_table(w) * cfg$w), same)$caught, no_weights_warning("newdata"))
+  expect_equal(at_predict(quote(by_table(w) * outside), same)$caught, no_weights_warning("newdata", "outside", beside = TRUE))
   # the function is run for each set of other rows once
   runs <- 0
   counted <- function(w) {

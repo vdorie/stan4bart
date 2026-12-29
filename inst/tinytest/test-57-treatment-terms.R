@@ -298,9 +298,6 @@ m <- mean(d$tr)
 expect_equal(as.vector(fit_trt(y ~ x + I(tr - m) + bart(z))$test$X[, "I(tr - m)"]), 1 - d$tr - m)
 expect_equal(as.vector(fit_trt(y ~ x + scale(tr, scale = FALSE) + bart(z))$test$X[, "scale(tr, scale = FALSE)"]),
              1 - d$tr - m)
-# random numbers beside d$tr do not make it another at the other treatment
-expect_true(startsWith(stop_of(y ~ x + tr + I(d$tr * x + rnorm(80)) + bart(z)),
-                       "'I(d$tr * x + rnorm(80))' has 'tr' in it but is the same at both treatments"))
 # random numbers alone are no such value, and the check draws none of the user's
 for (formula in list(y ~ x + tr + I(tr * x + rnorm(80)) + bart(z),
                      y ~ x + tr + I(x + rnorm(80)[rank(tr, ties.method = "first")]) + bart(z)))

@@ -66,7 +66,8 @@
   a column of its name. If they do not, a variable with one value for all rows,
   as \code{k} in \code{I(x * k)}, and a table that a column indexes, as in
   \code{tab[g]}, keep their values from the fit. A function of your own is run
-  on the new rows and what it returns is used, as in \code{lm}. What an environment, a
+  on the new rows, with what else it is given, and what it returns is used, as
+  in \code{lm}. What an environment, a
   reference object or a function's own variables hold is read when
   \code{predict} is called. A variable with one value for
   each training row has none for new rows, however many there are, so
@@ -105,7 +106,8 @@
   otherwise new rows draw at weight 1, and \code{type = "ppd"} warns once per
   call that they do, naming the column to add. A function of your own in the
   fit's \code{weights} is run once on \code{newdata} and what it returns is
-  used, even where it reads the training rows' values inside itself. A missing
+  used, even where it is given the training rows' values or reads them inside
+  itself. A missing
   weight is refused, naming its rows. Other types read no
   weights, but the form of \code{weights} is checked at every type. A
   variable in the fit's \code{weights} that is not a column of its data and has

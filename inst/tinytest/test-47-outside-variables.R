@@ -35,6 +35,15 @@ frame_of$f <- list(timesk, plusv)
 held_by <- methods::setClass("HeldFunction47", methods::representation(f = "function"), where = environment())
 s4_timesk <- held_by(f = timesk)
 s4_plusv <- held_by(f = plusv)
+# functions given the training rows' values, or a table or knots with as many
+standardize <- function(x, by) (x - mean(by)) / sd(by)
+rank_among <- function(x, by) ecdf(by)(x)
+look_up <- function(g, table) unname(table[as.character(g)])
+look_in <- function(g, table) table$value[match(g, table$g)]
+hinges <- function(x, knots) vapply(x, function(u) sum(pmax(u - knots, 0)), 0)
+by_name <- setNames(v, ids)
+by_row <- data.frame(g = rev(ids), value = v)
+knots <- sort(v)
 # one that writes with <<- and into an environment
 notes <- new.env()
 noted <- function(x) {
@@ -77,11 +86,13 @@ fit_part <- function(part, term, test = NULL, data = df) {
 # the formulas read the variables in the global environment, as a user's do
 outside <- c("v", "w", "grp", "k", "tab", "rates", "timesk", "plusv", "twice", "calls", "counted", "named_v", "ids", "scores",
              "own", "row_v", "each_timesk", "bend", "kept_in", "frame_of", "s4_timesk", "s4_plusv", "notes",
-             "noted")
+             "noted", "df", "standardize", "rank_among", "look_up", "look_in", "hinges", "by_name", "by_row", "knots")
 for (name in outside) assign(name, get(name), envir = globalenv())
 
 believed <- c("plusv(x)", "own$deeper$positive(x)", "do.call(own$deeper$positive, list(x))", "row_v(x, seq_along(x))",
               "globalenv()$plusv(x)", "kept_in$plusv(x)", "frame_of$f[[2]](x)", "s4_plusv@f(x)")
+given <- c("standardize(x, df$x)", "rank_among(x, df$x)", "look_up(g, by_name)", "look_in(g, by_row)", "hinges(x, knots)",
+           "(function(x, by) x - mean(by))(x, df$x)")
 for (part in names(parts)) {
   fit <- fit_part(part, "v")
   # the same fit with the variable a column
@@ -113,7 +124,14 @@ for (part in names(parts)) {
     column <- fit_part(part, "t", data = transform(df, t = eval(str2lang(term), df)))
     expect_equal(predict(fit, new), predict(column, transform(new, t = eval(str2lang(term), new))), info = paste(part, term))
   }
-  # but not a variable that the formula itself names
+  # so is what it is given
+  for (term in given) {
+    fit <- fit_part(part, term)
+    column <- fit_part(part, "t", data = transform(df, t = eval(str2lang(term))))
+    for (rows in list(new, new[1:7, ]))
+      expect_equal(predict(fit, rows), predict(column, transform(rows, t = eval(str2lang(term)))), info = paste(part, term))
+  }
+  # but not a variable that the formula names beside it
   fit <- fit_part(part, "I(plusv(x) * v)")
   for (rows in list(seq_len(n), 1:7))
     expect_error(predict(fit, new[rows, ]), lacks("v"), fixed = TRUE, info = part)
@@ -202,7 +220,7 @@ expect_error(predict(fit, new), "the fit's 'offset' was given as 'v', which has 
 expect_equal(predict(fit, there), predict(column, there))
 expect_equal(predict(fit, there, offset = 1), predict(column, there) + 1)
 expect_equal(extract(fit_with(y ~ x + bart(z), offset = v, test = there), sample = "test"), predict(column, there))
-for (offset in lapply(believed, str2lang)) {
+for (offset in lapply(c(believed, given), str2lang)) {
   fit <- eval(bquote(fit_with(y ~ x + bart(z), offset = .(offset))))
   column <- fit_with(y ~ x + bart(z), offset = t, data = transform(df, t = eval(offset, df)))
   expect_equal(predict(fit, new), predict(column, transform(new, t = eval(offset, new))), info = deparse1(offset))

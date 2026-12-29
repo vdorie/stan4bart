@@ -151,9 +151,8 @@ refuse_other_rows <- function(expr, what, scopes)
 }
 
 # 'expr', called 'what', at the other treatment, on the rows of the fit's frame.
-# 'recycle' is for an offset or weights, which may be one number for all rows, and
-# 'values' has the variables at the treatment.
-at_other_treatment <- function(expr, what, scopes, recycle = FALSE, values = scopes$flipped)
+# 'recycle' is for an offset or weights, which may be one number for all rows.
+at_other_treatment <- function(expr, what, scopes, recycle = FALSE)
 {
   if (is.null(scopes$rows)) {
     # rows that are none of the data's have no value of a variable, or of a
@@ -164,7 +163,7 @@ at_other_treatment <- function(expr, what, scopes, recycle = FALSE, values = sco
       stop(what, " cannot be worked out at the other treatment: 'na.action' returned rows that cannot be ",
            "matched to those of the data", call. = FALSE)
   }
-  value <- tryCatch(eval(expr, values, scopes$env), error = function(e)
+  value <- tryCatch(eval(expr, scopes$flipped, scopes$env), error = function(e)
     stop(what, " could not be worked out at the other treatment: ", conditionMessage(e), call. = FALSE))
   if (recycle) {
     value <- row_values(value)
@@ -217,18 +216,9 @@ counterfactual_frame <- function(object, scopes, na.action)
     read <- TRUE
     if (is_offset) next
     refuse_other_rows(expr, what, scopes)
-    seed <- .GlobalEnv$.Random.seed
-    is_random <- FALSE
-    value <- with_seed_kept({
-      value <- at_other_treatment(expr, what, scopes)
-      is_random <- !identical(seed, .GlobalEnv$.Random.seed)
-      value
-    })
+    value <- with_seed_kept(at_other_treatment(expr, what, scopes))
     fitted <- frame[[label]]
-    # random numbers are the fit's at neither treatment, and are the same at both here
-    observed <- if (is_random) with_seed_kept(at_other_treatment(expr, what, scopes, values = scopes$observed))
-                else fitted
-    if (isTRUE(all.equal(value, observed, tolerance = 1e-12, check.attributes = FALSE)))
+    if (isTRUE(all.equal(value, fitted, tolerance = 1e-12, check.attributes = FALSE)))
       dbarts_internal("refuseSameAtBoth")(expr, label, treatment, take_rows(fitted, which(kept)))
     lacks <- !stats::complete.cases(value)
     lacked <- !stats::complete.cases(fitted)
