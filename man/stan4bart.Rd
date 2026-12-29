@@ -74,7 +74,8 @@ stan4bart(formula,
   \code{ifelse(a, b, c)}, is one term. A formula given as a string is read where the call is
   made. Terms that use the \code{\link[lme4]{lmer}}-style grouping syntax
   will be added as parametric, hierarchical varying intercepts and slopes. A
-  function can make the groups, as in \code{(1 | interaction(a, b))}. All
+  function can make the groups, as in \code{(1 | interaction(a, b))}. It is run
+  again on new rows, so give \code{cut()} its breaks if you will predict. All
   other terms will be added as fixed effects. A \code{|} inside a function
   other than \code{bart()}, as in \code{I(u | v)} or \code{as.numeric(u | v)},
   is R's \dQuote{or} and makes no group term. Of \pkg{lme4}'s

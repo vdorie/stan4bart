@@ -138,8 +138,13 @@ glFormula <- function(formula, data = NULL, subset, weights,
       if (length(cf_offsets) > 0L) {
         scopes <- returned_scopes(counterfactual, taken$columns, frame_env)
         cf_offsets <- lapply(cf_offsets, sub_frame_columns, cf_variables, names(cf_variables))
-        taken$columns[names(cf_offsets)] <- lapply(cf_offsets, function(expr)
-          rep_len(as.double(row_values(eval(expr, scopes$observed, frame_env))), scopes$n))
+        taken$columns[names(cf_offsets)] <- lapply(cf_offsets, function(expr) {
+          value <- as.double(row_values(eval(expr, scopes$observed, frame_env)))
+          if (!length(value) %in% c(1L, scopes$n))
+            stop("the offset ", deparse1(expr), " has ", length(value), " values for the ", scopes$n,
+                 " rows that 'na.action' returned; make what it reads columns of 'data'", call. = FALSE)
+          rep_len(value, scopes$n)
+        })
         cf_flipped <- offsets_at_other(cf_offsets[names(cf_offsets) != "(offset)" | !offset_replaced], scopes)
       }
       taken$columns <- taken$columns[names(taken$columns) %in% names(fr)]

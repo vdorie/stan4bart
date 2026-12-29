@@ -65,6 +65,17 @@ for (na.action in list(na.omit, function(object) na.omit(object))) {
                na.action = na.action)
   expect_equal(as.vector(fit$test$offset), as.vector(fit$offset))
 }
+# an offset with a value for each row of the data is not cut to the fewer rows
+# that a function of the user's for 'na.action' returns
+v_fit <- lm(y ~ v, d)
+own <- function(object) na.omit(object)
+halved <- transform(d, x = replace(x, seq(1L, n, 2L), NA))
+for (offset_test in list(NULL, 0))
+  expect_error(short(y ~ x + tr + bart(z), halved, offset = quote(tr * fitted(v_fit)), offset_test = offset_test,
+                     treatment = quote(tr), na.action = own), "has 90 values for the 45 rows")
+fit <- short(y ~ x + tr + bart(z), transform(halved, fv = fitted(v_fit)), offset = quote(tr * fv), offset_test = 0,
+             treatment = quote(tr), na.action = own)
+expect_equal(as.vector(fit$offset), unname(d$tr * fitted(v_fit))[seq(2L, n, 2L)])
 # random weights, a random offset and a random term have one value for all parts
 beforehand <- with_seed(transform(d, r = x + rnorm(n), w = runif(n, 1, 2), o = rnorm(n)))
 random <- with_seed(short(y ~ I(x + rnorm(90)) + bart(z), weights = quote(runif(90, 1, 2)), offset = quote(rnorm(90))))
@@ -119,5 +130,5 @@ for (type in c("ev", "indiv.ranef")) expect_identical(dim(predict(fit, new, type
 set.seed(1)
 before <- .Random.seed
 expect_error(mvbart(cbind(y, v) ~ x + z, d, n.samples = 3L, n.burn = 2L, n.chains = 1L, n.trees = 3L, seed = 5L,
-                    bart_args = list(k = "none")))
+                    bart_args = list(k = "none")), "'k' must be coercible")
 expect_identical(.Random.seed, before)

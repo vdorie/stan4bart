@@ -1100,9 +1100,10 @@
   an unquoted `treatment` passed this way.
 
 * `subset`, `weights`, `offset` and the terms of the formula have one value
-  throughout a fit, as in `lm`, so `subset = runif(n) < 0.8` fits. 0.0-13 worked
-  them out again for each part of the model, and a random subset stopped with a
-  dimension mismatch.
+  throughout a fit, as in `lm`. 0.0-13 worked them out again for each part of
+  the model. With `subset = sample(n, m)` it fit each part to different rows and
+  gave no message: refit such models. `subset = runif(n) < 0.8`, which stopped
+  with a dimension mismatch, now fits.
 
 * A function can make the groups of a group term, as in `(1 | factor(g))` and
   `(1 | interaction(a, b))`; 0.0-13 stopped with "couldn't evaluate grouping
