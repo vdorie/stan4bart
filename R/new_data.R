@@ -123,7 +123,7 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
     
     re.form <- reOnly(read_formula(object))
     
-    mf.random <- suppressWarnings(model.frame(tt, newdata, na.action = na.action.parametric, 
+    mf.random <- suppressWarnings(model.frame(tt, newdata, na.action = na.action.parametric,
                                               xlev = orig.random.levs))
     result$na.action.random <- attr(mf.random, "na.action") %ORifNULL% left
     termvars <- unique(unlist(lapply(findbars(form.random), function(x) all.vars(bar_of(x)[[2L]]))))
