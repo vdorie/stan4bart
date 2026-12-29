@@ -664,12 +664,11 @@
   flipped: every `offset()` term, and an `offset` given as an expression, is
   read there, so one that reaches the treatment indirectly, as
   `offset(o + 5 * get(nm))` does, has its counterfactual value too, and an
-  `offset` given as a vector is the fit's. An offset is re-evaluated as
-  written, so one that draws random numbers, `offset(o + rnorm(n))`, gets new
-  draws on the counterfactual rows. `offset_test` replaces what the argument
-  gives, as on test rows, and adds to the terms. 0.0-13 left `offset()` terms
-  out of the counterfactual rows, and could not fit `offset(o + 5 * tr)` with
-  `treatment = tr`.
+  `offset` given as a vector is the fit's. An offset that does not depend on
+  the treatment keeps the values it has in the fit. `offset_test` replaces what
+  the argument gives, as on test rows, and adds to the terms. 0.0-13 left
+  `offset()` terms out of the counterfactual rows, and could not fit
+  `offset(o + 5 * tr)` with `treatment = tr`.
 
 * A `treatment` fit now stops where a term or an offset reads the treatment from
   outside the data, as `I(d$tr * x)` does, or a function that finds `tr` in the
@@ -1099,6 +1098,15 @@
 * A wrapper that passes `offset`, `weights`, `subset` or `treatment` through its
   `...` is read as `lm` reads it, where the argument was written. 0.0-13 refused
   an unquoted `treatment` passed this way.
+
+* `subset`, `weights`, `offset` and the terms of the formula have one value
+  throughout a fit, as in `lm`, so `subset = runif(n) < 0.8` fits. 0.0-13 worked
+  them out again for each part of the model, and a random subset stopped with a
+  dimension mismatch.
+
+* A function can make the groups of a group term, as in `(1 | factor(g))` and
+  `(1 | interaction(a, b))`; 0.0-13 stopped with "couldn't evaluate grouping
+  factor".
 
 * A `na.action` of your own is called once, on every variable of the model, and
   the model is fit to what it returns. 0.0-13 called it for each part, which

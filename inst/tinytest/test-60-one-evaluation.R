@@ -59,7 +59,13 @@ chosen <- stan4bart(y ~ x + tr + bart(z), d, subset = picked, treatment = tr, ch
                     warmup = 5L, iter = 15L, verbose = -1L, seed = 3L, bart_args = list(n.trees = 4L))
 expect_same_fit(random, chosen, c(draws, "bart_test"))
 expect_equal(unname(random$test$X[, "tr"]), 1 - d$tr[picked])
-# and so are random weights, a random offset and a random term, which the parts share
+# a random offset keeps the fit's values in the counterfactual rows
+for (na.action in list(na.omit, function(object) na.omit(object))) {
+  fit <- short(y ~ x + tr + offset(rnorm(90)) + bart(z), holes, offset = quote(v + rnorm(90)), treatment = quote(tr),
+               na.action = na.action)
+  expect_equal(as.vector(fit$test$offset), as.vector(fit$offset))
+}
+# random weights, a random offset and a random term have one value for all parts
 beforehand <- with_seed(transform(d, r = x + rnorm(n), w = runif(n, 1, 2), o = rnorm(n)))
 random <- with_seed(short(y ~ I(x + rnorm(90)) + bart(z), weights = quote(runif(90, 1, 2)), offset = quote(rnorm(90))))
 chosen <- short(y ~ r + bart(z), beforehand, weights = quote(w), offset = quote(o))

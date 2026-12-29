@@ -73,7 +73,8 @@ stan4bart(formula,
   is not a formula operator, such as \code{x[i]}, \code{m[, 1]} or
   \code{ifelse(a, b, c)}, is one term. A formula given as a string is read where the call is
   made. Terms that use the \code{\link[lme4]{lmer}}-style grouping syntax
-  will be added as parametric, hierarchical varying intercepts and slopes. All
+  will be added as parametric, hierarchical varying intercepts and slopes. A
+  function can make the groups, as in \code{(1 | interaction(a, b))}. All
   other terms will be added as fixed effects. A \code{|} inside a function
   other than \code{bart()}, as in \code{I(u | v)} or \code{as.numeric(u | v)},
   is R's \dQuote{or} and makes no group term. Of \pkg{lme4}'s
@@ -117,7 +118,8 @@ stan4bart(formula,
   with that model's leaf prior scale.}
   \item{subset, weights, na.action, offset, contrasts}{optional components
   adjusting the constructed model matrices and otherwise changing the linear
-  predictor. An offset or weights given as a one-column matrix, or as a value
+  predictor. Each has one value throughout the fit, as in \code{\link{lm}}, so
+  \code{subset = runif(n) < 0.8} takes one random subset. An offset or weights given as a one-column matrix, or as a value
   of the \pkg{Matrix} package, is read as its vector. Passed through a
   function's \code{...}, \code{offset}, \code{weights} and \code{subset} are
   read where they were written, as with \code{lm}: a column of \code{data} is
@@ -136,8 +138,8 @@ stan4bart(formula,
   anywhere, the BART predictors included, is dropped and not reported; under
   \code{na.exclude} it is dropped and reported as missing. A
   \code{na.action} of your own is called once, on a data frame of every
-  variable the model reads, with the weights and offset, and the model is fit
-  to what it returns, as \code{lm} fits it. It may drop rows or change values.
+  variable the model reads, with the weights and offset and with text as text,
+  and the model is fit to what it returns, as \code{lm} fits it. It may drop rows or change values.
   It may leave missing values only in \code{bart()} predictors. Its rows are
   matched to those of the data by their row names, so it should keep the names,
   leave rows out with \code{na.omit}, and not repeat rows. If the rows were numbered again, they are taken to be the
@@ -240,12 +242,10 @@ stan4bart(formula,
   \code{offset} argument given as an expression, on the data with the
   treatment flipped, so that \code{treatment} reads as \code{test} given those
   data, whether or not an offset names the treatment in so many words; an
-  \code{offset} given as a vector is the fit's. An offset is re-evaluated as
-  written, so one that draws random numbers, \code{offset(o + rnorm(n))}, gets
-  new draws on the counterfactual rows. Under a \code{na.action} of your own,
-  what depends on the treatment is worked out from the values the function
-  returned, and an offset that does not depend on it keeps its observed
-  values. \code{offset_test} adds to the
+  \code{offset} given as a vector is the fit's. An offset that does not
+  depend on the treatment keeps the values it has in the fit. Under a
+  \code{na.action} of your own, what depends on the treatment is worked out
+  from the values the function returned. \code{offset_test} adds to the
   terms so read and replaces the argument's. \code{treatment} is a column of
   \code{data} given as a symbol or a string, not an expression. Through a
   function's \code{...}, a variable that holds the column's name is read too,
