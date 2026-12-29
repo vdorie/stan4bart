@@ -213,11 +213,12 @@ stan4bart(formula,
   group terms and \code{bart()}, and an \code{offset} or \code{weights}.
   Everything else is used as given, wherever it comes from: a follow-up time
   that goes with the treatment, or a copy of the treatment under another name,
-  is the same at both, and what a term does with such a copy is no part of the
-  effect. So make the treatment a column of \code{data} and write terms with
+  is the same at both, so the effect leaves out what such a copy does. Make the
+  treatment a column of \code{data} and write terms with
   its name, in any wording. A term that has the name in it but is
   the same at both treatments, as \code{I(d$tr * x)} is, stops the fit; write
-  \code{I(tr * x)}. The fit also stops where a term or an offset cannot be
+  \code{I(tr * x)}. An offset or weights that read \code{d$tr} are used as
+  given. The fit also stops where a term or an offset cannot be
   worked out at the other treatment, as where its value in a row depends on the
   treatment of other rows, which \code{I(tr - mean(tr))}, \code{ave(x, tr)} and
   \code{rank(tr * x)} do: a row's counterfactual changes its own treatment

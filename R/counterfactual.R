@@ -120,7 +120,7 @@ with_frame_values <- function(given, values, rows)
 reads_treatment <- function(expr, scopes)
 {
   if (!is.language(expr)) return(FALSE)
-  if (scopes$treatment %in% all.vars(expr)) return(TRUE)
+  if (scopes$treatment %in% dbarts_internal("expressionDataNames")(expr, withParts = TRUE)) return(TRUE)
   if (!is.call(expr)) return(FALSE)
   value <- function(scope)
     with_seed_kept(tryCatch(suppressWarnings(eval(expr, scope, scopes$env)), error = function(e) NULL))
@@ -217,7 +217,7 @@ counterfactual_frame <- function(object, scopes, na.action)
     value <- with_seed_kept(at_other_treatment(expr, what, scopes))
     fitted <- frame[[label]]
     if (isTRUE(all.equal(value, fitted, tolerance = 1e-12, check.attributes = FALSE)))
-      dbarts_internal("refuseSameAtBoth")(expr, label, treatment)
+      dbarts_internal("refuseSameAtBoth")(expr, label, treatment, take_rows(fitted, which(kept)))
     lacks <- !stats::complete.cases(value)
     lacked <- !stats::complete.cases(fitted)
     if (any(kept & lacks & !lacked) &&

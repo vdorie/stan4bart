@@ -217,11 +217,18 @@ for (case in list(list(y ~ x + tr + I(d$tr * x) + bart(z), "I(d$tr * x)"),
                   list(y ~ x + tr + (1 + I(d$tr * x) | g) + bart(z), "I(d$tr * x)"),
                   list(y ~ x + tr + (1 | d$tr) + bart(z), "d$tr"),
                   list(y ~ x + tr + poly(d$tr * x, 2) + bart(z), "poly(d$tr * x, 2)"),
+                  list(y ~ x + tr + I(d[["tr"]] * x) + bart(z), "I(d[[\"tr\"]] * x)"),
                   list(y ~ x + d$tr + bart(z), "d$tr")))
   for (action in list(na.exclude, function(x) x))
     expect_identical(stop_of(case[[1L]], na.action = action),
                      paste0("'", case[[2L]], "' has 'tr' in it but is the same at both treatments; ",
-                            "write 'tr' by itself, as in I(tr * x)"))
+                            "use the column 'tr' itself, or, if this is not the treatment, make it a column of ",
+                            "'data' under another name"))
+
+# but not one that has a single value in the rows that are fit
+site <- rep_len(c("A", "B", "C"), nrow(d))
+fit <- fit_trt(y ~ x + tr + bart(z + I(tr * (site == "A"))), subset = site != "A")
+expect_equal(unique(fit$frame[["I(tr * (site == \"A\"))"]]), 0)
 
 # all else is what each row has, from outside the data as from a column of it,
 # also where it goes with the treatment
