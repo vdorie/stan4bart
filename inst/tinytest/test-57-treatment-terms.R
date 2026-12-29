@@ -253,7 +253,8 @@ expect_equal(unname(extract(fit_trt(y ~ x + tr + bart(z), offset = quote(log(mon
              unname(extract(fit_trt(y ~ x + tr + offset(log(months)) + bart(z)), "ev", sample = "test")))
 # a 'tr' of a function's own is none of the data's
 own <- function(x) { tr <- 2; tr * sqrt(abs(x)) }
-expect_equal(stop_of(y ~ x + tr + own(x) + bart(z)), "none")
+for (formula in list(y ~ x + tr + own(x) + bart(z), y ~ x + tr + sapply(x, function(tr) tr^2) + bart(z)))
+  expect_equal(stop_of(formula), "none")
 # no control has x over 3
 low <- transform(d, x = ifelse(tr == 1, x, pmin(x, 3)))
 expect_true(startsWith(stop_of(y ~ x + paste(tr, x > 3) + bart(z), low),

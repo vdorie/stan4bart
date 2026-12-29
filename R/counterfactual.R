@@ -216,9 +216,8 @@ counterfactual_frame <- function(object, scopes, na.action)
     refuse_other_rows(expr, what, scopes)
     value <- with_seed_kept(at_other_treatment(expr, what, scopes))
     fitted <- frame[[label]]
-    if (treatment %in% all.vars(expr) && isTRUE(all.equal(value, fitted, tolerance = 1e-12, check.attributes = FALSE)))
-      stop(what, " has '", treatment, "' in it but is the same at both treatments; write '", treatment,
-           "' by itself, as in I(", deparse1(as.name(treatment), backtick = TRUE), " * x)", call. = FALSE)
+    if (isTRUE(all.equal(value, fitted, tolerance = 1e-12, check.attributes = FALSE)))
+      dbarts_internal("refuseSameAtBoth")(expr, label, treatment)
     lacks <- !stats::complete.cases(value)
     lacked <- !stats::complete.cases(fitted)
     if (any(kept & lacks & !lacked) &&
