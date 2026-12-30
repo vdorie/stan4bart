@@ -95,10 +95,13 @@ stan4bart <-
     formula <- stats::as.formula(formula, env = caller)
     gl_call$formula <- formula
   }
-  # dbarts::bart() is bart(); the fit keeps the formula as written
-  formula_written <- formula
-  formula <- read_bart_calls(formula)
-  if (!identical(formula, formula_written))
+  # An offset() inside bart() is one written outside it, for everything that
+  # follows. dbarts::bart() is bart(); the fit otherwise keeps the formula as
+  # written.
+  formula_given <- formula
+  formula_written <- lift_bart_offsets(formula)
+  formula <- read_bart_calls(formula_written)
+  if (!identical(formula, formula_given))
     gl_call$formula <- formula
   # An offset, weights or subset handed on through a wrapper's dots is taken as
   # lm takes it: evaluated where it was written, and passed on as its value.

@@ -779,6 +779,10 @@
   0.0-13 stopped with "stan4bart does not allow the name 'b' for predictor
   variables".
 
+* An `offset()` term written inside `bart()`, as in `bart(x + offset(v))`, is
+  now the same offset as one written after it, `bart(x) + offset(v)`, which is
+  how the fit's formula shows it.
+
 * A `treatment` fit whose formula has an `offset()` term, or a transformed
   term such as `log(z)`, stopped with "object 'o5' not found" (0.0-13 did the
   same); it now fits. A

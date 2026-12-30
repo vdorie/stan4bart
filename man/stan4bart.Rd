@@ -67,7 +67,10 @@ stan4bart(formula,
   \code{/} or \code{^}, or in a group term it stops
   the fit, and so does subtracting it. To transform a
   predictor write \code{bart(log(x))}, and for an interaction put both
-  predictors in one \code{bart(x + u)}, whose trees can split on either. A
+  predictors in one \code{bart(x + u)}, whose trees can split on either. An
+  \code{\link{offset}()} term may be written inside \code{bart()} or outside
+  it: it is the same offset, added with coefficient 1, and the fit's formula
+  shows it outside. A
   column of the data named \code{bart} is a term like any other. \code{dbarts::bart()} is \code{bart()}; another fitting
   function of \pkg{dbarts}, such as \code{bart2()}, stops the fit. A call that
   is not a formula operator, such as \code{x[i]}, \code{m[, 1]} or
