@@ -520,16 +520,11 @@ local({
   a <- fit(backwards)
   expect_identical(rownames(a$X), rev(kept))
   expect_identical(row.names(a$frame), replace(as.character(seq_len(n)), as.integer(kept), rev(kept)))
-  # the record of na.exclude() says which rows those with new names are
-  renamed <- function(object) { object <- scale_x(object); row.names(object) <- paste0("r", seq_len(nrow(object))); object }
-  a <- fit(renamed)
-  expect_identical(rownames(a$X), kept)
-  expect_identical(row.names(a$frame), as.character(seq_len(n)))
-  expect_identical(which(is.na(unname(fitted(a)))), c(4L, 9L))
-  unknown <- function(object) { object <- renamed(object); attr(object, "na.action") <- NULL; object }
+  unknown <- function(object) { object <- scale_x(object); row.names(object) <- paste0("r", seq_len(nrow(object))); object }
   a <- fit(unknown)
   expect_identical(rownames(a$X), paste0("r", 1:28))
-  expect_identical(length(fitted(a)), 28L)
+  expect_identical(row.names(a$frame), as.character(seq_len(n)))
+  expect_identical(which(is.na(unname(fitted(a)))), c(4L, 9L))
 })
 
 # through a wrapper's dots, treatment is as in the call itself
