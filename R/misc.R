@@ -225,31 +225,24 @@ fitter_named_by <- function(head, env)
 # column to take it.
 lift_bart_offsets <- function(formula)
 {
-  if (!is.call(formula)) return(formula)
-  env <- environment(formula)
-  if (is.null(env)) env <- globalenv()
+  env <- environment(formula) %ORifNULL% globalenv()
+  operator_of <- function(x) if (is.call(x) && is.symbol(x[[1L]])) as.character(x[[1L]]) else ""
   lifted <- list()
   # a sum without its offset() terms, NULL where nothing is left of it
   strip <- function(term) {
-    if (!is.call(term) || !is.symbol(term[[1L]])) return(term)
-    operator <- as.character(term[[1L]])
-    if (operator == "offset") {
-      lifted[[length(lifted) + 1L]] <<- term
-      return(NULL)
-    }
-    if (operator %not_in% c("+", "-", "(")) return(term)
+    operator <- operator_of(term)
+    if (operator == "offset") lifted <<- c(lifted, term)
+    if (operator %not_in% c("+", "-", "(")) return(if (operator != "offset") term)
     parts <- lapply(as.list(term)[-1L], strip)
-    kept <- !vapply(parts, is.null, NA)
-    if (all(kept)) as.call(c(term[[1L]], parts))
-    else if (!any(kept)) NULL
-    else if (operator == "-" && !kept[1L]) call("-", parts[[2L]])
-    else parts[[which(kept)]]
+    kept <- Filter(Negate(is.null), parts)
+    if (length(kept) == length(parts)) as.call(c(term[[1L]], kept))
+    else if (operator == "-" && is.null(parts[[1L]]) && length(kept)) call("-", kept[[1L]])
+    else if (length(kept)) kept[[1L]]
   }
   walk <- function(term) {
-    if (!is.call(term)) return(term)
-    if (fitter_named_by(term[[1L]], env) == "bart") {
+    if (is.call(term) && fitter_named_by(term[[1L]], env) == "bart") {
       if (length(term) == 2L) term[[2L]] <- strip(term[[2L]]) %ORifNULL% 1
-    } else if (is.symbol(term[[1L]]) && as.character(term[[1L]]) %in% c("~", "+", "-", "(")) {
+    } else if (operator_of(term) %in% c("~", "+", "-", "(")) {
       for (i in seq_along(term)[-1L])
         if (is.call(term[[i]])) term[[i]] <- walk(term[[i]])
     }
