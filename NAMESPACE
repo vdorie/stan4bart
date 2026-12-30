@@ -30,6 +30,7 @@ S3method(print, summary.stan4bartFit)
 S3method(formula, stan4bartFit)
 S3method(terms, stan4bartFit)
 S3method(model.frame, stan4bartFit)
+S3method(model.matrix, stan4bartFit)
 
 export(mvbart)
 S3method(extract, mvbartFit)

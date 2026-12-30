@@ -6,6 +6,10 @@
 \alias{fitted.stan4bartFit}
 \alias{residuals.stan4bartFit}
 \alias{predict.stan4bartFit}
+\alias{formula.stan4bartFit}
+\alias{terms.stan4bartFit}
+\alias{model.frame.stan4bartFit}
+\alias{model.matrix.stan4bartFit}
 
 \title{Generic Functions for stan4bart Model Fits}
 \description{
@@ -43,11 +47,23 @@
   offset,
   weights = NULL,
   \dots)
+
+\method{formula}{stan4bartFit}(x, type = c("all", "fixed", "random", "bart"), \dots)
+
+\method{terms}{stan4bartFit}(x, type = c("all", "fixed", "random", "bart"), \dots)
+
+\method{model.frame}{stan4bartFit}(
+  formula, type = c("all", "fixed", "random", "bart"), \dots)
+
+\method{model.matrix}{stan4bartFit}(object, \dots)
 }
 \arguments{
   \item{object}{a fitted model resulting from a call to
   \code{\link{stan4bart}}.}
-  \item{type}{a character vector; one of the options listed below.}
+  \item{type}{a character vector; one of the options listed below. For
+  \code{formula}, \code{terms} and \code{model.frame}, the part of the model:
+  see \dQuote{Formula and data}.}
+  \item{x, formula}{a fitted model, as \code{object}.}
   \item{sample}{one of \code{"train"} or \code{"test"}, indicating if the
   training or test data frames should be used.}
   \item{combine_chains}{logical controlling if chain information should be
@@ -135,6 +151,23 @@
   \code{mc.cores} is used as given, even above the fit's chains, since a
   prediction also splits by draw. The result does not depend on it.
   
+  \subsection{Formula and data}{
+    With \code{type = "all"}, the default, \code{formula} gives the fit's
+    formula, with every \code{offset()} term written outside \code{bart()}.
+    \code{"fixed"} gives the response on the fixed effects and \code{offset()}
+    terms, \code{"random"} on the group terms, and \code{"bart"} on the
+    predictors of the trees. \code{terms} gives the terms of the same part;
+    with \code{"all"} the predictors of every part are in them, a group term
+    as a sum. \code{model.frame} gives the fit's data for that part: all its
+    columns with \code{"all"}. It keeps the rows that \code{na.action} left
+    out of one part of the model, as under \code{na.exclude}.
+
+    \code{model.matrix} gives the fixed-effect design on the rows that were
+    fit, one column for each fixed-effect coefficient and no intercept, since
+    the trees carry the level. A fit whose offset replaces the fixed effects
+    has the columns and no coefficients.
+  }
+
   \subsection{Return type}{
     The type argument accepts:
     \itemize{

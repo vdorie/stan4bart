@@ -788,7 +788,8 @@
 * `terms()` and `model.frame()` now work on a fit, and `formula()`, `terms()`
   and `model.frame()` take `type = "fixed"`, `"random"` or `"bart"` for one
   part of the model. In 0.0-13 `terms()` and `model.frame()` stopped, and
-  `formula()` ignored `type`.
+  `formula()` ignored `type`. `model.matrix()` gives the fixed-effect design,
+  its columns those of the fixed-effect coefficients; in 0.0-13 it stopped.
 
 * A `treatment` fit whose formula has an `offset()` term, or a transformed
   term such as `log(z)`, stopped with "object 'o5' not found" (0.0-13 did the

@@ -1754,10 +1754,9 @@ get.orig.levs <- function (object, FUN = levels, newdata = NULL, sparse = FALSE,
 read_formula <- function(x) if (is.null(x$formula_read)) x$formula else x$formula_read
 
 # The formula, or with a 'type' that part of the one read.
-formula.stan4bartFit <- function(x, ...)
+formula.stan4bartFit <- function(x, type = c("all", "fixed", "random", "bart"), ...)
 {
-  dots_list <- list(...)
-  type <- match.arg(dots_list$type, c("all", "fixed", "random", "bart"))
+  type <- match.arg(type)
 
   if (is.null(formula <- x$formula)) {
     if (!grepl("stan4bart$", deparse(x$call[[1]]))) 
@@ -1777,10 +1776,9 @@ formula.stan4bartFit <- function(x, ...)
   formula
 }
 
-terms.stan4bartFit <- function(x, ...)
+terms.stan4bartFit <- function(x, type = c("all", "fixed", "random", "bart"), ...)
 {
-  dots_list <- list(...)
-  type <- match.arg(dots_list$type, c("all", "fixed", "random", "bart"))
+  type <- match.arg(type)
   
   terms <- attr(x$frame, "terms")
   if (type == "all")
@@ -1795,10 +1793,9 @@ terms.stan4bartFit <- function(x, ...)
              attr(terms, paste0("predvars.", type)))
 }
 
-model.frame.stan4bartFit <- function(formula, ...)
+model.frame.stan4bartFit <- function(formula, type = c("all", "fixed", "random", "bart"), ...)
 {
-  dots_list <- list(...)
-  type <- match.arg(dots_list$type, c("all", "fixed", "random", "bart"))
+  type <- match.arg(type)
   
   frame <- formula$frame
   
@@ -1813,6 +1810,11 @@ model.frame.stan4bartFit <- function(formula, ...)
 
   frame
 }
+
+# The fixed-effect design, on the rows that are fit, as lme4's gives its own.
+# Without this, stats' default builds one from terms(), group and tree
+# predictors with it.
+model.matrix.stan4bartFit <- function(object, ...) object$X
 
 make_glmerControl <- function(..., ignore_lhs = FALSE, ignore_x_scale = FALSE) {
   glmerControl(check.nlev.gtreq.5 = "ignore",
