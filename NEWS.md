@@ -817,7 +817,7 @@
   depends on the other rows, as `x - mean(x)`, `cut(x, 4)` and `rank(x)` do.
   0.0-13 worked them out again from the new rows alone, so its predictions were
   wrong. Add the term to the data as a column. A fit that keeps its trees warns
-  of such a term before it runs. `scale()` and `poly()` as terms
+  of such a term, and of one such as `rates$v`, before it runs. `scale()` and `poly()` as terms
   by themselves are worked out with the training rows' numbers, as in `lm()`.
 
 * `predict()` of a type that is one part of the model, such as `"indiv.bart"`,

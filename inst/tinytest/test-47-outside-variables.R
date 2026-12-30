@@ -117,21 +117,21 @@ for (part in names(parts)) {
   for (term in held)
     expect_error(predict(fit_part(part, term), there), holds(term), fixed = TRUE, info = paste(part, term))
   # a fit that keeps its trees warns of those before it runs, and no other does
-  for (keeps in c(TRUE, FALSE)) {
-    call <- bquote(stan4bart(.(with_term(part, "I(x - mean(x))")), df, chains = 1L, cores = 1L, iter = 4L, warmup = 2L,
+  for (term in c("I(x - mean(x))", "with(rates, v)")) for (keeps in c(TRUE, FALSE)) {
+    call <- bquote(stan4bart(.(with_term(part, term)), df, chains = 1L, cores = 1L, iter = 4L, warmup = 2L,
                              seed = 47L, verbose = -1L, bart_args = list(n.trees = 5L, keepTrees = .(keeps))))
     if (part == "mvbart")
-      call <- bquote(mvbart(.(with_term(part, "I(x - mean(x))")), df, n.samples = 2L, n.burn = 1L, n.chains = 1L,
+      call <- bquote(mvbart(.(with_term(part, term)), df, n.samples = 2L, n.burn = 1L, n.chains = 1L,
                             n.trees = 5L, seed = 47L, bart_args = list(keepTrees = .(keeps))))
     given_warnings <- character()
     withCallingHandlers(eval(call), warning = function(w) {
       given_warnings <<- c(given_warnings, conditionMessage(w))
       invokeRestart("muffleWarning")
     })
-    told <- grep("depends on the other rows", given_warnings, value = TRUE)
-    expect_identical(told, if (keeps) paste("predict() will not work for new rows: 'I(x - mean(x))' depends on the other",
-                                            "rows; to predict, add it to 'data' as a column and fit again") else character(),
-                     info = part)
+    told <- grep("depends on the training rows", given_warnings, value = TRUE)
+    expect_identical(told, if (keeps) paste0("predict() will not work for new rows: '", term, "' depends on the training rows; ",
+                                             "to predict, add it to 'data' as a column and fit again") else character(),
+                     info = paste(part, term))
   }
   # what a function of the user's is given is believed with it, as lm() does
   for (term in given) {

@@ -147,12 +147,14 @@ stan4bart(formula,
   variable the model reads, with the weights and offset and with text as text,
   and the model is fit to what it returns, as \code{lm} fits it. It may drop rows or change values.
   It may leave missing values only in \code{bart()} predictors. Its rows are
-  matched to those of the data by their row names, so it should keep the names
-  and not repeat rows. Row names
-  set anew as text are read as the names of the data's rows. Results have the
+  matched to those of the data by their row names, so it should keep the names,
+  leave rows out with \code{na.omit}, and not repeat rows. Row names
+  set anew as text are read as the names of the data's rows. If the rows were
+  numbered again with whole numbers, they are taken to be the ones that its
+  record leaves, as \code{na.omit} makes one, in the order of the data. Results have the
   order of the rows returned, and are padded as in \code{lm} if its record is
   that of \code{na.exclude}. Where rows cannot be matched, as when they were
-  numbered again with whole numbers, nothing is padded, and a fit that needs
+  numbered again and there is no record, nothing is padded, and a fit that needs
   them matched stops. In a \code{treatment} fit it is not called again. An offset written with the treatment is not
   given to it: it gets the variables that the offset reads, and the offset is
   computed from what it returns. The

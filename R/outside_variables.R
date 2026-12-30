@@ -8,8 +8,7 @@
 # that the fit found outside its data; 'held', the names of the expressions that
 # hold the training rows' values, as rates$v and x - mean(x) do; and 'env', where
 # they are evaluated on other rows, with the fit's values of what else it found
-# outside its data, and 'byRows', those of 'held' whose value in a row depends on
-# the other rows, as that of x - mean(x) does. With 'once', for weights, a function of the user's that is
+# outside its data. With 'once', for weights, a function of the user's that is
 # given nothing else from outside the data is believed and not run.
 row_requirements <- function(exprs, data, env, once = FALSE)
   dbarts_internal("newdataVars")(exprs, data, env, once = once)

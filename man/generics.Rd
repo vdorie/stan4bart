@@ -92,7 +92,8 @@
   values for the training rows itself, as \code{x + rep(0:1, each = 30)} does,
   or its value in a row depends on the other rows, as those of
   \code{x - mean(x)} and \code{cut(x, 4)} do: add it to the data as a column
-  and fit again. A fit that keeps its trees warns of such a term before it runs.
+  and fit again. A fit that keeps its trees warns of a term that new
+  rows can have no value for before it runs.
   The rule, and the few uses that it cannot tell apart, are those of
   \code{\link[dbarts]{bart}}, under \code{newdata}. A type that is one part of
   the model needs the variables of that part alone.}

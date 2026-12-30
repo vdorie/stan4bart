@@ -148,7 +148,7 @@ turn <- function(object, ...) object[rev(seq_len(nrow(object))), ]
 expect_as_predicted(fit_trt(y ~ x + tr + I(tr * x) + bart(z), na.action = turn), flipped[n:1, ], info = "turned")
 
 # the rows are those of the names, a new count of them as text too; where the names
-# say nothing, they are not told
+# say nothing, those that its record leaves, or else they are not told
 # 'v' is not given to the function, so its rows have to be found
 local({
   complete <- function(object) object[complete.cases(object), ]
@@ -163,17 +163,16 @@ local({
   sorted <- kept[order(d$x[kept])]
   placed <- list(
     "complete" = list(complete, kept),
-    "recorded, unnamed" = list(function(object) unnamed(na.exclude(object)), NULL),
+    "recorded, unnamed" = list(function(object) unnamed(na.exclude(object)), kept),
     "recorded, as text" = list(function(object) as_text(na.exclude(object)), count, kept),
-    "own record, unnamed" = list(function(object) recorded(unnamed(complete(object)), 7:5), NULL),
+    "own record, unnamed" = list(function(object) recorded(unnamed(complete(object)), 7:5), kept),
     "wrong record, named" = list(function(object) recorded(complete(object), 1:3), kept),
     "recorded, more gone" = list(function(object) na.exclude(object)[5:60, ], kept[5:60]),
     "recorded, backwards" = list(function(object) backwards(na.exclude(object)), rev(kept)),
     "recorded, changed" = list(function(object) double(na.exclude(object)), kept),
     "as text" = list(function(object) as_text(complete(object)), count, kept),
     "recorded, backwards, as text" = list(function(object) as_text(backwards(na.exclude(object))), count, rev(kept)),
-    "recorded, backwards, unnamed" = list(function(object) unnamed(backwards(na.exclude(object))), NULL),
-    "wrong record, unnamed" = list(function(object) recorded(unnamed(complete(object)), 1:3), NULL),
+    "unnamed" = list(function(object) unnamed(complete(object)), NULL),
     "sorted, as text" = list(function(object) as_text(complete(object)[order(complete(object)$x), ]), count, sorted),
     "repeated" = list(function(object) complete(object)[c(1L, 1:50), ], NULL))
   for (name in names(placed)) {
