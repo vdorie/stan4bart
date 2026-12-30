@@ -1081,40 +1081,42 @@ stan4bart_fit <-
   if (verbose > 0L)
     cat("fitting ", chains, if (chains > 1L) " chains" else " chain", " on ", n_threads,
         if (n_threads > 1L) " threads" else " thread", "\n", sep = "")
-  if (!is.null(seed)) {
-    # a seeded fit leaves R's generator as it found it
-    old_seed <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
-    on.exit(if (is.null(old_seed)) rm(".Random.seed", envir = globalenv())
-            else assign(".Random.seed", old_seed, envir = globalenv()), add = TRUE)
+  # the chains, and what the fit keeps of their sampler
+  run_chains <- function() {
+    chainResults <- stan4bart_fit_chains(control.bart, data.bart, model.bart, data.stan,
+                                         control.stan, control.common)
+
+    state <- attr(chainResults, "bart.state")
+    if (!is.null(state)) {
+      # restoration needs tree storage sized to the saved sampling iterations;
+      # a prediction passes its own thread count (prediction_threads)
+      control.bart@n.threads <- 1L
+      control.bart@keepTrees <- TRUE
+      control.bart@n.samples <- as.integer(iter - warmup)
+      attr(chainResults, "sampler.bart") <-
+        restoreBartSampler(control.bart, model.bart, data.bart, state, range_bart)
+
+      # Retain the SERIALIZABLE inputs so the stored-tree external pointer can be
+      # rebuilt lazily after saveRDS/readRDS (the live pointer dies on reload).
+      # The sampler's data is not retained: a rebuild makes it again from the
+      # fit's $bartData by the same dbartsSpec call (rebuild_bart_data), which
+      # needs the call, its control and the values its arguments read where the
+      # user wrote them.
+      attr(chainResults, "state.bart") <-
+        list(state = state, control = control.bart, model = model.bart,
+             spec = list(call = spec_call, control = spec_control,
+                         env = spec_call_values(spec_call, bart_env), cut = cut_args))
+    }
+
+    attr(chainResults, "priors") <- priors
+    chainResults
+  }
+  # a seeded fit leaves R's generator as it found it
+  if (is.null(seed)) return(run_chains())
+  with_seed_kept({
     set.seed(seed)
-  }
-  chainResults <- stan4bart_fit_chains(control.bart, data.bart, model.bart, data.stan,
-                                       control.stan, control.common)
-  
-  state <- attr(chainResults, "bart.state")
-  if (!is.null(state)) {
-    # restoration needs tree storage sized to the saved sampling iterations;
-    # a prediction passes its own thread count (prediction_threads)
-    control.bart@n.threads <- 1L
-    control.bart@keepTrees <- TRUE
-    control.bart@n.samples <- as.integer(iter - warmup)
-    attr(chainResults, "sampler.bart") <-
-      restoreBartSampler(control.bart, model.bart, data.bart, state, range_bart)
-
-    # Retain the SERIALIZABLE inputs so the stored-tree external pointer can be
-    # rebuilt lazily after saveRDS/readRDS (the live pointer dies on reload).
-    # The sampler's data is not retained: a rebuild makes it again from the
-    # fit's $bartData by the same dbartsSpec call (rebuild_bart_data), which
-    # needs the call, its control and the values its arguments read where the
-    # user wrote them.
-    attr(chainResults, "state.bart") <-
-      list(state = state, control = control.bart, model = model.bart,
-           spec = list(call = spec_call, control = spec_control,
-                       env = spec_call_values(spec_call, bart_env), cut = cut_args))
-  }
-
-  attr(chainResults, "priors") <- priors
-  chainResults
+    run_chains()
+  })
 }
 
 
