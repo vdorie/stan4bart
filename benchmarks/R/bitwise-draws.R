@@ -13,7 +13,10 @@ if (!identical(dbarts:::buildInfo()$mode, "reference"))
 # the fits read friedmanData.R from the installed package; the fits file itself
 # comes from the checkout so that both installs run the same fits
 source(args[1L], local = TRUE)
-values <- reproducibilityValues()
+# from both starts: the recorded one, and lme4's, which is stan4bart()'s own
+with_lme4 <- reproducibilityValues(lme4 = TRUE)
+names(with_lme4) <- paste0(names(with_lme4), "_lme4")
+values <- c(reproducibilityValues(), with_lme4)
 lines <- unlist(lapply(names(values), function(name)
   sprintf("%s %d %.17g", name, seq_along(values[[name]]), values[[name]])))
 writeLines(lines, args[2L])
