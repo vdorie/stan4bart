@@ -55,11 +55,10 @@ jobs:
       # TEMPORARY until dbarts 1.0-0 is on CRAN; see check-standard.yaml. The
       # reference build is the fixed-order draw path the snapshot is pinned to.
       - name: Install dbarts from its main branch
-        shell: Rscript {0}
         run: |
-          install.packages("remotes", repos = "https://cloud.r-project.org")
-          remotes::install_github("vdorie/dbarts@main", upgrade = "never",
-                                  configure.args = Sys.getenv("REFERENCE_BUILD"))
+          Rscript head/.github/install-packages.R remotes
+          Rscript -e 'remotes::install_github("vdorie/dbarts@main", upgrade = "never",
+                                              configure.args = Sys.getenv("REFERENCE_BUILD"))'
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:

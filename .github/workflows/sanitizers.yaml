@@ -62,15 +62,12 @@ jobs:
       # without it, so a mixed fit's initial fit warns that lme4 is missing
       # (the warnings the log ends on)
       - name: Install dependencies
-        shell: Rscript {0}
         run: |
-          need <- setdiff(c("tinytest", "Matrix", "Rcpp", "RcppEigen", "remotes"),
-                          rownames(installed.packages()))
-          if (length(need)) install.packages(need, repos = "https://cloud.r-project.org")
+          Rscript .github/install-packages.R tinytest Matrix Rcpp RcppEigen remotes
           # dbarts is built from source here, so it is instrumented too - which
           # matters, since this package drives its engine through the C API and
           # a finding could land on either side of that boundary
-          remotes::install_github("vdorie/dbarts@main", upgrade = "never")
+          Rscript -e 'remotes::install_github("vdorie/dbarts@main", upgrade = "never")'
 
       - name: Install stan4bart under sanitizers
         run: R CMD INSTALL --preclean .
