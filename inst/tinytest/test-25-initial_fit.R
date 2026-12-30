@@ -650,71 +650,16 @@ local({
 
 # installing the range ----------------------------------------------------
 
-# the made-up response holds the lower end once, on the first row of positive
-# weight, and a sampler given it lands on the pair exactly
+# one row of positive weight, which gives no range of its own: the pair stands
 local({
   n <- 40L
   pair <- c(-3.25, 17.5)
-  set.seed(26L)
-  x <- matrix(runif(n * 2L), n)
-  y <- 10 * x[, 1L] + rnorm(n)
-  weights <- list(even = rep_len(c(1, 0), n), odd = rep_len(c(0, 1), n),
-                  two = replace(numeric(n), c(17L, 31L), 2), absent = NULL)
-  for (name in names(weights)) {
-    w <- weights[[name]]
-    first <- if (is.null(w)) 1L else which(w > 0)[1L]
-    made <- stan4bart:::bart_range_vector(pair, w, n)
-    expect_identical(which(made == pair[1L]), first, info = name)
-    expect_identical(made[-first], rep_len(pair[2L], n - 1L), info = name)
-
-    # the data object warns of rows held out by a weight of 0, which is the case here
-    data <- suppressWarnings(if (is.null(w)) dbarts::dbartsData(y ~ x) else dbarts::dbartsData(y ~ x, weights = w))
-    control <- dbarts::dbartsControl(n.chains = 1L, n.samples = 1L, n.burn = 0L, n.thin = 1L,
-                                     n.threads = 1L, updateState = FALSE)
-    spec <- dbarts::dbartsSpec(data = data, control = control, family = gaussian(sigma = fixed(1)))
-    sampler <- new("dbartsSampler", spec$control, spec$model, spec$data)
-    stan4bart:::install_bart_range(sampler, pair)
-    leaf_prior <- sampler$getLeafPrior()
-    expect_identical(leaf_prior$response.scale, pair[2L] - pair[1L], info = name)
-    expect_identical(leaf_prior$response.shift, mean(pair), info = name)
-    expect_identical(unname(model.response(model.frame(sampler$data))), y, info = name)
-  }
-})
-
-# fewer than two rows of positive weight: the install holds the range with the
-# weights unchanged afterwards and raises no warning
-local({
-  n <- 40L
-  pair <- c(-3.25, 17.5)
-  set.seed(27L)
-  x <- matrix(runif(n * 2L), n)
-  y <- 10 * x[, 1L] + rnorm(n)
-  for (positive in list(9L, integer())) {
-    w <- replace(numeric(n), positive, 2)
-    data <- suppressWarnings(dbarts::dbartsData(y ~ x, weights = w))
-    control <- dbarts::dbartsControl(n.chains = 1L, n.samples = 1L, n.burn = 0L, n.thin = 1L,
-                                     n.threads = 1L, updateState = FALSE)
-    # creation itself warns on the slice's dbarts of rows in holding one value
-    spec <- suppressWarnings(dbarts::dbartsSpec(data = data, control = control,
-                                                family = gaussian(sigma = fixed(1))))
-    sampler <- suppressWarnings(new("dbartsSampler", spec$control, spec$model, spec$data))
-    warned <- 0L
-    withCallingHandlers(stan4bart:::install_bart_range(sampler, pair),
-                        warning = function(w) { warned <<- warned + 1L; invokeRestart("muffleWarning") })
-    leaf_prior <- sampler$getLeafPrior()
-    expect_identical(leaf_prior$response.scale, pair[2L] - pair[1L], info = length(positive))
-    expect_true(abs(leaf_prior$response.shift - mean(pair)) <= 4 * .Machine$double.eps * 17.5,
-                info = length(positive))
-    expect_identical(model.weights(model.frame(sampler$data)), w, info = length(positive))
-    expect_identical(unname(model.response(model.frame(sampler$data))), y, info = length(positive))
-    expect_identical(warned, 0L, info = length(positive))
-  }
-  # and a whole fit with a supplied pair
   set.seed(28L)
   fd <- data.frame(x = rnorm(n), u = runif(n), v = runif(n), y = rnorm(n))
   fw <- replace(numeric(n), 5L, 1)
   fit <- suppressWarnings(fit_short(y ~ x + bart(u + v), fd, weights = fw, bart_range = pair))
   expect_identical(fit$range.bart, pair)
+  expect_identical(state_pairs(fit), matrix(pair, 2L, 2L))
 })
 
 # every chain is put on the one range and holds it through warmup
@@ -786,58 +731,6 @@ local({
   # the pair's, so a restore reads it relative to the pair's size; which range
   # rounds depends on the platform's arithmetic
   expect_true(any(rounded))
-})
-
-# the read-back refuses a sampler that is not on the pair: its width not the
-# pair's exactly, or its middle further off than rounding puts it
-local({
-  n <- 40L
-  set.seed(26L)
-  x <- matrix(runif(n * 2L), n)
-  y <- 10 * x[, 1L] + rnorm(n)
-  data <- dbarts::dbartsData(y ~ x)
-  control <- dbarts::dbartsControl(n.chains = 1L, n.samples = 1L, n.burn = 0L, n.thin = 1L,
-                                   n.threads = 1L, updateState = FALSE)
-  spec <- dbarts::dbartsSpec(data = data, control = control, family = gaussian(sigma = fixed(1)))
-  real <- new("dbartsSampler", spec$control, spec$model, spec$data)
-  # a stand-in that takes the calls and reports what it is told to
-  stand_in <- function(scale, shift)
-    list(data = real$data, setResponse = function(...) invisible(NULL),
-         getLeafPrior = function() list(response.scale = scale, response.shift = shift))
-  pair <- c(12345.678, 98765.4321)
-  width <- pair[2L] - pair[1L]
-  ulp <- 2^(floor(log2(mean(pair))) - 52)
-  words <- "internal error: the BART response range was not installed"
-  expect_silent(stan4bart:::install_bart_range(stand_in(width, mean(pair)), pair))
-  expect_silent(stan4bart:::install_bart_range(stand_in(width, mean(pair) + ulp), pair))
-  expect_silent(stan4bart:::install_bart_range(stand_in(width, mean(pair) - ulp), pair))
-  expect_error(stan4bart:::install_bart_range(stand_in(width, mean(pair) + 16 * ulp), pair), words,
-               fixed = TRUE)
-  expect_error(stan4bart:::install_bart_range(stand_in(width, mean(pair) - 16 * ulp), pair), words,
-               fixed = TRUE)
-  expect_error(stan4bart:::install_bart_range(stand_in(width * (1 + 2^-52), mean(pair)), pair),
-               words, fixed = TRUE)
-  expect_error(stan4bart:::install_bart_range(stand_in(width, NA_real_), pair), words, fixed = TRUE)
-  # and a real sampler left where its creation put it is refused
-  expect_error(stan4bart:::install_bart_range(
-    stand_in(real$getLeafPrior()$response.scale, real$getLeafPrior()$response.shift), pair),
-    words, fixed = TRUE)
-
-  # the room for rounding is that of the pair's larger end: a pair with one
-  # end near zero has its middle, a unit in the last place off, accepted
-  pair <- c(1e-6, 54321.5)
-  width <- pair[2L] - pair[1L]
-  ulp <- 2^(floor(log2(mean(pair))) - 52)
-  expect_silent(stan4bart:::install_bart_range(stand_in(width, mean(pair) + ulp), pair))
-  expect_silent(stan4bart:::install_bart_range(stand_in(width, mean(pair) - ulp), pair))
-  expect_error(stan4bart:::install_bart_range(stand_in(width, mean(pair) + 16 * ulp), pair), words,
-               fixed = TRUE)
-  # a pair whose ends sum past the largest double is read back as any other
-  pair <- c(1e308, 1.5e308)
-  width <- pair[2L] - pair[1L]
-  expect_false(is.finite(pair[1L] + pair[2L]))
-  expect_silent(stan4bart:::install_bart_range(stand_in(width, width * 0.5 + pair[1L]), pair))
-  expect_error(stan4bart:::install_bart_range(stand_in(width, pair[1L]), pair), words, fixed = TRUE)
 })
 
 # the binary start --------------------------------------------------------
@@ -1235,7 +1128,7 @@ local({
   created <- function(by_cpp, first_offset = d$o + own, first_sigma = sigma) {
     set.seed(31L)
     sampler <- new("dbartsSampler", captured$control.bart, captured$model.bart, captured$data.bart)
-    stan4bart:::install_bart_range(sampler, pair)
+    sampler$setResponseRange(pair, updateState = FALSE)
     if (by_cpp) {
       control.stan <- captured$control.stan
       control.stan$seed <- 99L

@@ -369,7 +369,7 @@ local({
   control.stan <- captured$control.stan
   sampler <- new("dbartsSampler", captured$control.bart, captured$model.bart, captured$data.bart)
   if (!is.null(captured$control.common$range_bart))
-    stan4bart:::install_bart_range(sampler, captured$control.common$range_bart)
+    sampler$setResponseRange(captured$control.common$range_bart, updateState = FALSE)
   handle <- .Call(stan4bart:::C_stan4bart_create, sampler$getPointer(), captured$control.bart,
                   captured$data.stan, control.stan, captured$control.common)
   .Call(stan4bart:::C_stan4bart_disengageAdaptation, handle)

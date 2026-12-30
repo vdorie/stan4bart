@@ -304,17 +304,13 @@ rebuild_bart_data <- function(object) {
 # read against the receiving sampler's response range, so the sampler is first
 # put on 'range', the one range a continuous fit fixes for every chain; NULL,
 # for a binary response or a constant one, leaves the range the sampler's
-# creation maps. The range goes on through install_bart_range, which needs a
-# sampler holding no offset, so data carrying one is refused. The state is
-# dropped from the object afterwards because the fit retains its own
-# serializable copy (state.bart) and must not write a second one into saveRDS;
-# the dead-pointer rebuild after a reload is getBartSampler's below, not
-# dbarts's transparent re-creation.
+# creation maps. The state is dropped from the object afterwards because the
+# fit retains its own serializable copy (state.bart) and must not write a
+# second one into saveRDS; the dead-pointer rebuild after a reload is
+# getBartSampler's below, not dbarts's transparent re-creation.
 restoreBartSampler <- function(control, model, data, state, range = NULL) {
-  if (!is.null(range) && !is.null(stats::model.offset(stats::model.frame(data))))
-    stop("internal error: cannot restore the BART sampler of a continuous fit from data carrying an offset")
   sampler <- new("dbartsSampler", control, model, data)
-  if (!is.null(range)) install_bart_range(sampler, range)
+  if (!is.null(range)) sampler$setResponseRange(range, updateState = FALSE)
   sampler$setState(state, forceUpdate = TRUE)
   sampler$state <- NULL
   sampler

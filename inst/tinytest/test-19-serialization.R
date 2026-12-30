@@ -253,12 +253,19 @@ local({
     expect_equal(leafPrior$response.shift, mean(fit$range.bart), tolerance = 1e-12)
   }
 
-  # the range goes on only with no offset in force
-  restore <- fit$state.bart
-  withOffset <- dbarts::dbartsData(y ~ X1 + X2, df, offset = double(nrow(df)))
-  expect_error(stan4bart:::restoreBartSampler(restore$control, restore$model, withOffset,
-                                              restore$state, fit$range.bart),
-               "carrying an offset", fixed = TRUE)
+  # an offset on the sampler's data moves neither the range nor the trees' fit
+  withOffset <- fit
+  withOffset$bartData <- dbarts::dbartsData(y ~ . - g.1 - g.2 - X4 - z, df, offset = 100 * df$X1)
+  withOffset <- reload(withOffset)
+  expect_equal(predict(withOffset, df, type = "indiv.bart", combine_chains = FALSE), stored,
+               tolerance = 1e-10, check.attributes = FALSE)
+  offsetSampler <- stan4bart:::getBartSampler(withOffset)
+  expect_identical(model.offset(model.frame(offsetSampler$data)), 100 * df$X1)
+  expect_identical(offsetSampler$data@response.range, fit$range.bart)
+  # and a fit given an offset and weights predicts the same after a reload
+  offsetFit <- fit_kept(df, weights = rep_len(1:2, nrow(df)), offset = 10 * df$X1)
+  expect_equal(predict(reload(offsetFit), df, offset = 10 * df$X1, type = "ev"), extract(offsetFit, "ev"),
+               tolerance = 1e-10)
 
   # the reloaded trees are tied to the fits the run stored: a leaf's value is
   # its share of the fit in the one unit every chain shares, so over a draw's

@@ -215,7 +215,7 @@ stan4bart_fit_chains <- function(control.bart, data.bart, model.bart, data.stan,
   # the one response range every chain shares goes on before the C++ takes
   # the sampler, which holds it from then on
   if (!is.null(control.common$range_bart))
-    install_bart_range(sampler.bart, control.common$range_bart)
+    sampler.bart$setResponseRange(control.common$range_bart, updateState = FALSE)
   sampler <- .Call(C_stan4bart_create, sampler.bart$getPointer(), control.bart,
                    data.stan, control.stan, control.common)
   if (control.common$verbose > 0L)
