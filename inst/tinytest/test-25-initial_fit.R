@@ -1055,7 +1055,13 @@ local({
     message("boundary (singular) fit")
     stan4bart:::range_fit(z, w, X, reTrms)
   }
-  for (fit0 in c(list(plain0), if (has_lme4) list(mixed0))) {
+  # group effects a million times the noise, where lme4's optimizer itself
+  # warns of roundoff on some platforms
+  set.seed(26L)
+  far <- data.frame(g = factor(rep(1:40, each = 2L)), x = rnorm(80L), u = runif(80L))
+  far$y <- as.numeric(far$g) * 1e6 + rnorm(80L) * 1e-6
+  grouped <- if (has_lme4) list(mixed0, stan4bart(y ~ x + (1 | g) + bart(u), far, iter = 0L))
+  for (fit0 in c(list(plain0), grouped)) {
     seen <- observe(suppressMessages(route_of(fit0, "mixed", fitter = loud)))
     expect_identical(seen$warned, character())
     expect_null(seen$value$fallback)
@@ -1066,34 +1072,6 @@ local({
     })
     expect_identical(heard, character())
     expect_identical(seen$value$range, route_of(fit0, "mixed")$range)
-  }
-})
-# group effects a million times the noise: where lme4's optimizer warns of
-# roundoff its estimates are used as they come. At home only, and only where
-# the fit itself warns: whether an optimizer ends there in a warning is its
-# own affair, and differs by platform.
-if (has_lme4 && at_home()) local({
-  set.seed(26L)
-  n <- 80L
-  far <- data.frame(g = factor(rep(1:40, each = 2L)), x = rnorm(n), u = runif(n))
-  far$y <- as.numeric(far$g) * 1e6 + rnorm(n) * 1e-6
-  far0 <- stan4bart(y ~ x + (1 | g) + bart(u), far, iter = 0L)
-  heard <- character()
-  rows <- stan4bart:::initial_fit_rows(far0)
-  columns <- stan4bart:::range_fixed_block(far0, rows$rows_in, rows$w)
-  withCallingHandlers(
-    stan4bart:::range_fit(rows$target, rows$w, columns$X,
-                          stan4bart:::range_cut_reTrms(far0$reTrms, rows$rows_in)),
-    warning = function(w) {
-      heard <<- c(heard, conditionMessage(w))
-      invokeRestart("muffleWarning")
-    })
-  if (length(heard) > 0L) {
-    seen <- observe(route_of(far0, "mixed", verbose = 1L))
-    expect_identical(seen$warned, character())
-    expect_identical(length(seen$printed), 1L)
-    expect_identical(seen$value[c("route", "fallback")], list(route = "mixed", fallback = NULL))
-    expect_identical(seen$value$info$fit, "lme4")
   }
 })
 
