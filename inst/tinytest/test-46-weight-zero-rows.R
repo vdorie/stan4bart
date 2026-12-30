@@ -90,6 +90,16 @@ for (family in list("probit", "logistic", NULL)) for (term in c("none", "group")
 expect_error(stan4bart(replace(yb, 1L, 999) ~ bart(u + v) + x, df, weights = a, family = "probit"),
              "needs a response of 0 and 1", fixed = TRUE)
 
+# weights other than 0 and 1 are refused; a caller who named no family is told
+# how to have the continuous fit, where the response can have one
+binary_weights <- "the weights of a binary fit must be 0 or 1, which keep a row or hold it out"
+refusal <- function(response, ...)
+  tryCatch(stan4bart(response ~ bart(u + v) + x, df, weights = 1.5 * a, ...), error = conditionMessage)
+expect_identical(refusal(ifelse(out, 999, df$yb)),
+                 paste0(binary_weights, "; for a continuous fit, give family = \"gaussian\""))
+expect_identical(refusal(df$yb, family = "probit"), binary_weights)
+expect_identical(refusal(factor(df$yb)), binary_weights)
+
 # a bart() predictor that varies in the rows of weight 0 alone has no split
 df$c <- ifelse(out, df$u, 1)
 expect_error(stan4bart(y ~ bart(c) + x, df, weights = w),

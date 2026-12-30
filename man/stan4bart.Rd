@@ -197,9 +197,9 @@ stan4bart(formula,
   name the rows in the data set, which the BART component's engine reads as
   its active rows (a 0 row leaves both components' likelihoods but keeps its
   leaf occupancy, its latent and its fitted value), and any other weights are
-  refused. The response of a row of weight 0 may be any number, as in
-  \code{\link{glm}}, and with no \code{family} a response of 0 and 1 on the
-  other rows is binary.}
+  refused. In a binary fit the response of a row of weight 0 may be any finite
+  number, as in \code{\link{glm}}. With no \code{family}, a response of 0 and 1
+  on the other rows is binary.}
   \item{test}{an optional data frame to be used as test data. If present, the
   test predictions will be stored as the sampler runs and can be extracted
   later. A variable of the formula that is not a column of \code{data} is read as

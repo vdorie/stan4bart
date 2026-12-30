@@ -204,7 +204,9 @@ stan4bart <-
   offset <- as.double(model.offset(glmod$fr)[rows_kept] %ORifNULL% double(0))
   # a binary fit's weights keep a row or hold it out, under either link:
   # dbarts' logistic model would read other values as counts
-  if (is_bernoulli) refuse_weight_values(weights, TRUE, "the weights")
+  if (is_bernoulli)
+    refuse_weight_values(weights, TRUE, "the weights",
+                         gaussian_too = is.null(family_asked) && !is.factor(model.response(glmod$fr)))
   offset_type <- match.arg(offset_type)
   
   # The default is recorded by name: a function carries its package's source,
@@ -791,14 +793,15 @@ missing_test_rows_message <- function(what, rows, from, row = "test row") {
 # are numbers, a precision, so non-negative and finite, and on a binary fit 0
 # or 1, which keep a row or hold it out. A missing weight is left to the
 # caller, which knows whether its row is drawn at all.
-refuse_weight_values <- function(weights, is_bernoulli, what) {
+refuse_weight_values <- function(weights, is_bernoulli, what, gaussian_too = FALSE) {
   if (!is.numeric(weights))
     stop(what, " must be numeric", call. = FALSE)
   observed <- weights[!is.na(weights)]
   if (any(observed < 0) || !all(is.finite(observed)))
     stop(what, " must be non-negative and finite", call. = FALSE)
   if (is_bernoulli && !all(observed == 0 | observed == 1))
-    stop(what, " of a binary fit must be 0 or 1, which keep a row or hold it out", call. = FALSE)
+    stop(what, " of a binary fit must be 0 or 1, which keep a row or hold it out",
+         if (gaussian_too) "; for a continuous fit, give family = \"gaussian\"", call. = FALSE)
   invisible(NULL)
 }
 
