@@ -1814,7 +1814,11 @@ model.frame.stan4bartFit <- function(formula, type = c("all", "fixed", "random",
 # The fixed-effect design, on the rows that are fit, as lme4's gives its own.
 # Without this, stats' default builds one from terms(), group and tree
 # predictors with it.
-model.matrix.stan4bartFit <- function(object, ...) object$X
+model.matrix.stan4bartFit <- function(object, type = "fixed", ...)
+{
+  type <- match.arg(type, "fixed")
+  object$X
+}
 
 make_glmerControl <- function(..., ignore_lhs = FALSE, ignore_x_scale = FALSE) {
   glmerControl(check.nlev.gtreq.5 = "ignore",

@@ -55,14 +55,15 @@
 \method{model.frame}{stan4bartFit}(
   formula, type = c("all", "fixed", "random", "bart"), \dots)
 
-\method{model.matrix}{stan4bartFit}(object, \dots)
+\method{model.matrix}{stan4bartFit}(object, type = "fixed", \dots)
 }
 \arguments{
   \item{object}{a fitted model resulting from a call to
   \code{\link{stan4bart}}.}
   \item{type}{a character vector; one of the options listed below. For
   \code{formula}, \code{terms} and \code{model.frame}, the part of the model:
-  see \dQuote{Formula and data}.}
+  see \dQuote{Formula and data}. \code{model.matrix} takes only
+  \code{"fixed"}.}
   \item{x, formula}{a fitted model, as \code{object}.}
   \item{sample}{one of \code{"train"} or \code{"test"}, indicating if the
   training or test data frames should be used.}
@@ -159,8 +160,8 @@
     predictors of the trees. \code{terms} gives the terms of the same part;
     with \code{"all"} the predictors of every part are in them, a group term
     as a sum. \code{model.frame} gives the fit's data for that part: all its
-    columns with \code{"all"}. It keeps the rows that \code{na.action} left
-    out of one part of the model, as under \code{na.exclude}.
+    columns with \code{"all"}. It has every row, including any that
+    \code{na.action} left out of the fit.
 
     \code{model.matrix} gives the fixed-effect design on the rows that were
     fit, one column for each fixed-effect coefficient and no intercept, since

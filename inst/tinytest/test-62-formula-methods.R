@@ -35,6 +35,7 @@ expect_error(formula(fit, "other"), "should be one of")
 
 # model.matrix is the fixed design, on the rows that are fit
 expect_identical(model.matrix(fit), fit$X)
+expect_error(model.matrix(fit, type = "random"), "should be")
 df$f <- factor(rep_len(c("a", "b", "c"), n))
 df$x[7L] <- NA
 df$z[3L] <- NA
