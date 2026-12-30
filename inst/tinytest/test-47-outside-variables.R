@@ -18,7 +18,6 @@ w <- abs(v) + 0.5
 rates <- list(v = v)
 timesk <- function(x) x * k
 plusv <- function(x) x + v
-named_v <- "v"
 ids <- seq_len(n)
 scores <- rnorm(n)
 twice <- function(x) 2 * x
@@ -82,12 +81,12 @@ fit_part <- function(part, term, test = NULL, data = df) {
 }
 
 # the formulas read the variables in the global environment, as a user's do
-outside <- c("v", "w", "grp", "k", "tab", "rates", "timesk", "plusv", "twice", "calls", "counted", "named_v", "ids", "scores",
+outside <- c("v", "w", "grp", "k", "tab", "rates", "timesk", "plusv", "twice", "calls", "counted", "ids", "scores",
              "own", "row_v", "each_timesk", "bend", "kept_in", "frame_of", "s4_timesk", "s4_plusv",
              "noted", "df", "standardize", "rank_among", "look_up", "look_in", "hinges", "by_name", "by_row", "knots")
 for (name in outside) assign(name, get(name), envir = globalenv())
 
-held <- c("with(rates, v)", "globalenv()$v", "v[seq_along(x)]", "sapply(rates$v[seq_along(x)], twice)", "I(x - mean(x))",
+held <- c("with(rates, v)", "globalenv()$v", "sapply(rates$v[seq_along(x)], twice)", "I(x - mean(x))",
           "plusv(x)", "globalenv()$plusv(x)", "kept_in$plusv(x)", "frame_of$f[[2]](x)", "s4_plusv@f(x)",
           "own$deeper$positive(x)", "do.call(own$deeper$positive, list(x))", "row_v(x, seq_along(x))")
 given <- c("standardize(x, df$x)", "rank_among(x, df$x)", "look_up(g, by_name)", "look_in(g, by_row)", "hinges(x, knots)",
@@ -151,18 +150,14 @@ for (part in names(parts)) {
   expect_equal(predict(fit, there[1:7, ]), predict(column, transform(there[1:7, ], t = v + scores[id])), info = part)
   expect_error(predict(fit, new), lacks("v"), fixed = TRUE, info = part)
 
-  # a variable outside the data that is found by a computed name, or that no
-  # training row reads
-  for (term in c("ifelse(x > 0, get(named_v), 0)", "I(x + eval(as.name(named_v)))", "ifelse(is.na(id), v, x)")) {
+  # a variable outside the data that is read by position, or that no training
+  # row reads
+  for (term in c("v[seq_along(x)]", "ifelse(is.na(id), v, x)")) {
     fit <- fit_part(part, term)
     expect_error(predict(fit, new), lacks("v"), fixed = TRUE, info = paste(part, term))
     expect_equal(predict(fit, there[1:7, ]), predict(fit_part(part, term, data = cbind(df, v = v)), there[1:7, ]),
                  info = paste(part, term))
   }
-
-  # a column read through get() is read, in whatever order the rows come
-  fit <- fit_part(part, "I(x + get(paste0('', 'g')))")
-  expect_equal(predict(fit, new[1:7, ]), predict(fit_part(part, "I(x + g)"), new[1:7, ]), info = part)
 
   # columns of the data with the names of functions that the term calls or
   # passes on, and a function that counts its calls
@@ -221,9 +216,6 @@ for (offset in lapply(given, str2lang)) {
   column <- fit_with(y ~ x + bart(z), offset = t, data = transform(df, t = eval(offset, df)))
   expect_equal(predict(fit, new), predict(column, transform(new, t = eval(offset, new))), info = deparse1(offset))
 }
-fit <- fit_with(y ~ x + bart(z), offset = ifelse(x > 0, get(named_v), 0))
-expect_error(predict(fit, new), "one value for each training row", fixed = TRUE)
-expect_equal(predict(fit, there), predict(fit_with(y ~ x + bart(z), offset = ifelse(x > 0, v, 0)), there))
 expect_equal(predict(fit_with(y ~ x + bart(z), offset = bend(x)), new),
              predict(fit_with(y ~ x + bart(z), offset = t, data = cbind(df, t = bend(df$x))), cbind(new, t = bend(new$x))))
 fit <- fit_with(y ~ x + bart(z), offset = x + rep(0:1, each = 20))

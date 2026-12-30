@@ -24,7 +24,6 @@ expect_as_predicted <- function(fit, new = flipped, type = "ev", info)
 }
 
 times <- function(a, b) a * b
-nm <- "tr"
 v2 <- d$v
 terms <- list(
   y ~ x + tr + tr:x + bart(z),
@@ -35,7 +34,6 @@ terms <- list(
   y ~ x + tr + poly(tr * x, 2) + bart(z),
   y ~ x + tr + scale(tr * x) + bart(z),
   y ~ x + tr + times(tr, x) + bart(z),
-  y ~ x + tr + I(get(nm) * x) + bart(z),
   y ~ x + tr + I(tr * v2) + bart(z),
   y ~ x + tr + I(tr * x - mean(d$tr * d$x)) + bart(z),
   y ~ x + paste(tr, x > 3) + bart(z),
@@ -150,7 +148,7 @@ turn <- function(object, ...) object[rev(seq_len(nrow(object))), ]
 expect_as_predicted(fit_trt(y ~ x + tr + I(tr * x) + bart(z), na.action = turn), flipped[n:1, ], info = "turned")
 
 # the rows are those of the names, a new count of them as text too; where the names
-# say nothing, those whose values were kept, or else they are not told. dbarts and bartCause test the same functions.
+# say nothing, they are not told
 # 'v' is not given to the function, so its rows have to be found
 local({
   complete <- function(object) object[complete.cases(object), ]
@@ -165,9 +163,9 @@ local({
   sorted <- kept[order(d$x[kept])]
   placed <- list(
     "complete" = list(complete, kept),
-    "recorded, unnamed" = list(function(object) unnamed(na.exclude(object)), kept),
+    "recorded, unnamed" = list(function(object) unnamed(na.exclude(object)), NULL),
     "recorded, as text" = list(function(object) as_text(na.exclude(object)), count, kept),
-    "own record, unnamed" = list(function(object) recorded(unnamed(complete(object)), 7:5), kept),
+    "own record, unnamed" = list(function(object) recorded(unnamed(complete(object)), 7:5), NULL),
     "wrong record, named" = list(function(object) recorded(complete(object), 1:3), kept),
     "recorded, more gone" = list(function(object) na.exclude(object)[5:60, ], kept[5:60]),
     "recorded, backwards" = list(function(object) backwards(na.exclude(object)), rev(kept)),

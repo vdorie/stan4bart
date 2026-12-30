@@ -498,7 +498,7 @@ local({
   expect_identical(extract(fit(unused, rows), sample = "test"), extract(fit(na.exclude, rows), sample = "test"))
 })
 
-# the record a na.action leaves is kept whatever the values, as lm keeps it
+# the record of a na.action is made of the row names, whatever the values
 local({
   set.seed(13); n <- 30L
   d <- data.frame(y = rnorm(n), x = rnorm(n), u = runif(n), g = gl(3L, 10L))
@@ -523,8 +523,8 @@ local({
   unknown <- function(object) { object <- scale_x(object); row.names(object) <- paste0("r", seq_len(nrow(object))); object }
   a <- fit(unknown)
   expect_identical(rownames(a$X), paste0("r", 1:28))
-  expect_identical(row.names(a$frame), as.character(seq_len(n)))
-  expect_identical(which(is.na(unname(fitted(a)))), c(4L, 9L))
+  expect_identical(row.names(a$frame), paste0("r", 1:28))
+  expect_identical(length(fitted(a)), 28L)
 })
 
 # through a wrapper's dots, treatment is as in the call itself

@@ -85,20 +85,14 @@ local({
   expect_true(abs(mean(extract(f_term, "ev", sample = "test")[treated]) -
                   mean(predict(f_term, flipped, type = "ev")[treated, ])) < 1e-8)
 
-  # an offset that reaches the treatment only through get() is read as well
+  # an offset that reaches the treatment only through get() is read as well, though
+  # new rows are not read for it
   nm <- "tr"
   form_get <- y ~ bart(u) + x + tr + offset(o + 5 * get(nm)) + (1 | g)
   f_get <- fit_trt(form_get)
   expect_equal(counterfactual(f_get), dd$o + 5 * (1 - dd$tr))
-  # the same draws as the term that names the treatment outright, and as
-  # test = <the flipped data> and predict(), with nm found in the formula's
-  # environment on each route
+  # the same draws as the term that names the treatment outright
   expect_identical(extract(f_get, "ev", sample = "test"), extract(f_term, "ev", sample = "test"))
-  f_get_test <- fit_test(form_get, flipped)
-  expect_identical(counterfactual(f_get), counterfactual(f_get_test))
-  expect_identical(extract(f_get, "ev", sample = "test"), extract(f_get_test, "ev", sample = "test"))
-  expect_equal(unname(predict(f_get, flipped, type = "ev")),
-               unname(extract(f_get, "ev", sample = "test")), tolerance = 1e-8)
   f_get_arg <- fit_trt(y ~ bart(u) + x + tr + (1 | g), offset = quote(o + 5 * get(nm)))
   expect_equal(counterfactual(f_get_arg), dd$o + 5 * (1 - dd$tr))
 

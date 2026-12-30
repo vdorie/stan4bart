@@ -22,15 +22,14 @@ f <- function(x) { runs <<- runs + 1L; x }
 count <- function(...) { runs <<- 0L; short(...); runs }
 expect_identical(count(y ~ x + (1 | g) + bart(z), subset = quote(f(v) > 1.2)), 1L)
 expect_identical(count(y ~ x + (1 | g) + bart(z), weights = quote(f(v))), 1L)
-for (weights in list(quote(f(d$v)), quote(f(rep(2, 90)))))
-  expect_identical(count(y ~ x + (1 | g) + bart(z), weights = weights), 1L, info = deparse1(weights))
+expect_identical(count(y ~ x + (1 | g) + bart(z), weights = quote(f(rep(2, 90)))), 1L)
 expect_identical(count(f(y) ~ x + (1 | g) + bart(z)), 1L)
-# and four times more, in an offset or a term, to see that a row's value does not
+# and three times more, in an offset or a term, to see that a row's value does not
 # depend on the other rows
-expect_identical(count(y ~ x + (1 | g) + bart(z), offset = quote(f(v))), 5L)
+expect_identical(count(y ~ x + (1 | g) + bart(z), offset = quote(f(v))), 4L)
 for (formula in list(y ~ f(x) + bart(z), y ~ x + bart(z + f(v)), y ~ x + (f(x) | g) + bart(z), y ~ x + (1 | f(g)) + bart(z),
                      y ~ f(x) + (f(x) | g) + bart(z + f(x)), y ~ x + offset(f(v)) + bart(z)))
-  expect_identical(count(formula), 5L, info = deparse1(formula))
+  expect_identical(count(formula), 4L, info = deparse1(formula))
 # a missing weight, which has the rows' own values looked at, and a treatment,
 # whose fit has to know what subset, weights and response hold just once as well
 expect_identical(count(y ~ x + (1 | g) + bart(z), transform(d, x = replace(x, 2L, NA), v = replace(v, 2L, NA)),

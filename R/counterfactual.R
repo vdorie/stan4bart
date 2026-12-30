@@ -115,15 +115,13 @@ with_frame_values <- function(given, values, rows)
   given
 }
 
-# Whether 'expr' reads the treatment: it names it, or it reads variables that it
-# does not name, as get() does, and its value changes with it.
+# Whether 'expr' reads the treatment: it names it, or its value changes with it,
+# as that of a call of get() may.
 reads_treatment <- function(expr, scopes)
 {
   if (!is.language(expr)) return(FALSE)
   if (scopes$treatment %in% dbarts_internal("expressionDataNames")(expr, withParts = TRUE)) return(TRUE)
-  if (!is.call(expr) ||
-      !dbarts_internal("readsByWays")(expr, dbarts_internal("variablesPlace")(scopes$observed, scopes$env)))
-    return(FALSE)
+  if (!is.call(expr)) return(FALSE)
   value <- function(scope)
     with_seed_kept(tryCatch(suppressWarnings(eval(expr, scope, scopes$env)), error = function(e) NULL))
   !identical(value(scopes$observed), value(scopes$flipped))

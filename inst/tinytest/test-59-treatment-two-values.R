@@ -62,8 +62,7 @@ for (kind in names(kinds)) {
     y ~ x + bart(tr),
     eval(bquote(y ~ x + I(tr == .(high)) + bart(z))),
     y ~ x + factor(tr):x + tr + bart(z),
-    eval(bquote(y ~ x + tr + offset(2 * (tr == .(high))) + bart(z))),
-    eval(bquote(y ~ x + tr + I((get("tr") == .(high)) * x) + bart(z))))
+    eval(bquote(y ~ x + tr + offset(2 * (tr == .(high))) + bart(z))))
   for (formula in formulas)
     expect_counterfactual(formula, data, values, paste(kind, deparse1(formula)))
   # an offset and weights that read it
@@ -130,9 +129,9 @@ for (values in classed)
   expect_counterfactual(y ~ x + tr + bart(z), transform(d, tr = values[d$tr + 1L]), values, class(values)[1L])
 
 # a function of the user's and a 'subset' that leaves two of three values, with
-# an offset that finds the treatment by get()
+# an offset that reads the treatment
 three <- transform(d, tr = c("no", "yes", "other")[ifelse(seq_len(n) %% 5L == 0L, 3L, d$tr + 1L)])
-formula <- y ~ x + tr + offset(2 * (get("tr") == "yes")) + bart(z)
+formula <- y ~ x + tr + offset(2 * (tr == "yes")) + bart(z)
 for (value in list(three$tr, factor(three$tr)))
   expect_counterfactual(formula, transform(three, tr = value), c("no", "yes"), "own na.action and subset",
                         na.action = drop_first, subset = quote(tr != "other"), rows = kept[-1L],

@@ -559,7 +559,8 @@ local({
   expect_identical(predict(fit, nd, type = "ppd"), at_fit)
 })
 
-# a weights expression that cannot be evaluated at predict is refused naming it
+# a weights expression that cannot be evaluated at predict is refused naming it: a
+# function is kept with the fit, but not what it reads where it was made
 local({
   set.seed(5)
   n <- 40L
@@ -567,9 +568,11 @@ local({
   d$y <- d$x + 3 * d$u + rnorm(4L)[d$g] + rnorm(n)
   args <- list(cores = 1L, verbose = -1L, chains = 1L, warmup = 5L, iter = 10L, seed = 2L,
                bart_args = list(n.trees = 5L, keepTrees = TRUE))
-  twice <- function(x) x
+  one <- 1
+  twice <- function(x) one * x
   fit <- do.call(stan4bart, c(list(y ~ x + bart(u) + (1 | g), d, weights = quote(twice(w))), args))
   rm(twice)
+  rm(one)
   expect_error(predict(fit, d[1:8, ], type = "ppd"),
                "the weights read from 'newdata' (twice(w)) could not be evaluated: ", fixed = TRUE)
   expect_error(predict(fit, d[1:8, ], type = "ppd"),
@@ -663,14 +666,13 @@ local({
     expect_equal(test$caught, character(), info = info)
     expect_equal(test$value, given$value, check.attributes = FALSE, info = info)
   }
-  # What a function is given or reads inside itself is not looked at: one that takes values of the training rows gives
-  # these to other rows, with no message. This is meant.
+  # What a function reads inside itself is not looked at: one that takes values of the training rows gives these to
+  # other rows, with no message. This is meant. One that is given them has none for other rows.
   hidden <- function(w) w * d$w
   same <- d[n:1, ]
   expect_equal(at_predict(quote(hidden(w)), same), at_predict(quote(hidden(w)), same, weights = same$w * d$w))
   expect_equal(at_test(quote(hidden(w)), same)$caught, character())
-  expect_equal(at_predict(quote(hidden(d$w) * w), same),
-               at_predict(quote(hidden(d$w) * w), same, weights = d$w^2 * same$w))
+  expect_equal(at_predict(quote(hidden(d$w) * w), same)$caught, no_weights_warning("newdata"))
   expect_error(suppressWarnings(at_predict(quote(hidden(w)), nd[1:3, ])),
                paste("the weights read from 'newdata' (hidden(w)) must be one number or one per newdata row (3);",
                      "state the weights in 'weights'"), fixed = TRUE)
