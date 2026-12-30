@@ -1,9 +1,10 @@
 # A pull request that is not meant to move draws leaves them bitwise as they
 # were. On one runner this installs stan4bart at the pull request's base and at
 # its head against the same dbarts reference build, runs the seeded-drift fits
-# on both, and fails when any draw differs in any bit. The snapshot in
-# inst/tinytest/test-reproducibility.R pins the draws to 1e-12 on one platform;
-# this job holds them exact on the runner, wherever the pull request lands.
+# on both, from the recorded start and from lme4's, and fails when any draw
+# differs in any bit. The snapshot in inst/tinytest/test-reproducibility.R pins
+# the draws from the recorded start to 1e-12 on one platform; this job holds
+# them all exact on the runner, wherever the pull request lands.
 #
 # A pull request that means to move draws carries the label "draws-move": the
 # job is skipped, and the snapshot's values are regenerated in the same pull
@@ -110,7 +111,7 @@ jobs:
         run: |
           if ! cmp draws-base.txt draws-head.txt; then
             diff draws-base.txt draws-head.txt | head -20 || true
-            echo "::error::this pull request moves draws. If it means to, add the label draws-move and regenerate the snapshot in inst/tinytest/test-reproducibility.R."
+            echo "::error::this pull request moves draws. If it means to, add the label draws-move, and record again any value in inst/tinytest/test-reproducibility.R that moved (it has none of the fits ending in _lme4)."
             exit 1
           fi
           echo "all $(wc -l < draws-head.txt) draws are bitwise equal"
