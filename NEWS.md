@@ -555,6 +555,14 @@
   weight 0 it came out about 0.7 times its value on the other rows alone. Such
   fits change; `dbarts` leaves the rows out in the same way.
 
+* The response of a row of weight 0 no longer decides whether a fit is binary.
+  A response of 0s and 1s with another number, such as 999, in rows of weight 0
+  was fit as continuous; it is now fit as binary, and draws what it draws with
+  0 there.
+
+* A fit whose `bart()` predictors vary only in rows of weight 0 now stops, as
+  one whose predictors do not vary at all does.
+
 * A formula given as a string is fit; 0.0-13.1 stopped with "bart model
   requires a response variable".
 

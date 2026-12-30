@@ -73,12 +73,31 @@ local({
   }
 })
 
-# A binary response takes 0 and 1 alone, in a row of weight 0 as in any other.
-for (link in c("probit", "logistic")) for (term in c("none", "group")) {
+# A binary fit takes any number there, and with no family named a response of 0
+# and 1 on the other rows is binary.
+for (family in list("probit", "logistic", NULL)) for (term in c("none", "group")) {
   formula <- eval(bquote(yb ~ .(terms[[term]])))
-  fit_held <- function(held) fit_with(formula, "a", held, list(family = link))
+  fit_held <- function(held) fit_with(formula, "a", held, list(family = family))
   reference <- fit_held(df$yb[out])
-  for (held in list(1 - df$yb[out], 0, 1))
-    expect_same_draws(fit_held(held), reference, info = paste("binary", link, term))
-  expect_error(fit_held(999), "needs a response of 0 and 1", fixed = TRUE)
+  expect_identical(reference$family$family, "binomial")
+  for (held in list(1 - df$yb[out], 0, 1, 999)) {
+    fit <- fit_held(held)
+    expect_identical(fit$family$link, reference$family$link)
+    expect_same_draws(fit, reference, info = paste("binary", family, term, held[1L]))
+  }
 }
+# the other rows take 0 and 1 alone
+expect_error(stan4bart(replace(yb, 1L, 999) ~ bart(u + v) + x, df, weights = a, family = "probit"),
+             "needs a response of 0 and 1", fixed = TRUE)
+
+# a bart() predictor that varies in the rows of weight 0 alone has no split
+df$c <- ifelse(out, df$u, 1)
+expect_error(stan4bart(y ~ bart(c) + x, df, weights = w),
+             "holds one value on the rows of positive weight ('c')", fixed = TRUE)
+# read on the rows kept, one before the last dropped for a missing predictor
+df$x[n - 1L] <- NA
+expect_error(stan4bart(y ~ bart(c) + x, df, weights = w, na.action = na.omit),
+             "holds one value on the rows of positive weight ('c')", fixed = TRUE)
+df$c[n] <- 2
+expect_inherits(stan4bart(y ~ bart(c) + x, df, weights = w, na.action = na.omit, chains = 1L, cores = 1L,
+                          warmup = 1L, iter = 2L, verbose = -1L, bart_args = list(n.trees = 5L)), "stan4bartFit")

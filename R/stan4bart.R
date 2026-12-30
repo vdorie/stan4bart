@@ -182,13 +182,17 @@ stan4bart <-
   y <- y[rows_kept]
   if (length(y) == 0L)
     stop("response required to fit bart model")
+  weights <- as.double(validate_weights(as.vector(model.weights(glmod$fr))[rows_kept]))
+  # a binary fit's response is read on the rows in the likelihood, as glm reads
+  # it; a row of weight 0 may hold any number
+  y_in <- y[rows_in_likelihood(weights, length(y))]
   if (!is.null(family_asked)) {
-    if (family_asked$family == "binomial" && !all(y == 0 | y == 1))
+    if (family_asked$family == "binomial" && !all(y_in == 0 | y_in == 1))
       stop(not_binary_response, call. = FALSE)
     family <- family_asked
   } else {
-    u.y <- unique(y)
-    family <- if (length(u.y) == 2L && all(sort(u.y) == c(0, 1))) binomial(link = "probit") else gaussian()
+    is_zero_one <- setequal(y_in, c(0, 1)) || setequal(y, c(0, 1))
+    family <- if (is_zero_one) binomial(link = "probit") else gaussian()
   }
   
   is_bernoulli <- family$family == "binomial"
@@ -198,7 +202,6 @@ stan4bart <-
   # Doubles from here on, whatever type they were given in: the initial fit,
   # the parametric sampler and the forest then read the same numbers.
   offset <- as.double(model.offset(glmod$fr)[rows_kept] %ORifNULL% double(0))
-  weights <- as.double(validate_weights(as.vector(model.weights(glmod$fr))[rows_kept]))
   # a binary fit's weights keep a row or hold it out, under either link:
   # dbarts' logistic model would read other values as counts
   if (is_bernoulli) refuse_weight_values(weights, TRUE, "the weights")

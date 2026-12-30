@@ -74,7 +74,9 @@
             of the sampler tuning is returned as \code{adaptation} instead;
             use \code{save_warmup = TRUE} to keep the draws.
       \item For a binary response, \code{weights} that are all 0 or 1 now select
-            the rows in use and any other weights are an error.
+            the rows in use and any other weights are an error. The response
+            of a row of weight 0 may be any number: a response of 0s and 1s
+            on the other rows is binary, where 0.0-13 fit it as continuous.
       \item The default \code{na.action} is now \code{dbarts::na.keepPredictors},
             as in \code{bart()}: a row missing only a \code{bart()} predictor is
             kept and its missing value is routed by the trees. In 0.0-13 a

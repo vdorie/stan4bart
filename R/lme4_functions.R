@@ -297,12 +297,16 @@ glFormula <- function(formula, data = NULL, subset, weights,
     # before it.
     if (length(attr(bartterms, "term.labels")) == 0L)
       stop("no bart component detected in formula; consider using rstanarm package instead")
-    # a bart() part whose every column holds one value on the rows kept has
-    # no cut point to split on and would act as one more intercept
+    # a bart() part whose every column holds one value on the rows in the
+    # likelihood, or on every row kept where fewer than two are in, has no split
+    # between two of them and would act as one more intercept
+    rows_in <- rows_in_likelihood(model.weights(fr)[seq_len(nrow(fr)) %not_in% na.action.all], nrow(bartfr))
+    if (length(rows_in) < 2L) rows_in <- seq_len(nrow(bartfr))
     constant_cols <- constant_bart_columns(
-      bartfr[, setdiff(seq_along(bartfr), attr(bartterms, "response")), drop = FALSE])
+      bartfr[rows_in, setdiff(seq_along(bartfr), attr(bartterms, "response")), drop = FALSE])
     if (!is.null(constant_cols))
-      stop("no bart component detected in formula: every bart() predictor holds one value on the rows kept (",
+      stop("no bart component detected in formula: every bart() predictor holds one value on the rows ",
+           if (length(rows_in) < nrow(bartfr)) "of positive weight (" else "kept (",
            paste0("'", constant_cols, "'", collapse = ", "),
            "); consider using rstanarm package instead")
     bartData <- dbarts::dbartsData(bartform, bartfr, factors = "categorical", keep.data = FALSE)

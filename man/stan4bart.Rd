@@ -95,7 +95,8 @@ stan4bart(formula,
   reason, a fixed-effect column the overall level makes redundant, such as the last
   cell of \code{f:h}, is dropped with a message, as \code{\link[lme4]{lmer}} drops it
   from a design with an intercept. A formula whose
-  \code{bart()} columns each hold one value on the rows kept has no non-parametric
+  \code{bart()} columns each hold one value on the rows kept, those of weight 0
+  left out, has no non-parametric
   component and is refused, naming the columns: no tree can split on them.}
   \item{data}{an optional data frame containing the variables in the formula.
   Its use is strongly encouraged.}
@@ -196,7 +197,9 @@ stan4bart(formula,
   name the rows in the data set, which the BART component's engine reads as
   its active rows (a 0 row leaves both components' likelihoods but keeps its
   leaf occupancy, its latent and its fitted value), and any other weights are
-  refused.}
+  refused. The response of a row of weight 0 may be any number, as in
+  \code{\link{glm}}, and with no \code{family} a response of 0 and 1 on the
+  other rows is binary.}
   \item{test}{an optional data frame to be used as test data. If present, the
   test predictions will be stored as the sampler runs and can be extracted
   later. A variable of the formula that is not a column of \code{data} is read as
