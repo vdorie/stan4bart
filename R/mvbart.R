@@ -213,6 +213,7 @@ mvbart <-
   ## draw, and the store is sized to n.samples when the control is switched.
   keepTrees <- control@keepTrees
   control@keepTrees <- FALSE
+  if (keepTrees) dbarts_internal("warnByRows")(requirements$byRows)
 
   n.burn <- as.integer(n.burn)
   n.samples <- as.integer(n.samples)

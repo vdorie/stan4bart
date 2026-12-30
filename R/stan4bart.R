@@ -458,6 +458,7 @@ stan4bart <-
            "requires keepTrees; drop keepTrees = FALSE from bart_args", call. = FALSE)
     bart_args[["keepTrees"]] <- TRUE
   }
+  if (isTRUE(bart_args[["keepTrees"]])) dbarts_internal("warnByRows")(result$requirements$byRows)
 
   callbackEnv <- NULL
   if (!is.null(callback$r))
