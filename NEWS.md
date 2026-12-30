@@ -781,7 +781,14 @@
 
 * An `offset()` term written inside `bart()`, as in `bart(x + offset(v))`, is
   now the same offset as one written after it, `bart(x) + offset(v)`, which is
-  how the fit's formula shows it.
+  how the fit's formula shows it. 0.0-13 stopped with "object 'v' not found",
+  or, with a `v` in the workspace too, made a fit unlike that of the second
+  spelling.
+
+* `terms()` and `model.frame()` now work on a fit, and `formula()`, `terms()`
+  and `model.frame()` take `type = "fixed"`, `"random"` or `"bart"` for one
+  part of the model. In 0.0-13 `terms()` and `model.frame()` stopped, and
+  `formula()` ignored `type`.
 
 * A `treatment` fit whose formula has an `offset()` term, or a transformed
   term such as `log(z)`, stopped with "object 'o5' not found" (0.0-13 did the
