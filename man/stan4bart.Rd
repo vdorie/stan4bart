@@ -151,8 +151,8 @@ stan4bart(formula,
   leave rows out with \code{na.omit}, and not repeat rows. Row names
   set anew as text are read as the names of the data's rows. If the rows were
   numbered again with whole numbers, they are taken to be the ones that its
-  record leaves, as \code{na.omit} makes one, in the order of the data, if every
-  value in them is unchanged. Results have the
+  record leaves, as \code{na.omit} makes one, or all of them if none is gone, in
+  the order of the data, if every value in them is unchanged. Results have the
   order of the rows returned, and are padded as in \code{lm} if its record is
   that of \code{na.exclude}. Where rows cannot be matched, a fit that needs them
   matched stops. In a \code{treatment} fit it is not called again. An offset written with the treatment is not
