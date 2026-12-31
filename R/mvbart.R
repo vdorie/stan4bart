@@ -706,7 +706,7 @@ predict.mvbartFit <-
   if (is.null(object$samplers)) no_kept_trees("predicting at new data")
 
   X <- mvbart_frame_new(object$terms, object$xlevels, newdata, na.action, object$requirements, "newdata")
-  if (identical(na.action, stats::na.pass) || identical(na.action, "na.pass")) {
+  if (identical(dbarts_internal("resolvePredictNaAction")(na.action), stats::na.pass)) {
     unrouted <- dbarts_internal("unroutedNewRows")(object$samplers[[1L, 1L]]$data, X)
     X <- X[!unrouted, , drop = FALSE]
     if (any(unrouted)) attr(X, "na.action") <- structure(which(unrouted), class = "exclude")
@@ -714,7 +714,7 @@ predict.mvbartFit <-
   d <- dim(object$train)
   ev <- array(0.0, c(nrow(X), d[2L:4L]), dimnames = c(list(observation = NULL),
                                                         dimnames(object$train)[2L:4L]))
-  with_na_action_advice(for (chain in seq_len(d[4L])) for (k in seq_len(d[2L]))
+  dbarts_internal("withPredictAdvice")(for (chain in seq_len(d[4L])) for (k in seq_len(d[2L]))
     ev[, k, , chain] <- object$samplers[[k, chain]]$predict(X, offset.test = rep(0.0, nrow(X))))
   if (type == "ppd") ev <- mvbart_add_noise(ev, object$Sigma)
   ev <- mvbart_pad_rows(attr(X, "na.action"), ev)

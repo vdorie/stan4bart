@@ -52,13 +52,7 @@ treatment_name <- function(expr, env)
 }
 
 # Evaluates 'expr' and leaves R's generator as it was.
-with_seed_kept <- function(expr)
-{
-  seed <- get0(".Random.seed", globalenv(), inherits = FALSE)
-  on.exit(if (!is.null(seed)) assign(".Random.seed", seed, globalenv())
-          else if (exists(".Random.seed", globalenv(), inherits = FALSE)) rm(".Random.seed", envir = globalenv()))
-  expr
-}
+with_seed_kept <- function(expr) dbarts_internal("withPreservedSeed")(expr)
 
 # Where the fit's expressions are evaluated at both treatments: 'observed' and
 # 'flipped', the variables of the data at each; 'env', where others are found;

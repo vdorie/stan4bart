@@ -129,7 +129,7 @@ returned_scopes <- function(treatment, columns, env)
 taken_new_rows <- function(frame, na.action, offset, weights, lacking)
 {
   beside <- list("(offset)" = offset, "(weights)" = weights)
-  per_row <- names(beside)[lengths(beside) > 1L | (nrow(frame) == 1L & lengths(beside) == 1L)]
+  per_row <- as.character(names(dbarts_internal("valuesBeside")(beside, nrow(frame))))
   cut_to <- function(frame, columns, index)
     list(frame = structure(frame, terms = terms), index = index,
          offset = if ("(offset)" %in% per_row) columns[["(offset)"]] else offset,
@@ -162,13 +162,7 @@ unrouted_rows <- function(object, frame, type)
   dbarts_internal("unroutedNewRows")(object$bartData, read)
 }
 
-# 'expr', a prediction, with the refusal of a missing value by dbarts going on to
-# say which na.action takes it.
-with_na_action_advice <- function(expr)
-  withCallingHandlers(expr, dbartsTestMissingError = function(e)
-    stop(conditionMessage(e), ", or use na.action = na.pass to give NA for them, or na.omit to drop them",
-         call. = FALSE))
-
-# The same for a fit's own test rows, which predict() is the way to have.
+# 'expr', the reading of a fit's own test rows, with the refusal of a missing
+# value going on to say that predict() is the way to have them.
 with_test_rows_advice <- function(expr)
   dbarts_internal("withTestMissingAdvice")(expr, "bart_args = list(keepTrees = TRUE)")

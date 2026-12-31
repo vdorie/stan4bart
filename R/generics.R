@@ -1396,7 +1396,7 @@ predict.stan4bartFit <-
   if (!is.null(weights))
     weights <- predictive_weights(object, weights, n_rows, weights_named, "newdata row", weights_from,
                                   logical_ok = TRUE)
-  testData <- with_na_action_advice(getTestDataFrames(object, frame, type = testFrames, from_frame = TRUE))
+  testData <- dbarts_internal("withPredictAdvice")(getTestDataFrames(object, frame, type = testFrames, from_frame = TRUE))
 
   # the parts the prediction is made of, the offset added in place of one it
   # replaces

@@ -169,7 +169,7 @@ stan4bart <-
     if (length(values) == 2L) {
       shown <- paste0(deparse(formula[[2L]], backtick = TRUE), collapse = "")
       if (!inherits(formula, "formula") || nchar(shown) > 60L) shown <- "y"
-      stop(character_response_refusal(values, shown), call. = FALSE)
+      stop(dbarts_internal("characterResponseMessage")(values, shown), call. = FALSE)
     }
   }
   # a two-level factor is coded as glm codes it, its first level 0
