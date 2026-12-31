@@ -411,8 +411,7 @@
   imports parallel. Predictions from the kept trees, and the BART fits that
   `store = "trees"` recomputes, also run across the chains on threads, as many
   as `getOption("mc.cores")` gives when set, even above the chains, and otherwise
-  as `cores` has by default, read when they run rather than kept with the fit; `bart_args = list(predictParallelCutoff = )` is passed on to
-  them.
+  as `cores` has by default, read when they run rather than kept with the fit.
 
 * A chain that fails, such as on a parametric draw that is not finite, stops
   every chain with an error naming the chain. Where 0.0-13 ran chains in
@@ -504,9 +503,9 @@
   (`family`, which is `stan4bart()`'s own argument), the thread and the
   sampler's state (`n.threads`, `updateState`), its printing (`verbose`,
   `printEvery`, `printCutoffs`), the control, data and environment it builds
-  (`control`, `data`, `parentEnv`), and the fit, cutoff and sparse-layout
+  (`control`, `data`, `parentEnv`), and the fit, category-cap and sparse-layout
   settings of paths it never takes (`keepTrainingFits`, `keepFits`,
-  `categoricalExhaustiveCap`, `testFitParallelCutoff`, `sparseDensityThreshold`). The message says where the setting is made.
+  `categoricalExhaustiveCap`, `sparseDensityThreshold`). The message says where the setting is made.
   Each was dropped without a word, except `keepTrainingFits`, `verbose`,
   `printEvery` and `printCutoffs`, which were passed on (the last three printed
   the sampler's progress), and `rngSeed`, which was taken into the one BART control that every

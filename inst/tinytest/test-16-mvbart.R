@@ -721,8 +721,6 @@ mvRefusals <- c(
   keepTrainingFits = "mvbart reads each sampler's fits, so they are always kept",
   keepFits = "mvbart reads each sampler's fits, so they are always kept",
   categoricalExhaustiveCap = "only the grow-from-root scan reads it, and mvbart never runs one",
-  testFitParallelCutoff = "it routes a chain's test fit to threads beyond one per chain, and mvbart runs no more threads than chains",
-  predictParallelCutoff = "it spreads a prediction over a sampler's threads, and mvbart predicts with samplers of one thread",
   sparseDensityThreshold = "it lays out a sparse design, and mvbart builds dense ones")
 for (nm in names(mvRefusals))
   expect_error(mvbart(cbind(y1, y2) ~ x1 + x2 + x3, data = df[tr, ],

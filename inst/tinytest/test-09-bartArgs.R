@@ -204,7 +204,6 @@ s4bRefusals <- c(
   keepTrainingFits = "stan4bart keeps each draw's fits; use store = \"trees\" to drop them from the fit, or keep_fits = FALSE to store no draws",
   keepFits = "stan4bart keeps each draw's fits; use store = \"trees\" to drop them from the fit, or keep_fits = FALSE to store no draws",
   categoricalExhaustiveCap = "only the grow-from-root scan reads it, and stan4bart never runs one",
-  testFitParallelCutoff = "it routes a chain's test fit to threads beyond one per chain, and stan4bart runs no more threads than chains",
   sparseDensityThreshold = "it lays out a sparse design, and stan4bart builds dense ones")
 for (nm in names(s4bRefusals))
   expect_error(fitWith(setNames(list(3L, 3L), c("n.trees", nm))),
@@ -222,11 +221,6 @@ for (nm in setdiff(stan4bart:::known_bart_args(),
   expect_error(fitWith(setNames(list(3L, 3L), c("n.trees", nm))),
                paste0("bart_args cannot set '", nm, "'; "), fixed = TRUE, info = nm)
 expect_identical(intersect(names(s4bRefusals), settings), character())
-
-# the prediction cutoff applies, predictions spreading over threads, and reaches
-# the sampler the fit predicts with
-fit.cutoff <- fitWith(list(n.trees = 3, keepTrees = TRUE, predictParallelCutoff = 7L))
-expect_identical(stan4bart:::getBartSampler(fit.cutoff)$control@predictParallelCutoff, 7L)
 
 # a bart_args name matching no dbartsControl/dbartsSpec formal errors by name
 # instead of being silently dropped

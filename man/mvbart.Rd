@@ -114,8 +114,7 @@ mvbart(formula,
   draw, where \code{mvbart} runs one; \code{printEvery} and
   \code{printCutoffs} read a verbose control that \code{mvbart} never sets;
   each sampler runs on one thread with its state kept by \code{mvbart}, so
-  \code{n.threads}, \code{updateState}, \code{testFitParallelCutoff} and
-  \code{predictParallelCutoff} are refused; \code{keepTrainingFits} and
+  \code{n.threads} and \code{updateState} are refused; \code{keepTrainingFits} and
   \code{keepFits} are refused because \code{mvbart} reads every fit; and
   \code{categoricalExhaustiveCap} and \code{sparseDensityThreshold} are
   refused because they belong to a grow-from-root scan and sparse designs, which

@@ -102,10 +102,8 @@ as_bart_args <- function(bart_args) {
 # The first name given that is refused stops the call, naming
 # where the setting lives, rather than being overridden or dropped without a word.
 # keepTrainingFits and keepFits are refused because neither function can run without
-# the fits it reads. The test-fit cutoff routes a chain's test fit to threads beyond
-# one per chain, and neither function gives a sampler more threads than chains. The
-# sparse threshold and the grow-from-root cap are settings of paths neither function
-# takes.
+# the fits it reads. The sparse threshold and the grow-from-root cap are settings of
+# paths neither function takes.
 bart_args_refusals <- function(who, own = character())
 {
   c(own,
@@ -114,8 +112,6 @@ bart_args_refusals <- function(who, own = character())
     keepFits = paste0(who, " reads each sampler's fits, so they are always kept"),
     categoricalExhaustiveCap = paste0("only the grow-from-root scan reads it, and ",
                                       who, " never runs one"),
-    testFitParallelCutoff = paste0("it routes a chain's test fit to threads beyond one per chain, and ",
-                                   who, " runs no more threads than chains"),
     sparseDensityThreshold = paste0("it lays out a sparse design, and ", who,
                                     " builds dense ones"))
 }

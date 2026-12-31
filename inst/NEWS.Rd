@@ -98,9 +98,7 @@
             and the BART fits \code{store = "trees"} recomputes, run across
             the chains on threads, as many as \code{getOption("mc.cores")}
             gives when set and otherwise as \code{cores} has by default,
-            read when they run rather than kept with the fit;
-            \code{bart_args = list(predictParallelCutoff = )} is passed on to
-            them.
+            read when they run rather than kept with the fit.
       \item A chain that fails stops the fit with an error naming the chain;
             where chains ran in parallel it used to warn and rerun every
             chain serially.

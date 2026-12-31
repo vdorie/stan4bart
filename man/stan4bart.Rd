@@ -816,9 +816,8 @@ stan4bart(formula,
     \code{verbose}, \code{printEvery} and
     \code{printCutoffs} are \code{verbose}; each chain runs on one thread,
     \code{cores} setting how many run at once, with the sampler's state kept
-    by \code{stan4bart}, so \code{n.threads}, \code{updateState} and
-    \code{testFitParallelCutoff} are refused (the last routes a chain's test
-    fit to threads beyond one per chain); \code{keepTrainingFits} and \code{keepFits} are refused because
+    by \code{stan4bart}, so \code{n.threads} and \code{updateState} are
+    refused; \code{keepTrainingFits} and \code{keepFits} are refused because
     the fits are always kept, \code{store = "trees"} dropping them from the
     fit and \code{keep_fits = FALSE} storing no fits; and \code{categoricalExhaustiveCap} and
     \code{sparseDensityThreshold} are refused because they belong to a
