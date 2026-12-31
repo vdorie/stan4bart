@@ -288,7 +288,7 @@ stan4bart <-
       # 'offset_test' takes the place of the argument
       argument <- if (is.null(offset_test)) result$offset_expr
       own_offset <- counterfactual_offset(result, if (own_action) glmod$counterfactual_offsets
-        else offsets_at_other(treatment_offsets(terms(result), argument, scopes), scopes))
+        else offsets_at_other(treatment_offsets(terms(result, "all"), argument, scopes), scopes))
     }
     drops_kind <- if (identical(na.action, stats::na.omit) || identical(na.action, "na.omit")) "omit"
                   else if (identical(na.action, stats::na.exclude) || identical(na.action, "na.exclude")) "exclude"
@@ -330,8 +330,8 @@ stan4bart <-
         # row counts as missing its offset only where its other parametric
         # values are present, as in training
         frame <- testDataFrames$frame
-        own <- intersect(unique(c(column_names(part_variables(terms(result), "fixed")),
-                                  column_names(part_variables(terms(result), "random")))),
+        own <- intersect(unique(c(column_names(part_variables(terms(result, "all"), "fixed")),
+                                  column_names(part_variables(terms(result, "all"), "random")))),
                          names(frame))
         own <- own[!startsWith(own, "offset(")]
         incomplete <- !stats::complete.cases(frame[, own, drop = FALSE])

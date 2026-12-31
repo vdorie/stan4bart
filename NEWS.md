@@ -787,8 +787,10 @@
 
 * `terms()` and `model.frame()` now work on a fit, and `formula()`, `terms()`
   and `model.frame()` take `type = "fixed"`, `"random"` or `"bart"` for one
-  part of the model. In 0.0-13 `terms()` and `model.frame()` stopped, and
-  `formula()` ignored `type`. `model.matrix()` gives the fixed-effect design,
+  part of the model. As in lme4, `terms()` gives the fixed effects by default
+  and `formula()` and `model.frame()` the whole model, which
+  `terms(fit, "all")` gives. In 0.0-13 `terms()` and `model.frame()` stopped,
+  and `formula()` ignored `type`. `model.matrix()` gives the fixed-effect design,
   its columns those of the fixed-effect coefficients; in 0.0-13 it stopped.
 
 * A `treatment` fit whose formula has an `offset()` term, or a transformed

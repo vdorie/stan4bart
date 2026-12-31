@@ -123,7 +123,8 @@ reads_treatment <- function(expr, scopes)
   if (scopes$treatment %in% dbarts_internal("expressionDataNames")(expr, withParts = TRUE)) return(TRUE)
   if (!is.call(expr)) return(FALSE)
   value <- function(scope)
-    with_seed_kept(tryCatch(suppressWarnings(eval(expr, scope, scopes$env)), error = function(e) NULL))
+    with_seed_kept(tryCatch(suppressMessages(suppressWarnings(eval(expr, scope, scopes$env))),
+                            error = function(e) NULL))
   !identical(value(scopes$observed), value(scopes$flipped))
 }
 
@@ -139,7 +140,7 @@ refuse_other_rows <- function(expr, what, scopes)
     scope <- scopes$observed
     scope[[scopes$treatment]][at] <- scopes$flipped[[scopes$treatment]][at]
     # one that has no value there stops with its own error
-    tryCatch(suppressWarnings(eval(expr, scope, scopes$env)), error = function(e) NULL)
+    tryCatch(suppressMessages(suppressWarnings(eval(expr, scope, scopes$env))), error = function(e) NULL)
   }
   if (dbarts_internal("readsOtherRows")(arm, value_at))
     stop(what, " cannot be worked out at the other treatment: its value in a row depends on the treatment of ",

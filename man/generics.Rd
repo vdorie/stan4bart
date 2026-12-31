@@ -50,7 +50,7 @@
 
 \method{formula}{stan4bartFit}(x, type = c("all", "fixed", "random", "bart"), \dots)
 
-\method{terms}{stan4bartFit}(x, type = c("all", "fixed", "random", "bart"), \dots)
+\method{terms}{stan4bartFit}(x, type = c("fixed", "random", "bart", "all"), \dots)
 
 \method{model.frame}{stan4bartFit}(
   formula, type = c("all", "fixed", "random", "bart"), \dots)
@@ -153,20 +153,32 @@
   prediction also splits by draw. The result does not depend on it.
   
   \subsection{Formula and data}{
-    With \code{type = "all"}, the default, \code{formula} gives the fit's
+    With \code{type = "all"}, its default, \code{formula} gives the fit's
     formula, with every \code{offset()} term written outside \code{bart()}.
     \code{"fixed"} gives the response on the fixed effects and \code{offset()}
     terms, \code{"random"} on the group terms, and \code{"bart"} on the
-    predictors of the trees. \code{terms} gives the terms of the same part;
-    with \code{"all"} the predictors of every part are in them, a group term
-    as a sum. \code{model.frame} gives the fit's data for that part: all its
-    columns with \code{"all"}. It has every row, including any that
-    \code{na.action} left out of the fit.
+    predictors of the trees. \code{model.frame} gives the fit's data for that
+    part: all its columns with \code{"all"}, the default. It has every row,
+    including any that \code{na.action} left out of the fit.
+
+    \code{terms} gives the terms of the same parts, but by default those of
+    the fixed effects alone, as \pkg{lme4}'s does: they go with the fit's
+    coefficients and with \code{model.matrix}. \code{terms(object, "all")}
+    gives the whole model's, with the predictors of every part in them, a
+    group term as a sum.
 
     \code{model.matrix} gives the fixed-effect design on the rows that were
     fit, one column for each fixed-effect coefficient and no intercept, since
     the trees carry the level. A fit whose offset replaces the fixed effects
-    has the columns and no coefficients.
+    has the columns and no coefficients. As with \code{lm}, its
+    \code{"assign"} attribute says which term of \code{terms(object)} each
+    column comes from, and \code{"contrasts"} how factors are coded.
+
+    For a design at new rows, use
+    \code{model.matrix(delete.response(terms(object)), newdata)} and keep the
+    columns that \code{model.matrix(object)} has, by name. The fixed effects
+    that \code{predict} gives there are that design, less the column means of
+    \code{model.matrix(object)}, times the coefficients.
   }
 
   \subsection{Return type}{

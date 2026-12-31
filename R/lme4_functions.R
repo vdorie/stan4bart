@@ -315,7 +315,8 @@ glFormula <- function(formula, data = NULL, subset, weights,
     # drop intercept, offset; the contrasts each factor was coded by stay on
     # the design, for a design built later on other rows
     keepcols <- colnames(X) %not_in% c("(Intercept)", "`(offset)`")
-    X <- structure(X[,keepcols,drop=FALSE], contrasts = attr(X, "contrasts"))
+    X <- structure(X[,keepcols,drop=FALSE], assign = attr(X, "assign")[keepcols],
+                   contrasts = attr(X, "contrasts"))
     if (is.null(rankX.chk <- control[["check.rankX"]])) 
       rankX.chk <- eval(formals(lmerControl)[["check.rankX"]])[[1]]
     X <- drop_level_dependent_cols(X, kind = rankX.chk, tol = 1e-07)
@@ -1157,9 +1158,11 @@ chkRank.drop.cols <- function(X, kind, tol = 1e-7, method = "qr")
 drop_level_dependent_cols <- function(X, kind, tol = 1e-7)
 {
   X1 <- chkRank.drop.cols(
-    structure(cbind("(Intercept)" = 1, X), contrasts = attr(X, "contrasts")),
+    structure(cbind("(Intercept)" = 1, X), assign = c(0L, attr(X, "assign")),
+              contrasts = attr(X, "contrasts")),
     kind = kind, tol = tol)
-  result <- structure(X1[, -1L, drop = FALSE], contrasts = attr(X1, "contrasts"))
+  result <- structure(X1[, -1L, drop = FALSE], assign = attr(X1, "assign")[-1L],
+                      contrasts = attr(X1, "contrasts"))
   if (!is.null(dropped <- attr(X1, "col.dropped"))) {
     attr(result, "msgRankdrop") <- attr(X1, "msgRankdrop")
     attr(result, "col.dropped") <- dropped - 1L
@@ -1776,7 +1779,7 @@ formula.stan4bartFit <- function(x, type = c("all", "fixed", "random", "bart"), 
   formula
 }
 
-terms.stan4bartFit <- function(x, type = c("all", "fixed", "random", "bart"), ...)
+terms.stan4bartFit <- function(x, type = c("fixed", "random", "bart", "all"), ...)
 {
   type <- match.arg(type)
   
@@ -1801,11 +1804,11 @@ model.frame.stan4bartFit <- function(formula, type = c("all", "fixed", "random",
   
   if (type == "fixed") {
     # can return a lot of useless junk
-    frame <- frame[column_names(part_variables(terms(formula), "fixed"))]
+    frame <- frame[column_names(part_variables(terms(formula, "all"), "fixed"))]
   } else if (type == "random") {
-    frame <- frame[column_names(part_variables(terms(formula), "random"))]
+    frame <- frame[column_names(part_variables(terms(formula, "all"), "random"))]
   } else if (type == "bart") {
-    frame <- frame[attr(terms(formula), "varnames.bart")]
+    frame <- frame[attr(terms(formula, "all"), "varnames.bart")]
   }
 
   frame

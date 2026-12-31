@@ -11,7 +11,7 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
   # column of its own name.
   # The terms give which variables the right-hand side has, so that a response
   # the formula also subtracts there, as in y ~ . - y, is not one of them.
-  read <- if (type == "all") terms(object) else terms(object, type = type)
+  read <- terms(object, type = type)
   if (!from_frame) {
     refuse_missing_columns(object$requirements, column_names(attr(read, "variables")), newdata, rows)
     if (is.null(object$formula_written) && length(object$reTrms) > 0L)
@@ -87,7 +87,7 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
   }
   
   if (type %in% c("all", "bart")) {
-    orig.bart.levs <- attr(terms(object), "levels.bart")
+    orig.bart.levs <- attr(terms(object, "all"), "levels.bart")
 
     terms <- delete.response(read_columns(terms(object, type = "bart")))
     
@@ -209,8 +209,8 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
 # coefficients), where the frame holds the fitted basis under the name.
 frame_columns_as_names <- function(x, object, columns)
 {
-  variables <- as.list(attr(terms(object), "variables"))[-1L]
-  labels <- column_names(attr(terms(object), "variables"))
+  variables <- as.list(attr(terms(object, "all"), "variables"))[-1L]
+  labels <- column_names(attr(terms(object, "all"), "variables"))
   held <- vapply(variables, is.call, TRUE) & labels %in% columns
   if (inherits(x, "terms")) {
     own <- as.list(attr(x, "variables"))[-1L]
