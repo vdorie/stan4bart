@@ -32,7 +32,7 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
                               from_frame = FALSE, rows = "newdata")
 {
   type <- match.arg(type)
-  
+
   # Every variable is worked out once, on new data as the fit found it there,
   # and the parts read the columns of the frame this makes.
   newdata <- new_model_frame(object, newdata, type, from_frame, rows)

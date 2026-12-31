@@ -154,7 +154,7 @@ local({
     res <- fit_with_test(quote(wt * k), test)
     expect_equal(res$caught, character())
     expect_equal(res$fit$test$frame[["(weights)"]], test$wt * if (is.null(test$k)) 2 else 100)
-    expect_equal(res$fit$test$frame[["(weights)"]], stan4bart:::newdata_weights(res$fit, test, nrow(test)))
+    expect_equal(res$fit$test$frame[["(weights)"]], stan4bart:::weights_on_rows(res$fit, test, nrow(test), "'weights'", "row", ""))
   }
   rm(k)
 
