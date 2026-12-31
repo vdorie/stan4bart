@@ -55,7 +55,7 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
   left <- NULL
   if (type == "all" && !from_frame && is_users_na_action(na.action)) {
     taken <- call_users_na_action(na.action, result$frame)
-    if (is.unsorted(dbarts_internal("knownRows")(taken$at %ORifNULL% NA)))
+    if (is.unsorted(dbarts_internal("rowsReturned")(taken)))
       stop("'na.action' must return rows of 'test' in their order; it may drop rows or change values",
            call. = FALSE)
     result$frame <- with_taken_rows(newdata, taken, cut = FALSE)
