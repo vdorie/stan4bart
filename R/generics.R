@@ -1368,10 +1368,14 @@ predict.stan4bartFit <-
   index <- NULL
   if (!is.null(na.action) && !keeps_predictors(na.action)) {
     na.action <- dbarts_internal("resolvePredictNaAction")(na.action)
-    # what na.pass has no prediction for
-    lacking <- unrouted_rows(object, frame, testFrames)
-    if (type %in% c("ev", "ppd") && !is.null(model.offset(frame)))
-      lacking <- lacking | is.na(model.offset(frame))
+    # What na.pass has no prediction for. Another function can leave out a row
+    # that cannot be read, as one with a new level.
+    lacking <- NULL
+    if (identical(na.action, stats::na.pass)) {
+      lacking <- unrouted_rows(object, frame, testFrames)
+      if (type %in% c("ev", "ppd") && !is.null(model.offset(frame)))
+        lacking <- lacking | is.na(model.offset(frame))
+    }
     taken <- taken_new_rows(frame, na.action, given, weights, lacking)
     given <- taken$offset
     weights <- taken$weights

@@ -88,6 +88,23 @@ expect_equal(na_rows(at_new(filled, offset = c(NA, 1:6), na.action = na.pass)), 
 expect_equal(at_new(filled, na.action = function(object, ...) object[7:5, ]), at_new(filled[7:5, ]))
 expect_error(at_new(new, na.action = function(object, ...) object), "'b'")
 
+# a row that a function leaves out is not read: its new level is refused only
+# where the row stays
+rows <- transform(d, h = factor(rep_len(c("u", "v"), n)))
+level_fit <- suppressWarnings(
+  stan4bart(y ~ z + bart(b + h) + (1 | g), rows, chains = 1L, cores = 1L, iter = 8L, warmup = 4L, seed = 4L,
+            verbose = -1L, bart_args = list(n.trees = 3L, keepTrees = TRUE)))
+level_new <- transform(rows[7:10, ], h = c("u", "w", "v", "u"))
+expect_equal(predict(level_fit, level_new, na.action = function(object, ...) object[-2L, ]),
+             predict(level_fit, level_new[-2L, ]))
+expect_error(predict(level_fit, level_new, na.action = function(object, ...) object), "'h'|factor h")
+
+# a function that makes the frame again, and so numbers its rows anew, returns
+# the rows given where it changes no value but a missing one
+remade <- function(object, ...)
+  as.data.frame(lapply(fill(object), identity), check.names = FALSE)
+expect_equal(unname(at_new(new, na.action = remade)), unname(at_new(filled)))
+
 # with no row left the result has its draws, and R's random numbers stand
 for (type in types) {
   expect_equal(dim(at_new(new, type, na.action = function(object, ...) object[0L, , drop = FALSE])), c(0L, 16L), info = type)
