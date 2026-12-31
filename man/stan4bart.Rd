@@ -751,7 +751,9 @@ stan4bart(formula,
     \itemize{
       \item \dQuote{fixed} - refers only to the parametric, linear, individual
       level mean component, \eqn{X^f\beta}; these are \dQuote{unmodeled
-      coefficients} in other contexts
+      coefficients} in other contexts. The draws of it take each column of
+      \eqn{X^f} less its mean; see \code{"indiv.fixef"} in
+      \code{\link{extract.stan4bartFit}}
       \item \dQuote{random} - refers only to the parametric, linear,
       hierarchical mean component, \eqn{Zb}; these are \dQuote{modeled
       coefficients} in other contexts
@@ -959,7 +961,10 @@ stan4bart(formula,
     names as a compiled callback's draw (below):
     \itemize{
       \item \code{yhatTrain} - BART predictions of the expected value of the
-      training data, conditioned on the parametric component's values
+      training data, conditioned on the parametric component's values. They hold
+      the level at the means of the fixed effects' predictors, so to add the
+      fixed effects by hand, first take from each column its mean over the rows
+      fit
       \item \code{yhatTest} - when applicable, the same values as above but
       for the test data; \code{NULL} otherwise
       \item \code{parameters} - named vector of parametric-component samples,

@@ -176,9 +176,9 @@
 
     For a design at new rows, use
     \code{model.matrix(delete.response(terms(object)), newdata)} and keep the
-    columns that \code{model.matrix(object)} has, by name. The fixed effects
-    that \code{predict} gives there are that design, less the column means of
-    \code{model.matrix(object)}, times the coefficients.
+    columns that \code{model.matrix(object)} has, by name. For how the fixed
+    effects that \code{predict} gives come from such a design, see
+    \code{"indiv.fixef"} below.
   }
 
   \subsection{Return type}{
@@ -207,8 +207,10 @@
       (also known as the \dQuote{unmodeled} coefficients),
       \eqn{\beta \mid Y}{\beta | Y}
       \item \code{"indiv.fixef"} - draws from the posterior distribution of the
-      individual level mean component deriving from the fixed effects,
-      \eqn{X^f\beta}
+      individual level mean component deriving from the fixed effects: the fixed
+      effects' part of each row's mean, each column of
+      \code{model.matrix(object)} less its mean over the rows fit, times the
+      coefficients. The level is in \code{"indiv.bart"}, at those means
       \item \code{"ranef"} - the random effects, varying intercepts and slopes,
       or \dQuote{modeled} coefficients, \eqn{b}: a named list with one array for
       each grouping factor, of predictors by groups by samples (by chains too
