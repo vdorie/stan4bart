@@ -272,8 +272,9 @@ stan4bart <-
   if (!is.null(test)) {
     is_treatment <- !is.null(mc$treatment)
     fit_dropped <- if (is_treatment) attr(result$frame, "na.action.all")
-    testDataFrames <- getTestDataFrames(result, test, na.action, weights, fit_dropped = fit_dropped,
-                                        from_frame = is_treatment, rows = "test")
+    testDataFrames <- with_test_rows_advice(
+      getTestDataFrames(result, test, na.action, weights, fit_dropped = fit_dropped,
+                        from_frame = is_treatment, rows = "test"))
     
     n_test <- nrow(testDataFrames$frame)
     # Test rows missing a weight or an offset. Under na.omit and na.exclude

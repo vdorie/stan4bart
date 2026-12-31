@@ -1261,16 +1261,6 @@ warn_ppd_without_weights <- function(object, columns, to) {
           call. = FALSE)
 }
 
-# The fit's weights read from new data, held to the fit's rule for them; NULL
-# where the new data have none (weights_on_rows).
-newdata_weights <- function(object, newdata, n) {
-  what <- paste0("the weights read from 'newdata' (", deparse1(object$call$weights), ")")
-  value <- weights_on_rows(object, newdata, n, what, "newdata row", "state the weights in 'weights'")
-  if (is.null(value)) return(NULL)
-  predictive_weights(object, value, n, what, "newdata row",
-                     "'newdata', or state the weights in 'weights'")
-}
-
 predict.stan4bartFit <-
   # 'offset' must stay behind the defaulted arguments: undefaulted and third,
   # it captures a positionally-supplied 'type', e.g. predict(fit, newdata, "ev").
@@ -1280,6 +1270,7 @@ predict.stan4bartFit <-
            sample_new_levels = TRUE,
            offset,
            weights = NULL,
+           na.action = dbarts::na.keepPredictors,
            ...)
 {
   warn_unused_arguments(list(...), names(formals(predict.stan4bartFit)))
@@ -1331,25 +1322,78 @@ predict.stan4bartFit <-
                        indiv.ranef = "random",
                        indiv.bart  = "bart",
                        "all")
-  testData <- getTestDataFrames(object, newdata, type = testFrames)
+  frame <- new_model_frame(object, newdata, testFrames)
   if (type %not_in% c("ev", "ppd") && !is.null(mc[["offset"]]) && !is.null(offset))
     warning("arguments not used: 'offset' (type = \"", type,
             "\" does not add it; only \"ev\" and \"ppd\" do)", call. = FALSE)
   # A draw reads the weights given, or with none the fit's weights read from
   # the new data's columns; new data without them draw at weight 1.
-  n_rows <- nrow(testData$frame)
-  if (!is.null(weights) && type != "ppd")
+  n_rows <- nrow(frame)
+  if (!is.null(weights))
     refuse_weights_form(weights, n_rows, "'weights'", "newdata row", TRUE)
-  if (type == "ppd") {
-    weights <- if (!is.null(weights))
-      predictive_weights(object, weights, n_rows, "'weights'", "newdata row", "'newdata' and 'weights'",
-                         logical_ok = TRUE)
-    else
-      newdata_weights(object, newdata, n_rows)
+  weights_named <- "'weights'"
+  weights_from <- "'newdata' and 'weights'"
+  if (type != "ppd") {
+    weights <- NULL
+  } else if (is.null(weights)) {
+    weights_named <- paste0("the weights read from 'newdata' (", deparse1(object$call$weights), ")")
+    weights_from <- "'newdata', or state the weights in 'weights'"
+    weights <- weights_on_rows(object, newdata, n_rows, weights_named, "newdata row",
+                               "state the weights in 'weights'")
     if (is.null(weights) && length(object$weights) > 0L && !is_bernoulli_fit(object))
       warn_ppd_without_weights(object, lacking_weights_columns(object, newdata), "newdata")
   }
-  
+  # The fit's offset at the new rows, as predict.lm forms it: its offset() terms
+  # and its offset argument evaluated there, plus the offset given. An argument
+  # with no value there, as a plain vector, which is the training rows' own, is
+  # refused unless an offset is given, which stands in for it.
+  given <- NULL
+  if (type %in% c("ev", "ppd")) {
+    argument <- offset_argument_value(object, newdata, n_rows)
+    if (!is.null(argument) && !is.numeric(argument) && is.null(mc[["offset"]]))
+      refuse_offset_elsewhere(object, "newdata", "give predict an 'offset' to use in its place",
+                              same_rows = ", or leave 'newdata' out if they are the training rows")
+    given <- if (!is.null(mc[["offset"]])) offset
+    if (!is.null(given)) {
+      if (!is.numeric(given) && !(is.logical(given) && all(is.na(given))))
+        stop("'offset' must be numeric", call. = FALSE)
+      if (!length(given) %in% c(1L, n_rows))
+        stop("'offset' must be one number or one per row of 'newdata' (", n_rows, ")", call. = FALSE)
+      given <- as.double(given)
+    }
+    if (is.numeric(argument))
+      given <- if (is.null(given)) argument else argument + given
+  }
+
+  index <- NULL
+  if (!is.null(na.action) && !keeps_predictors(na.action)) {
+    na.action <- dbarts_internal("resolvePredictNaAction")(na.action)
+    # what na.pass has no prediction for
+    lacking <- unrouted_rows(object, frame, testFrames)
+    if (type %in% c("ev", "ppd") && !is.null(model.offset(frame)))
+      lacking <- lacking | is.na(model.offset(frame))
+    taken <- taken_new_rows(frame, na.action, given, weights, lacking)
+    given <- taken$offset
+    weights <- taken$weights
+    frame <- taken$frame
+    index <- taken$index
+    if (nrow(frame) == 0L) {
+      # a row of the fit stands in, so that the result has its draws, and is cut
+      own <- model.frame(object, type = "all")
+      frame <- own[setdiff(seq_len(nrow(own)), attr(object$frame, "na.action.all"))[1L], , drop = FALSE]
+      if (is.null(index)) index <- integer(0L)
+      given <- if (is.null(given)) NULL else 0
+      weights <- if (is.null(weights)) NULL else 1
+      restore_seed <- dbarts_internal("protectRandomSeed")()
+      on.exit(restore_seed(), add = TRUE)
+    }
+  }
+  n_rows <- nrow(frame)
+  if (!is.null(weights))
+    weights <- predictive_weights(object, weights, n_rows, weights_named, "newdata row", weights_from,
+                                  logical_ok = TRUE)
+  testData <- with_na_action_advice(getTestDataFrames(object, frame, type = testFrames, from_frame = TRUE))
+
   # the parts the prediction is made of, the offset added in place of one it
   # replaces
   parts <- model_parts(object)
@@ -1385,28 +1429,10 @@ predict.stan4bartFit <-
   
   
   if (type %in% c("ev", "ppd")) {
-    # the fit's offset at the new rows, as predict.lm forms it: its offset()
-    # terms and its offset argument evaluated there, plus the offset given. An
-    # argument with no value there, as a plain vector, which is the training
-    # rows' own, is refused unless an offset is given, which stands in for it
-    fit_offset <- row_values(model.offset(testData$frame))
-    argument <- offset_argument_value(object, newdata, n_rows)
-    if (!is.null(argument) && !is.numeric(argument) && is.null(mc[["offset"]]))
-      refuse_offset_elsewhere(object, "newdata", "give predict an 'offset' to use in its place",
-                              same_rows = ", or leave 'newdata' out if they are the training rows")
-    if (is.numeric(argument))
-      fit_offset <- if (is.null(fit_offset)) argument else fit_offset + argument
-    given <- if (is.null(mc[["offset"]])) NULL else offset
-    if (!is.null(given)) {
-      if (!is.numeric(given) && !(is.logical(given) && all(is.na(given))))
-        stop("'offset' must be numeric", call. = FALSE)
-      if (!length(given) %in% c(1L, n_rows))
-        stop("'offset' must be one number or one per row of 'newdata' (", n_rows, ")", call. = FALSE)
-      given <- as.double(given)
-      offset <- if (is.null(fit_offset)) given else fit_offset + given
-    } else {
-      offset <- if (is.null(fit_offset)) 0 else fit_offset
-    }
+    offset <- row_values(model.offset(testData$frame))
+    if (!is.null(given))
+      offset <- if (is.null(offset)) given else offset + given
+    if (is.null(offset)) offset <- 0
     if (anyNA(offset)) {
       # a missing offset would leave its row's draws missing, silently
       rows <- which(is.na(rep_len(offset, n_rows)))
@@ -1425,6 +1451,7 @@ predict.stan4bartFit <-
     result <- inverse_link(object$family)(result)
   if (type %in% "ppd")
     result <- draw_ppd(object, result, weights)
+  if (!is.null(index)) result <- result[index, , , drop = FALSE]
   
   dimnames(result)[[3L]] <- paste0("chain:", seq_len(dim(result)[3L]))
 

@@ -118,3 +118,57 @@ returned_scopes <- function(treatment, columns, env)
   list(observed = columns, flipped = replace(columns, treatment, list(flip_treatment(z, values))),
        treatment = treatment, values = values, env = env, n = n, rows = seq_len(n))
 }
+
+# What predict() makes of the rows of 'frame', the variables of new data, under
+# 'na.action': the 'frame' to predict and the 'offset' and 'weights' there, and
+# 'index', for each row of the result its row of that frame, NA for a row of NA, or
+# NULL where the two are the same. The function is given the frame with "(offset)"
+# and "(weights)" beside it where they have a value for each row, as lm gives it.
+# na.pass is asked nothing: a row whose offset or weight is missing is NA, as are
+# those 'lacking' another value that there is no prediction without.
+taken_new_rows <- function(frame, na.action, offset, weights, lacking)
+{
+  beside <- list("(offset)" = offset, "(weights)" = weights)
+  per_row <- names(beside)[lengths(beside) > 1L | (nrow(frame) == 1L & lengths(beside) == 1L)]
+  cut_to <- function(frame, columns, index)
+    list(frame = structure(frame, terms = terms), index = index,
+         offset = if ("(offset)" %in% per_row) columns[["(offset)"]] else offset,
+         weights = if ("(weights)" %in% per_row) columns[["(weights)"]] else weights)
+  terms <- attr(frame, "terms")
+  if (identical(na.action, stats::na.pass)) {
+    out <- Reduce(`|`, lapply(beside[per_row], is.na), lacking)
+    index <- match(seq_along(out), which(!out))
+    return(cut_to(frame[!out, , drop = FALSE], lapply(beside[per_row], `[`, !out),
+                  if (any(out)) index))
+  }
+  given <- frame
+  given[per_row] <- beside[per_row]
+  taken <- dbarts_internal("callNaAction")(na.action, given, ifNone = function() NULL)
+  places <- dbarts_internal("placesOfReturned")(taken, nrow(frame))
+  kept <- taken$frame
+  attr(kept, "na.action") <- NULL
+  cut_to(kept[names(frame)], as.list(kept),
+         if (inherits(attr(taken$frame, "na.action"), "exclude")) match(seq_len(nrow(frame)), places))
+}
+
+# Which rows of 'frame' are missing a value of a bart() predictor, where the parts
+# 'type' read them, in a column that had none missing in the fit.
+unrouted_rows <- function(object, frame, type)
+{
+  if (type %not_in% c("all", "bart") || is.null(object$bartData)) return(rep(FALSE, nrow(frame)))
+  terms <- delete.response(frame_columns_as_names(terms(object, type = "bart"), object, names(frame)))
+  read <- suppressWarnings(model.frame(terms, frame, na.action = stats::na.pass,
+                                       xlev = attr(terms(object, "all"), "levels.bart")))
+  dbarts_internal("unroutedNewRows")(object$bartData, read)
+}
+
+# 'expr', a prediction, with the refusal of a missing value by dbarts going on to
+# say which na.action takes it.
+with_na_action_advice <- function(expr)
+  withCallingHandlers(expr, dbartsTestMissingError = function(e)
+    stop(conditionMessage(e), ", or use na.action = na.pass to give NA for them, or na.omit to drop them",
+         call. = FALSE))
+
+# The same for a fit's own test rows, which predict() is the way to have.
+with_test_rows_advice <- function(expr)
+  dbarts_internal("withTestMissingAdvice")(expr, "bart_args = list(keepTrees = TRUE)")

@@ -1,14 +1,10 @@
-getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NULL,
-                              type = c("all", "random", "fixed", "bart"), fit_dropped = NULL,
-                              from_frame = FALSE, rows = "newdata")
+# The variables that the parts 'type' of a fit read, worked out on the rows of
+# 'newdata' as a model frame with no response and every row. The fit's own frame,
+# 'from_frame', holds each variable, log(z) or offset(o), as a column already; of
+# new data, one that holds the training rows' values, rates$v, can only be a column
+# of its own name. 'rows' is the user's name for the new data.
+new_model_frame <- function(object, newdata, type, from_frame = FALSE, rows = "newdata")
 {
-  type <- match.arg(type)
-  
-  # Every variable is worked out once, on new data as the fit found it there,
-  # and the parts read the columns of the frame this makes. The fit's own frame,
-  # 'from_frame', holds each variable, log(z) or offset(o), as a column already;
-  # of new data, one that holds the training rows' values, rates$v, can only be a
-  # column of its own name.
   # The terms give which variables the right-hand side has, so that a response
   # the formula also subtracts there, as in y ~ . - y, is not one of them.
   read <- terms(object, type = type)
@@ -28,7 +24,18 @@ getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NU
     formula_env <- environment(formula(object))
     environment(read) <- requirements_env(object$requirements, if (is.null(formula_env)) baseenv() else formula_env)
   }
-  newdata <- stats::model.frame(read, newdata, na.action = stats::na.pass)
+  stats::model.frame(read, newdata, na.action = stats::na.pass)
+}
+
+getTestDataFrames <- function(object, newdata, na.action = na.pass, weights = NULL,
+                              type = c("all", "random", "fixed", "bart"), fit_dropped = NULL,
+                              from_frame = FALSE, rows = "newdata")
+{
+  type <- match.arg(type)
+  
+  # Every variable is worked out once, on new data as the fit found it there,
+  # and the parts read the columns of the frame this makes.
+  newdata <- new_model_frame(object, newdata, type, from_frame, rows)
   result <- list(frame = newdata)
   read_columns <- function(x) frame_columns_as_names(x, object, names(newdata))
   

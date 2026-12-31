@@ -253,7 +253,7 @@ mvbart <-
         dbCall[nm] <- bart_args[nm]
       if (!is.null(bart_args[["k"]]))
         dbCall$leaf.prior <- bquote(normal(.(bart_args[["k"]])))
-      samplers[[k]] <- eval(dbCall, bart_env)
+      samplers[[k]] <- with_test_rows_advice(eval(dbCall, bart_env))
       ## burn-in predicts no test row; the rows were checked at creation
       if (hasTest && n.burn > 0L)
         samplers[[k]]$setTestPredictorAndOffset(NULL, NULL)
@@ -690,7 +690,7 @@ residuals.mvbartFit <- function(object, ...)
 ## sampler; a missing value is taken where training had missing values in its
 ## column and refused, naming the column, where it had none, unless 'na.action'
 ## drops the row. A row na.exclude drops comes back as NA, as predict.bart
-## returns it.
+## returns it, and so does one that na.pass keeps and the trees cannot route.
 predict.mvbartFit <-
   function(object, newdata,
            type = c("ev", "ppd"),
@@ -706,11 +706,16 @@ predict.mvbartFit <-
   if (is.null(object$samplers)) no_kept_trees("predicting at new data")
 
   X <- mvbart_frame_new(object$terms, object$xlevels, newdata, na.action, object$requirements, "newdata")
+  if (identical(na.action, stats::na.pass) || identical(na.action, "na.pass")) {
+    unrouted <- dbarts_internal("unroutedNewRows")(object$samplers[[1L, 1L]]$data, X)
+    X <- X[!unrouted, , drop = FALSE]
+    if (any(unrouted)) attr(X, "na.action") <- structure(which(unrouted), class = "exclude")
+  }
   d <- dim(object$train)
   ev <- array(0.0, c(nrow(X), d[2L:4L]), dimnames = c(list(observation = NULL),
                                                         dimnames(object$train)[2L:4L]))
-  for (chain in seq_len(d[4L])) for (k in seq_len(d[2L]))
-    ev[, k, , chain] <- object$samplers[[k, chain]]$predict(X, offset.test = rep(0.0, nrow(X)))
+  with_na_action_advice(for (chain in seq_len(d[4L])) for (k in seq_len(d[2L]))
+    ev[, k, , chain] <- object$samplers[[k, chain]]$predict(X, offset.test = rep(0.0, nrow(X))))
   if (type == "ppd") ev <- mvbart_add_noise(ev, object$Sigma)
   ev <- mvbart_pad_rows(attr(X, "na.action"), ev)
   if (combine_chains) combine_chains_f(ev) else ev

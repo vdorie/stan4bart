@@ -155,6 +155,9 @@
       \item \code{store = "trees"} keeps the trees rather than the full matrix
             of BART fits, which shrinks large fit objects considerably;
             \code{extract}, \code{fitted} and \code{predict} work either way.
+      \item \code{predict} takes a \code{na.action} for the rows of
+            \code{newdata} that have a missing value, as \code{predict} of a
+            \code{bart} fit does; a function of your own may fill them in.
       \item \code{print}, \code{summary} and \code{residuals} methods for
             fitted models; the first two say so when the parametric sampler
             took many steps per draw.

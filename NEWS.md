@@ -1132,6 +1132,11 @@
   `(1 | interaction(a, b))`; 0.0-13 stopped with "couldn't evaluate grouping
   factor".
 
+* `predict()` takes a `na.action` for the rows of `newdata` that have a missing
+  value, as `predict()` of a `bart()` fit does: `na.pass` gives `NA` for the
+  rows that are otherwise refused, `na.omit` leaves incomplete rows out,
+  `na.exclude` gives `NA` for them, and a function of your own may fill them in.
+
 * A `na.action` of your own is called once, on every variable of the model, and
   the model is fit to what it returns. 0.0-13 called it for each part, which
   stopped with a dimension mismatch for a function that left no record of the

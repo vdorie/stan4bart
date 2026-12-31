@@ -46,6 +46,7 @@
   sample_new_levels = TRUE,
   offset,
   weights = NULL,
+  na.action = dbarts::na.keepPredictors,
   \dots)
 
 \method{formula}{stan4bartFit}(x, type = c("all", "fixed", "random", "bart"), \dots)
@@ -128,12 +129,26 @@
   call that they do, naming the column to add. A function of your own in the
   fit's \code{weights} is run once on \code{newdata} and what it returns is
   used, even where it reads the training rows' values inside itself. A missing
-  weight is refused, naming its rows. Other types read no
+  weight is refused, naming its rows, unless \code{na.action} answers it. Other types read no
   weights, but the form of \code{weights} is checked at every type. A
   variable in the fit's \code{weights} that is not a column of its data and has
   one value for all rows keeps its value from the fit where \code{newdata} has
   no column of its name. What an environment, a reference object or a function's
   own variables hold is read when \code{predict} is called.}
+  \item{na.action}{what to do with the rows of \code{newdata} that have a missing
+  value, as for \code{predict} of a \code{\link[dbarts]{bart}} fit. By default,
+  and with \code{NULL}, a row missing a value of the fixed effects is \code{NA}, a
+  row missing its group is drawn as one of a new group, and a missing
+  \code{bart()} predictor is routed by the trees where it had missing values in
+  the fit and refused where it had none, as are a missing offset and a missing
+  weight. \code{na.pass} gives \code{NA} for the rows that would be refused.
+  \code{na.omit} leaves out every row with a missing value, \code{na.exclude}
+  gives \code{NA} for it and \code{na.fail} stops. A function of your own is called
+  once, and what it returns is predicted, as in \code{\link{predict.lm}}: it may
+  fill in or change values, and leave out or sort rows. It is given a data frame of
+  the variables that \code{type} reads, as the model has them, a column
+  \code{log(x)} for \code{log(x)}, and \code{(offset)} and \code{(weights)} where
+  those have a value for each row. Not used without \code{newdata}.}
   \item{\dots}{not currently in use, but provided to match signatures of
   other generics.}
 }

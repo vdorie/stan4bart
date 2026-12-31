@@ -52,7 +52,8 @@
   and refused, naming the column, in one that had none. \code{\link{na.omit}}
   drops every row with a missing value; \code{\link{na.exclude}} drops it for
   prediction and returns it as a row of \code{NA}, as \code{predict} does for
-  \code{\link[dbarts]{bart}} fits.}
+  \code{\link[dbarts]{bart}} fits. \code{\link{na.pass}} gives \code{NA} for the
+  rows that the default refuses.}
   \item{\dots}{for \code{extract(type = "trees")}, \code{chainNums},
   \code{sampleNums} and \code{treeNums} select chains, draws and trees, as in
   \code{\link[dbarts:dbartsSampler-class]{getTrees}}; otherwise unused, and
