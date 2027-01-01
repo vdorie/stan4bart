@@ -76,8 +76,9 @@ namespace {
   // stubs the header emits under DBARTS_USE_STUBS (set in PKG_CPPFLAGS): each
   // dbarts_sampler_* call below resolves its symbol through R_GetCCallable on
   // first use, so the consumer never restates a signature. The sweep hook and
-  // the draw callback, which run on dbarts' worker threads, reach the sampler
-  // only through the chain view and the draw they are handed, never a stub.
+  // the draw callback, which dbarts also runs on threads of its own, reach the
+  // sampler only through the chain view and the draw they are handed, never a
+  // stub.
 
   using stan4bart::ResponseLink;
 
@@ -652,7 +653,7 @@ namespace {
   /// fit less the offset it was drawn under, its in-sample error and, where
   /// the fit keeps no draws, the parametric draw's kept rows; hands
   /// it to the chain's parametric part and then calls the user's compiled
-  /// callback, if any, on it. This runs on dbarts' worker threads, where
+  /// callback, if any, on it. dbarts also runs this on its own threads, where
   /// nothing may call R but Rf_pnorm5 and Rf_plogis (in inSampleRmse), which
   /// allocate nothing and signal nothing at scale 1.
   int recordDraw(void* context, const dbarts_draw* draw) noexcept
